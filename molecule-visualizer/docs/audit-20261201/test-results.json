@@ -1,0 +1,53 @@
+{
+  "python": {
+    "total": 332,
+    "passed": 329,
+    "failed": 0,
+    "skipped": [
+      "test_learned_model_converged_water_minimum",
+      "test_water_force_matches_energy_difference",
+      "test_crystal_and_surface"
+    ]
+  },
+  "node": {
+    "total": 254,
+    "passed": 254,
+    "failed": 0
+  },
+  "chromium": {
+    "successfulScripts": [
+      "analysis-browser",
+      "anysolv-browser",
+      "batch-browser",
+      "benchmark_resource_browser",
+      "benchmark_ui_efficiency",
+      "browser",
+      "clipboard-browser",
+      "constraints-browser",
+      "dsafir-browser",
+      "engine-browser",
+      "group-constraints-browser",
+      "gxtb-path-browser",
+      "import-browser",
+      "llmlip-browser",
+      "md-browser",
+      "measurements-browser",
+      "model-f-browser",
+      "optimization-browser",
+      "performance-browser",
+      "polymer-md-browser",
+      "poscar-browser",
+      "rdkit-stationary-browser",
+      "surface-browser",
+      "ts-browser",
+      "uma-browser",
+      "uma-materials-browser",
+      "workflow-browser"
+    ]
+  },
+  "separateNativeChecks": {
+    "maceLearnedWater": true,
+    "tbliteMaterialClasses": 11,
+    "maceTorchReferenceMaterials": 4
+  }
+}

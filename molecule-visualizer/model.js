@@ -25,6 +25,28 @@
     if (Number.isFinite(n) && n >= counters[key]) counters[key] = n + 1;
   }
 
+  // Independent files may assign unrelated IDs. Within a saved project,
+  // a shared atom ID cannot change its file-order index along a path.
+  function requireFullOccupancy(atoms) {
+    if (atoms.some(a=>a.xyzExtras?.occupancy && Number(a.xyzExtras.occupancy.values?.[0])!==1)) {
+      throw Error('部分占有または占有率不明のサイトがあります。全サイトの占有を確定した構造を用意してください。');
+    }
+  }
+
+  function checkPathOrder(frames) {
+    const elements = frames[0].atoms.map(a => a.element);
+    const seen = new Map();
+    for (const {atoms} of frames) {
+      if (atoms.length !== elements.length) throw Error('全ノードの原子数を一致させてください。');
+      atoms.forEach((atom, i) => {
+        if (atom.element !== elements[i]) throw Error(`File-order ${i+1}: ${elements[i]} と ${atom.element} の元素が異なります。原子順序を揃えてください。`);
+        if (!atom.id) return;
+        if (seen.has(atom.id) && seen.get(atom.id) !== i) throw Error('原子IDとFile-orderが一致しません。経路の全ノードで同じ原子を同じ番号にしてください。');
+        seen.set(atom.id, i);
+      });
+    }
+  }
+
   function createAtom(data) {
     const atom = {
       id: data.id || nextId("a", "atom"),
@@ -252,6 +274,8 @@
   MV.Model = {
     DEFAULT_VIEW_SETTINGS,
     createAtom,
+    checkPathOrder,
+    requireFullOccupancy,
     createBond,
     createState,
     cloneState,

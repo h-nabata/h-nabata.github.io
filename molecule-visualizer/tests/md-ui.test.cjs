@@ -28,8 +28,8 @@ function fixture(info=modern()){
     $(id).options=Array.from(options,m=>({value:m[1],selected:m[2].includes('selected')}));
     $(id).value=($(id).options.find(o=>o.selected)||$(id).options[0]).value;
   }
-  const frame={atoms:[{},{}],bonds:[],metadata:{cell:cell()}};
-  const M={EngineUI:{getConnection:()=>({info})},Optimization,Trajectory,App:{getState:()=>frame}};
+  const frame={atoms:[{id:'a'},{id:'b'}],bonds:[],metadata:{cell:cell()}};
+  const M={EngineUI:{getConnection:()=>({info})},Optimization,Trajectory,Constraints:require('../constraints.js'),App:{getState:()=>frame}};
   vm.runInNewContext(code,{window:{MoleculeVisualizer:M},document:{getElementById:$,createElement}});
   const ui=M.MDUI;
   $('engineMode').value='md';ui.init();ui.sync();
@@ -86,6 +86,19 @@ test('NPT and recorded fixed-volume pressure require complete periodicity and st
   const limited=modern();limited.llmlip={models:[]};connect(limited);
   assert.ok($('mdRecordPressureLabel').hidden);
   assert.ok($('mdEnsemble').options.find(o=>o.value==='npt').disabled);
+});
+
+test('atom fixation retains all mobile translations and excludes pressure coupling',()=>{
+  const {$,ui,frame,request,select}=fixture();
+  frame.metadata.constraints={schema:'molecule-fixed-atoms/1',enabled:true,fixedAtomIds:['a']};
+  ui.sync();
+  assert.equal($('mdRemoveCOM').disabled,true);
+  assert.equal(request().md.removeCOM,false);
+  assert.equal($('mdRecordPressureLabel').hidden,true);
+  select('mdEnsemble','npt');assert.throws(request,/原子固定/);
+  select('mdEnsemble','nvt');select('mdVelocitySource','explicit');
+  $('mdVelocities').value='1 0 0\n0 1 0';assert.throws(request,/固定原子/);
+  $('mdVelocities').value='0 0 0\n0 1 0';assert.equal(request().md.initialVelocitiesAngstromPerFs[1][1],1);
 });
 
 test('isotropic NPT results retain actual per-sample dimensions and reject partial or incompatible data',()=>{

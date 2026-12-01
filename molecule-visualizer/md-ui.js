@@ -43,32 +43,65 @@
     if(!info.molecularDynamics?.pressureMeasurement)return '接続中のエンジンは圧力計算に対応していません。';
     if(info.llmlip){
       const m=info.llmlip.models.find(m=>m.id===model?.model);
-      if(!m?.available||!m.stress||m.periodic==='none'||(m.architecture==='uma-v1'&&model.head==='omol'))
+      if(!MV.LLMLIPUI?.supportsStress?.(m,model?.head))
         return '周期系の応力に対応したllmlipモデルとheadを選択してください。';
     }
     if(!MV.Optimization.validCell(cell)||!cell.pbc.every(Boolean))
       return 'NPTと瞬間圧力の記録には、構造に3方向周期のセルを設定してください。';
     return '';
   }
+  function hasFixedAtoms(state){
+    const fixed=state.metadata?.constraints;
+    return fixed?.enabled&&fixed.fixedAtomIds?.length>0;
+  }
+  const fixedPressureHelp='原子固定MDは固定セルのNVE・NVTに対応します。固定原子を含む系の圧力記録は未対応です。';
+  function syncForceField(state,show){
+    $('mdForceFieldSettings').hidden=!show;
+    if(show){
+      try{
+        const f=topology(state), auto=state.bonds.filter(b=>b.source==='inferred'&&b.type==='covalent').length;
+        const charges=f.formalCharges.flatMap((q,i)=>q?[(i+1)+': '+(q>0?'+':'')+q]:[]);
+        $('mdTopologySummary').textContent=f.bonds.length+'結合（距離から推定 '+auto+'本） · 形式電荷 '+(charges.join('、')||'全原子0')+'。推定した結合次数は単結合です。必要に応じて描画画面で編集するか、結合を含むMOL / SDFを開いてください。';
+        $('mdTopologyBonds').textContent=f.bonds.map(([i,j,k])=>(i+1)+'–'+(j+1)+' ('+k+')').join('、');
+      }catch(e){$('mdTopologySummary').textContent=e.message;$('mdTopologyBonds').textContent='';}
+    }
+  }
+  function attachForceField(data,frames){
+    const first=topology(frames[0]);
+    const canonical=field=>JSON.stringify([field.formalCharges,field.bonds
+      .map(([a,b,order])=>[Math.min(a,b),Math.max(a,b),order])
+      .sort((a,b)=>a[0]-b[0]||a[1]-b[1])]);
+    const expected=canonical(first);
+    if(frames.slice(1).some(frame=>canonical(topology(frame))!==expected))
+      throw Error('RDKitは固定結合の力場です。全構造の結合相手・次数と形式電荷を一致させてください。');
+    if(first.formalCharges.reduce((a,b)=>a+b,0)!==data.charge)throw Error('系全体の電荷を各原子の形式電荷の合計と合わせてください。');
+    if(data.multiplicity!==1)throw Error('RDKitの古典力場にはスピン多重度1の閉殻構造を指定してください。');
+    data.forceField=first;
+  }
   function sync(){
     const active=$('engineMode').value==='md';
     $('mdSettings').hidden=!active;
-    if(!active)return;
     const state=MV.App.getState(),info=MV.EngineUI.getConnection()?.info;
+    const mode=$('engineMode').value;
+    syncForceField(state,info?.engine==='rdkit' && info.modes?.includes(mode==='batch'?'optimize':mode));
+    if(!active)return;
     const ensemble=$('mdEnsemble').value, heat=ensemble!=='nve', npt=ensemble==='npt';
-    const explicit=$('mdVelocitySource').value==='explicit',single=state.atoms.length===1,rdkit=info?.engine==='rdkit';
+    const explicit=$('mdVelocitySource').value==='explicit',single=state.atoms.length===1;
     const available=availableBaths(info),picker=$('mdThermostat');
     if(!chosenThermostat)picker.value=available.includes('nose-hoover-chain')?'nose-hoover-chain':info?.molecularDynamics?.defaultThermostat||available[0]||'';
     for(const option of picker.options)option.disabled=!available.includes(option.value);
     const bath=picker.value,legacy=info&&!info.molecularDynamics?.thermostats;
-    const pressureIssue=pressureSupport(info,state.metadata.cell,MV.LLMLIPUI?.input().llmlip);
+    const anchored=hasFixedAtoms(state);
+    const pressureIssue=anchored?fixedPressureHelp:pressureSupport(info,state.metadata.cell,MV.LLMLIPUI?.input().llmlip);
     const nptIssue=pressureIssue||(!info?.molecularDynamics?.ensembles?.includes('npt')?'接続中のエンジンはNPTに対応していません。':'');
     for(const option of $('mdEnsemble').options)option.disabled=option.value==='npt'&&!!nptIssue;
     $('mdTemperatureLabel').textContent=heat?(explicit?'熱浴温度 (K)':'初期温度・熱浴温度 (K)'):'初期温度 (K)';
     $('mdTemperature').closest('label').hidden=explicit&&!heat;
     $('mdSeed').closest('label').hidden=explicit&&!npt&&(!heat||bath==='nose-hoover-chain');
     $('mdVelocityHelp').textContent=(explicit?'入力した速度から開始します。重心の並進運動を除く設定では、全原子の速度から重心速度を差し引きます。':'初期速度はMaxwell–Boltzmann分布から生成します。別の初期速度で比較するにはシードを変更します。')+(single?' 単原子では重心の並進運動を残します。':'');
-    $('mdRemoveCOM').disabled=single;
+    if(anchored)$('mdVelocityHelp').textContent='固定原子の初速度は0です。可動原子には並進3方向の自由度を残し、その速度から温度を求めます。';
+    $('mdRemoveCOM').disabled=single||anchored;
+    $('mdRemoveCOM').closest('label').hidden=!!anchored;
     $('mdVelocitiesLabel').hidden=!explicit;
     $('mdThermostatLabel').hidden=!heat;
     $('mdFrictionLabel').hidden=!heat||bath!=='langevin';
@@ -84,21 +117,13 @@
     if(nptIssue)notes.push(nptIssue);
     $('mdEnsembleHelp').textContent=notes.join(' ');
     $('mdCellExample').hidden=!npt&&(!info?.molecularDynamics?.ensembles?.includes('npt')||!pressureIssue);
-    $('mdForceFieldSettings').hidden=!rdkit;
     const steps=Number($('mdSteps').value),dt=Number($('mdTimestep').value),stride=Number($('mdStride').value);
     $('mdPlan').textContent=steps>0&&dt>0&&stride>0?'計算時間 '+numberText(steps*dt)+' fs · 初期構造と最終構造を含め '+(1+Math.ceil(steps/stride))+' フレームを保存':'';
     if(npt&&steps>0&&Number($('mdBarostatInterval').value)>=1){
       const attempts=Math.floor(steps/Number($('mdBarostatInterval').value));
       $('mdPlan').textContent+=' · セル変更を'+attempts+'回試行'+(attempts?'':'（試行間隔が計算より長いため体積は一定）');
     }
-    if(rdkit){
-      try{
-        const f=topology(state), auto=state.bonds.filter(b=>b.source==='inferred'&&b.type==='covalent').length;
-        const charges=f.formalCharges.flatMap((q,i)=>q?[(i+1)+': '+(q>0?'+':'')+q]:[]);
-        $('mdTopologySummary').textContent=f.bonds.length+'結合（距離から推定 '+auto+'本） · 形式電荷 '+(charges.join('、')||'全原子0')+'。推定した結合次数は単結合です。必要に応じて描画画面で編集するか、結合を含むMOL / SDFを開いてください。';
-        $('mdTopologyBonds').textContent=f.bonds.map(([i,j,k])=>(i+1)+'–'+(j+1)+' ('+k+')').join('、');
-      }catch(e){$('mdTopologySummary').textContent=e.message;$('mdTopologyBonds').textContent='';}
-    }
+
   }
   function input(data, frame, info){
     if(!info.modes?.includes('md'))throw Error('MDに対応するbridge.py 1.21.0以降へ更新して再接続してください。');
@@ -108,9 +133,10 @@
     const explicit=$('mdVelocitySource').value==='explicit',ensemble=$('mdEnsemble').value;
     if(!(cap.ensembles||['nve','nvt']).includes(ensemble))throw Error('接続中のbridgeが対応するアンサンブルを選択してください。');
     const bath=$('mdThermostat').value,npt=ensemble==='npt';
+    const state=MV.App.getState(),anchored=hasFixedAtoms(state);
     const md={ensemble,timestepFs:tv,temperatureK:explicit&&ensemble==='nve'?0:number('mdTemperature','温度 (K)',0,10000),
       seed:explicit&&!npt&&(ensemble==='nve'||bath==='nose-hoover-chain')?0:number('mdSeed','乱数シード',0,4294967295,true),
-      sampleEvery:number('mdStride','軌跡の保存間隔',1,100000,true),removeCOM:frame.atoms.length>1&&$('mdRemoveCOM').checked};
+      sampleEvery:number('mdStride','軌跡の保存間隔',1,100000,true),removeCOM:!anchored&&frame.atoms.length>1&&$('mdRemoveCOM').checked};
     if(ensemble!=='nve'){
       if(!availableBaths(info).includes(bath))throw Error('選択した熱浴を接続中のbridgeで実行できません。対応する熱浴を選択してください。');
       if((npt||bath!=='langevin')&&md.temperatureK<=0)throw Error('この計算では0 Kより高い熱浴温度を指定してください。');
@@ -118,7 +144,7 @@
       if(bath==='langevin')md.frictionPerPs=number('mdFriction','摩擦係数 (ps⁻¹)',.001,1000);
       else md.thermostatTimeFs=number('mdThermostatTime','熱浴の緩和時間 (fs)',.001,100000);
     }
-    const pressureIssue=pressureSupport(info,data.cell,data.llmlip||MV.LLMLIPUI?.input().llmlip);
+    const pressureIssue=anchored?fixedPressureHelp:pressureSupport(info,data.cell,data.llmlip||MV.LLMLIPUI?.input().llmlip);
     if(npt){
       if(pressureIssue)throw Error(pressureIssue);
       md.barostat='mc-isotropic';
@@ -138,6 +164,7 @@
         if(fields.length!==3||!values.every(v=>Number.isFinite(v)&&Math.abs(v)<=10))throw Error('初期速度の'+(i+1)+'行目に−10〜10 Å/fsの3成分を入力してください。');
         return values;
       });
+      if(anchored&&MV.Constraints.indices(state).some(i=>md.initialVelocitiesAngstromPerFs[i].some(v=>v!==0)))throw Error('固定原子の初速度は全成分を0にしてください。');
     }
     const masses=frame.atoms.map(a=>a.xyzExtras?.mass?.values?.[0]??a.xyzExtras?.masses?.values?.[0]??a.mol?.props?.MASS??null);
     if(masses.some(m=>m!==null))md.massesAmu=masses.map(m=>{
@@ -147,13 +174,10 @@
       return n;
     });
     data.md=md;
-    if(info.engine==='rdkit'){
-      data.forceField=topology(frame);
-      if(data.forceField.formalCharges.reduce((a,b)=>a+b,0)!==data.charge)throw Error('系全体の電荷を各原子の形式電荷の合計と合わせてください。');
-      if(data.multiplicity!==1)throw Error('RDKitの古典力場にはスピン多重度1の閉殻構造を指定してください。');
-    }
+    if(info.engine==='rdkit')attachForceField(data,[frame]);
   }
   function restore(data){
+    if(data.forceField)$('mdForceField').value=data.forceField.model;
     if(data.mode!=='md')return;
     const md=data.md;
     chosenThermostat=md.ensemble!=='nve';
@@ -169,8 +193,7 @@
     sync();
   }
   function restoreFrame(frame,data){
-    if(!data.md)return;
-    if(data.md.massesAmu)data.md.massesAmu.forEach((m,i)=>{if(m!=null)frame.atoms[i].xyzExtras={...frame.atoms[i].xyzExtras,mass:{type:'R',values:[String(m)]}};});
+    if(data.md?.massesAmu)data.md.massesAmu.forEach((m,i)=>{if(m!=null)frame.atoms[i].xyzExtras={...frame.atoms[i].xyzExtras,mass:{type:'R',values:[String(m)]}};});
     if(data.forceField){
       const f=data.forceField;
       frame.atoms.forEach((a,i)=>a.charge=f.formalCharges[i]);
@@ -209,6 +232,9 @@
        !Number.isInteger(r.steps)||r.steps<0||r.steps>data.maxSteps||r.reason==='completed'&&r.steps!==data.maxSteps)
       throw Error('MDの計算条件・ステップ数が入力と一致しません。');
     MV.Trajectory.validate({...t,kind:'md',symbols:r.symbols});
+    if(data.fixedAtoms?.length&&(r.degreesOfFreedom!==3*(r.symbols.length-data.fixedAtoms.length)||
+       data.fixedAtoms.some(i=>r.velocitiesAngstromPerFs[i].some(value=>value!==0))))
+      throw Error('固定原子の速度またはMDの自由度が入力と一致しません。');
     validatePressure(r,data);
     if(!['energies','timeFs','kineticEV','totalEV','temperatureK'].every(k=>Array.isArray(t[k])&&t[k].length===t.images.length&&t[k].every(Number.isFinite))||
        !Array.isArray(t.stepNumbers)||t.stepNumbers[0]!==0||t.stepNumbers.at(-1)!==r.steps||
@@ -280,5 +306,5 @@
     $('mdSettings').addEventListener('input',sync);
     $('mdTopology').addEventListener('toggle',()=>{if($('mdTopology').open)sync();});
   }
-  MV.MDUI={init,sync,input,restore,restorePreset,restoreFrame,validate,progress,thermalValues,showResult,methodLabel,formMethod};
+  MV.MDUI={init,sync,input,attachForceField,restore,restorePreset,restoreFrame,validate,progress,thermalValues,showResult,methodLabel,formMethod};
 })(window);

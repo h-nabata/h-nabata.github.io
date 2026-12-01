@@ -89,6 +89,31 @@ class TSAndVibrations(unittest.TestCase):
             self.assertAlmostEqual(result['quantaMEV'][0],result['frequenciesCM'][0]*.1239841984,delta=1e-5)
             mode=np.array(result['modes'][0]);self.assertLess(float(mode[0]@mode[1]),0)
 
+    def test_transverse_curvature_does_not_turn_molecular_minimum_into_saddle(self):
+        # A bond shorter than its equilibrium length has two negative transverse
+        # Cartesian curvatures, although the stretching curvature is positive.
+        positions = np.array([[0., 0., 0.], [.99, 0., 0.]])
+        def bond(index, positions):
+            vector = positions[1] - positions[0]
+            distance = np.linalg.norm(vector)
+            gradient = (distance - 1.) * vector / distance
+            return .5 * (distance - 1.)**2, np.array([gradient, -gradient])
+
+        data = b.validate({**H2, 'images':[positions.tolist()], 'mode':'vibrations'}, 'tblite')
+        with tempfile.TemporaryDirectory() as directory:
+            result = b.calculate_job(data, bond, directory)['vibrations']
+        self.assertEqual(result['significantImaginaryCount'], 2)
+        projected = result['projected']
+        self.assertEqual(projected['significantImaginaryCount'], 0)
+        self.assertEqual(projected['removedRigidMotions'], 5)
+        self.assertEqual(projected['geometry'], 'linear')
+        # Analytic longitudinal curvature of the bond is 1 eV/Å².
+        hessian = np.zeros((6, 6))
+        hessian[0, 0] = hessian[3, 3] = 1.
+        hessian[0, 3] = hessian[3, 0] = -1.
+        analytic = VibrationsData.from_2d(Atoms('H2', positions=positions), hessian)
+        np.testing.assert_allclose(projected['frequenciesCM'], [analytic.get_frequencies()[-1].real])
+
     def test_failed_frequency_calculation_retains_evaluated_structure(self):
         data=b.validate({**H2,'mode':'vibrations'},'tblite');calls=0;updates=[]
         def fail(i,p):

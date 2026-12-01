@@ -221,7 +221,9 @@ class NativeRDKit(unittest.TestCase):
         pr = b.provenance(cfg, d)['rdkit']
         self.assertEqual(pr['model'], 'MMFF94')
         self.assertTrue(pr['version'] and pr['interfragmentInteractions'])
+        single = b.validate({**raw, 'mode':'evaluate'}, 'rdkit')
+        self.assertEqual(single['forceField'], d['forceField'])
         with self.assertRaises(ValueError):
-            b.validate({**raw,'mode':'evaluate'}, 'rdkit')
+            b.validate({**raw, 'mode':'evaluate', 'md':{'ensemble':'nve'}}, 'rdkit')
         with self.assertRaises(ValueError):
             b.validate(raw,'tblite')

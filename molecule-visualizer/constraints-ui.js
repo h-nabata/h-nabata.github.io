@@ -30,7 +30,7 @@
     if(!ready)return;const s=MV.App.getState();let c;
     try{c=C.config(s);}catch(e){status(e.message);c=C.defaults();}
     const signature=JSON.stringify([c,s.atoms.map(a=>[a.id,a.element])]);
-    if(signature!==last){draft=false;$('constraintEnabled').checked=c.enabled;$('constraintAtoms').value=c.fixedAtomIds.map(id=>{const n=s.atoms.findIndex(a=>a.id===id);return n<0?'削除済み':n+1;}).join(', ');last=signature;}
+    if(signature!==last){draft=false;$('constraintEnabled').checked=c.enabled;const numbers=new Map(s.atoms.map((a,i)=>[a.id,i+1]));$('constraintAtoms').value=c.fixedAtomIds.map(id=>numbers.get(id)??'削除済み').join(', ');last=signature;}
     let summary=c.enabled?`固定 ${c.fixedAtomIds.length}原子（XYZ）`:'原子固定 オフ';
     try{C.indices(s);}catch(e){summary=e.message;}
     for(const id of ['constraintSummary','engineConstraintSummary','afirConstraintSummary'])$(id).textContent=summary;
@@ -49,6 +49,12 @@
     $('constraintAtoms').addEventListener('input',()=>{draft=true;status('未適用の固定番号があります。適用または計算開始時に反映します。');});
     $('constraintApply').addEventListener('click',()=>safe(()=>{draft=true;flush();}));
     $('constraintEnabled').addEventListener('change',()=>safe(()=>{draft=true;flush();}));
+    $('constraintBox').addEventListener('click',()=>safe(()=>{
+      flush();MV.App.useDisplayedStructure();$('toolBox').click();
+      const renderer=MV.App.renderer();
+      renderer.canvas.scrollIntoView({block:'center'});renderer.focusCanvas();
+      status('矩形内の原子を現在の選択に追加します。「選択原子を追加」で固定対象に反映してください。');
+    }));
     $('constraintAddSelected').addEventListener('click',()=>safe(()=>add(selected())));
     $('constraintRemoveSelected').addEventListener('click',()=>safe(()=>{const ids=selected();flush();const c=C.config(MV.App.getState());edit(c.fixedAtomIds.filter(id=>!ids.includes(id)),c.enabled);}));
     $('constraintAddGroup').addEventListener('click',()=>safe(()=>{const f=MV.App.getState().metadata.afir?.fragments.find(f=>f.id===$('constraintGroup').value);if(f)add(f.atomIds);}));

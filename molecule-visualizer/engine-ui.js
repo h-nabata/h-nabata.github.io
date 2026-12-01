@@ -10,7 +10,11 @@
   const fingerprint=s=>JSON.stringify([s.atoms,s.bonds,s.metadata]);
   const dirty=()=>/未適用|編集中/.test($('xyzEditStatus').textContent);
   const message=text=>{$('engineMessage').textContent=text;};
-  const modeText={md:'分子動力学（MD）',dsafir:'DS-AFIR',evaluate:'エネルギー・力の評価',optimize:'単一構造の最適化',perpendicular:'接線に直交する緩和',neb:'NEB',cineb:'CI-NEB',lup:'LUP系（CI-String）',ts:'Sella TS最適化',vibrations:'振動解析',irc:'IRC',scan:'緩和スキャン',afir:'AFIR-MIN'};
+  const modeText={md:'分子動力学（MD）',dsafir:'DS-AFIR',evaluate:'エネルギー・力の評価',optimize:'単一構造の最適化',perpendicular:'接線に直交する緩和',neb:'NEB',cineb:'CI-NEB',lup:'LUP系（String / CI-String）',ts:'Sella TS最適化',vibrations:'振動解析',irc:'IRC',scan:'緩和スキャン',afir:'AFIR-MIN'};
+  function methodLabel(data){
+    if(data.mode==='lup')return data.lup?.climbing===false?'通常String':'LUP系（CI-String）';
+    return modeText[data.mode];
+  }
   function endpoint(value){
     const url=new URL(value);
     if(!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||url.username||url.password||url.search||url.hash||!['','/'].includes(url.pathname))throw Error('接続先は http://127.0.0.1:8766 など、このPCのlocalhost URLにしてください。');
@@ -66,6 +70,7 @@
   }
   function mirrorInput(data,info){
     if(!bandModes.includes(data.mode)||!$('engineMirror').checked)return;
+    if(data.fixedAtoms?.length)throw Error('鏡映拘束と経路上の原子固定は併用できません。');
     if(!info.pathSymmetryTypes?.includes('mirror'))throw Error('鏡映拘束にはbridge.py 1.19.0以降が必要です。更新して再接続してください。');
     if(data.cell?.pbc.some(Boolean))throw Error('経路の鏡映拘束は非周期分子用です。');
     const text=$('engineMirrorPairs').value.normalize('NFKC').trim().replace(/\s*[-‐‑–−]\s*/gu,'-');
@@ -129,14 +134,17 @@
   }
   function syncEndpointMode(){
     const mode=$('engineMode').value,value=$('engineEndpointMode').value;
+    const plain=mode==='lup'&&$('stringVariant').value==='plain';
+    $('engineClimbLabel').hidden=!climbingModes.includes(mode)||plain;
     $('engineEndpointSettings').hidden=!climbingModes.includes(mode);
     if(!climbingModes.includes(mode))return;
     const old=connection&&!connection.info.pathEndpointModes?.includes('relax');
     $('engineEndpointHelp').textContent=endpointDescription(mode,value)+(old?' この接続は端点固定にのみ対応します。端点を緩和するにはbridge.pyを更新してください。':'')+
-      '登坂ノードでは経路の接線方向の力を反転させ、接線に直交する方向は緩和します。';
+      (plain?'通常Stringはすべての内部ノードを経路に直交する方向へ緩和します。':'登坂ノードでは経路の接線方向の力を反転させ、接線に直交する方向は緩和します。');
   }
   function settings(){
     const mode=$('engineMode').value,path=pathModes.includes(mode),single=['optimize','ts','vibrations','irc','scan','md'].includes(mode),batch=mode==='batch';
+    $('enginePathCoordinates').hidden=!path||!app().getState().metadata.cell?.pbc.some(Boolean);
     MV.Activity?.showMethod(mode==='batch'?'一括最適化':modeText[mode]);
     if(mode!==settingsMode){
       if(settingsMode)modeSettings.set(settingsMode,relaxFields.map(id=>$(id).value));
@@ -151,9 +159,9 @@
     $('engineDSAFIRSettings').hidden=mode!=='dsafir';
     if(mode==='dsafir')syncEndpoints();
     syncEndpointMode();syncMirror();syncPathOptimizer();MV.MDUI?.sync();
-    $('engineVibrationOptions').hidden=!['optimize','ts','vibrations'].includes(mode);$('engineVibrationCheckLabel').hidden=mode==='vibrations';$('enginePause').hidden=!['neb','cineb','lup'].includes(mode);$('enginePause').textContent=modeText[mode]+'を一時停止してノード追加';
+    $('engineVibrationOptions').hidden=connection?.info.vibrations===false||!['optimize','ts','vibrations'].includes(mode);$('engineVibrationCheckLabel').hidden=mode==='vibrations';$('enginePause').hidden=!['neb','cineb','lup'].includes(mode);$('enginePause').textContent=modeText[mode]+'を一時停止してノード追加';
     MV.ResearchUI?.settings(mode);MV.ModelFUI?.sync();
-    $('engineModeHelp').textContent={md:'表示中の構造を出発点として、接続中のエンジンの力で原子の運動を積分します。計算に使うポテンシャルは「エンジン接続」で選びます。',dsafir:'反応物と生成物を選び、系全体の電荷とスピン多重度を確認してください。指定した2構造から両側の探索点が出会うまで経路をたどります。',lup:'ばねを使わず、経路に直交する緩和と弧長に沿った再分布を交互に行います。CI開始後は最高点を登らせます。GRRM独自のLUP実装とは異なります。',irc:'TS候補から質量重み付きIRCを追跡し、到達した構造を比較します。',scan:'内部座標を固定し、各点で残りの自由度を最適化します。',batch:'複数構造を同じ条件で、1構造ずつ独立に最適化します。人工力や経路のばねは加えません。',evaluate:'指定構造のエネルギーと力を計算します。',optimize:'現在の構造を極小化します。人工力は「AFIR法の設定を開く」で指定してください。',ts:'Sellaで一次鞍点を探索します。経路の結果表からTS候補を選べます。人工力・ばねは加えません。',vibrations:'現在の構造でASEの有限差分振動解析を行います。未収束構造も解析できます。',perpendicular:'端点を固定し、経路の接線に直交する力で緩和します。',neb:'端点を固定して経路を緩和します。一時停止してノードを追加できます。',cineb:'CI開始後は最高エネルギーの内部ノードを登らせます。一時停止してノードを追加できます。'}[mode];
+    $('engineModeHelp').textContent={md:'表示中の構造を出発点として、接続中のエンジンの力で原子の運動を積分します。計算に使うポテンシャルは「エンジン接続」で選びます。',dsafir:'反応物と生成物を選び、系全体の電荷とスピン多重度を確認してください。指定した2構造から両側の探索点が出会うまで経路をたどります。',lup:'各ノードを経路に直交する方向へ緩和し、弧長に沿って再配置します。登坂を選ぶと、CI開始後に最高エネルギーの内部ノードを鞍点へ緩和します。',irc:'TS候補から質量重み付きIRCを追跡し、到達した構造を比較します。',scan:'内部座標を固定し、各点で残りの自由度を最適化します。',batch:'複数構造を同じ条件で、1構造ずつ独立に最適化します。人工力や経路のばねは加えません。',evaluate:'指定構造のエネルギーと力を計算します。',optimize:'現在の構造を極小化します。人工力は「AFIR法の設定を開く」で指定してください。',ts:'Sellaで一次鞍点を探索します。経路の結果表からTS候補を選べます。人工力・ばねは加えません。',vibrations:'現在の構造でASEの有限差分振動解析を行います。未収束構造も解析できます。',perpendicular:'端点を固定し、経路の接線に直交する力で緩和します。',neb:'端点を固定して経路を緩和します。一時停止してノードを追加できます。',cineb:'CI開始後は最高エネルギーの内部ノードを登らせます。一時停止してノードを追加できます。'}[mode];
     MV.CalculationPanel?.sync();
   }
   function chooseMode(){
@@ -199,9 +207,6 @@
     const indices=[$('dsafirStart'),$('dsafirEnd')].map(el=>Number(el.value));
     if(indices.some(i=>!Number.isInteger(i)||i<0||i>=trajectory.length)||indices[0]===indices[1])throw Error('反応物と生成物には異なる構造を指定してください。');
     const selected=indices.map(i=>MV.Periodic.snapshot(i===(state.metadata.frameIndex||0)?state:trajectory[i]));
-    // Independent coordinate files have independent IDs. When IDs are shared, require the same correspondence.
-    const startIds=new Map(selected[0].atoms.map((a,i)=>[a.id,i]));
-    if(selected[1].atoms.some((a,i)=>startIds.has(a.id)&&startIds.get(a.id)!==i))throw Error('原子IDとファイル内の順序が一致しません。両端の原子を同じ順序にしてください。');
     return selected;
   }
   function baseFrame(j,i){return j.data?.mode==='dsafir'?j.frames[0]:j.frames[i]||j.frames[0];}
@@ -218,25 +223,34 @@
     const symbols=all[0].atoms.map(a=>a.element),cell=all[0].metadata.cell||null;
     if(!symbols.length||symbols.length>500||all.length>(batchFrames?100:connection.info.maxImages||20))throw Error(`外部計算は1〜500原子、最大${connection.info.maxImages||20}構造です。必要に応じてbridge.pyを更新してください。`);
     if(pathModes.includes(mode)&&all.length<3)throw Error('両端を含む3〜100構造が必要です。「構造を準備」の「初期経路を作る」で生成するか、複数構造のXYZなどを読み込んでください。');
+    if(pathModes.includes(mode)||mode==='dsafir')MV.Model.checkPathOrder(all);
     for(const f of all){
       if(JSON.stringify(f.atoms.map(a=>a.element))!==JSON.stringify(symbols))throw Error('全フレームの元素とFile-orderを一致させてください。');
-      if(JSON.stringify(f.metadata.cell||null)!==JSON.stringify(cell))throw Error('経路全体で同じセル・周期方向が必要です。可変セル計算には対応していません。');
-      if(f.atoms.some(a=>a.xyzExtras?.occupancy&&Number(a.xyzExtras.occupancy.values[0])!==1))throw Error('部分占有サイトがあります。計算前に占有を確定した構造にしてください。');
+      if(!MV.Periodic.sameCell(f.metadata.cell,cell))throw Error('経路全体で同じセル・周期方向が必要です。可変セル計算には対応していません。');
+      MV.Model.requireFullOccupancy(f.atoms);
     }
     if(mode==='dsafir'&&cell?.pbc.some(Boolean))throw Error('DS-AFIRは非周期分子用です。周期構造は選択できません。');
     if(cell?.pbc.some(Boolean)&&!connection.info.periodic)throw Error('接続中のエンジンは非周期系専用です。周期セルを無効にするか、周期系対応のエンジンへ接続してください。');
     const data={symbols,images:all.map(f=>f.atoms.map(a=>[a.x,a.y,a.z])),cell,mode,charge:Number($('engineCharge').value),multiplicity:Number($('engineMultiplicity').value),maxSteps:Number($('engineSteps').value),fmax:Number($('engineFmax').value),spring:Number($('engineSpring').value),maxMove:Number($('engineMove').value),climbAfter:Number($('engineClimb').value)};
-    if(mode==='lup')delete data.spring;
+    if(pathModes.includes(mode)&&cell?.pbc.some(Boolean)&&$('engineUnwrapPath').checked){
+      data.images=MV.PathRefinement.unwrapImages(data.images,cell);
+    }
+    if(mode==='lup'){
+      delete data.spring;
+      if($('stringVariant').value==='plain')delete data.climbAfter;
+    }
     if(mode==='md'){
       for(const key of ['fmax','maxMove','spring','climbAfter'])delete data[key];
       MV.MDUI.input(data,all[0],connection.info);
     }
+    if(mode!=='md' && connection.info.engine==='rdkit' && connection.info.modes.includes(mode))MV.MDUI.attachForceField(data,all);
     if(mode==='dsafir'){
       for(const key of ['fmax','maxMove','spring','climbAfter'])delete data[key];
       if(data.maxSteps>9999)throw Error('DS-AFIRの最大ステップ数は1〜9999です。');
     }
     for(const [key,lo,hi,integer] of [['charge',-100,100,true],['multiplicity',1,101,true],['maxSteps',1,mode==='md'?100000:10000,true],['fmax',.00001,10,false],['spring',.001,10,false],['maxMove',.001,.2,false],['climbAfter',0,500,true]].filter(([key])=>Object.hasOwn(data,key)))if(!Number.isFinite(data[key])||data[key]<lo||data[key]>hi||(integer&&!Number.isInteger(data[key])))throw Error(`${key}は${lo}〜${hi}${integer?'の整数':''}にしてください。`);
     Object.assign(data,modelInput(),endpointModeInput(mode,$('engineEndpointMode').value,connection.info));validateEngineInput(data,connection.info);
+    if(connection.info.uma?.task&&connection.info.uma.task!=='omol'&&!connection.info.modes.includes(mode))throw Error('この材料用UMAタスクで利用できる手法を選んでください。分子のTS・IRC・振動解析にはomolが必要です。');
     if(['ts','vibrations','irc','scan','lup','dsafir'].includes(mode)&&!connection.info.modes.includes(mode))throw Error(`${modeText[mode]}に対応するbridge.pyへ更新・再接続してください。`);
     if(mode==='ts'){
       if(!connection.info.sellaVersion)throw Error('接続中のPythonにSellaがありません。python -m pip install "sella>=2.6,<3" を実行し、再接続してください。');
@@ -244,13 +258,15 @@
       if(!Number.isFinite(data.trustRadius)||data.trustRadius<.001||data.trustRadius>.2)throw Error('初期信頼半径は0.001〜0.2 Åにしてください。');
     }
     if(['optimize','scan'].includes(mode)&&$('engineOptimizer').value!=='fire'){
-      if(!connection.info.modes.includes('ts'))throw Error('L-BFGS・BFGSを使うにはbridge.pyを更新してください。');
+      if(!connection.info.advancedOptimization&&!connection.info.modes.includes('ts')&&!connection.info.minimizationOptimizers?.includes($('engineOptimizer').value))throw Error('L-BFGS・BFGSを使うにはbridge.pyを更新してください。');
       data.optimizer=$('engineOptimizer').value;
     }
+    const explicitMass=all[0].atoms.some(a=>a.mol?.props?.MASS||a.xyzExtras?.mass||a.xyzExtras?.masses);
+    if(mode==='irc'&&explicitMass)throw Error('IRCはASE標準原子質量で経路を追跡します。同位体・個別質量を指定した構造は未対応です。');
     if(mode==='vibrations'||(!batchFrames&&['ts','optimize'].includes(mode)&&($('engineVibrationCheck').checked||$('thermoEnabled').checked))){
       if(!connection.info.vibrations)throw Error('振動解析を使うにはbridge.pyを更新してください。');
       if(symbols.length>(connection.info.maxVibrationAtoms||200))throw Error('振動解析は最大200原子です。');
-      if(all[0].atoms.some(a=>a.mol?.props?.MASS||a.xyzExtras?.mass||a.xyzExtras?.masses))throw Error('この振動解析はASE標準原子質量を使用します。同位体・個別質量を持つ構造には未対応です。');
+      if(explicitMass)throw Error('この振動解析はASE標準原子質量を使用します。同位体・個別質量を持つ構造には未対応です。');
       data.vibrations={delta:Number($('engineVibrationDelta').value),nfree:Number($('engineVibrationNfree').value),imaginaryThreshold:Number($('engineVibrationThreshold').value)};
       const v=data.vibrations;if(!Number.isFinite(v.delta)||v.delta<.0001||v.delta>.1||![2,4].includes(v.nfree)||!Number.isFinite(v.imaginaryThreshold)||v.imaginaryThreshold<0||v.imaginaryThreshold>1000)throw Error('振動解析の変位幅は0.0001〜0.1 Å、差分点数は2/4、虚振動の閾値は0〜1000 cm⁻¹です。');
     }
@@ -266,17 +282,23 @@
     MV.OptimizationUI?.input(data,state,connection.info);pathOptimizerInput(data,connection.info);mirrorInput(data,connection.info);validateEngineInput(data,connection.info);
     if(mode==='dsafir'||mode==='md'||connection.info.vibrations)data.atomIds=all[0].atoms.map(a=>a.id);
     if(mode!=='md'&&data.maxSteps>(connection.info.maxSteps??1000))throw Error('指定したステップ数に対応するため、bridge.pyを更新・再起動して再接続してください。');
-    if(climbingModes.includes(mode)&&data.climbAfter>=data.maxSteps)throw Error('CI開始ステップを最大ステップ数より小さくしてください。');
+    if(climbingModes.includes(mode)&&data.lup?.climbing!==false&&data.climbAfter>=data.maxSteps)throw Error('CI開始ステップを最大ステップ数より小さくしてください。');
     const original=MV.Model.cloneState(state);MV.Optimization?.rememberCoordinates(original,data);all.forEach(f=>MV.Optimization?.rememberCoordinates(f,data));
     return {data,frames:all,scope:$('engineScope').value,fingerprint:fingerprint(state),original};
   }
   function validateEngineInput(data,info){
-    if(info.engine==='rdkit'&&data.mode!=='md')throw Error('このRDKit接続では分子動力学（MD）を選択してください。');
+    if(info.engine==='tblite'&&data.cell?.pbc.some(Boolean)&&!data.cell.pbc.every(Boolean))throw Error('tbliteは3方向周期または非周期の入力に対応します。部分周期の計算には対応モデルを選ぶか、真空を設けて3方向周期のスラブを用意してください。');
+    if(info.engine==='rdkit'&&!info.modes.includes(data.mode))throw Error('このRDKit接続が対応する手法は '+info.modes.map(m=>modeText[m]||m).join('・')+' です。古いbridgeではMDのみ利用できます。');
     if(bandModes.includes(data.mode)&&data.optimizer&&!pathAlgorithms(data.mode,info).includes(data.optimizer))throw Error('接続中のbridge.pyは保存された経路アルゴリズムに対応していません。更新して再接続してください。');
     MV.LLMLIPUI?.validate(data,info);
     MV.ModelF?.validateInput(data,info);
     if(info.uma&&data.multiplicity>100)throw Error('UMAのスピン多重度は1〜100にしてください。');
-    if(info.uma&&data.cell?.pbc.some(Boolean))throw Error('このUMA接続は分子用omol・非周期系専用です。');
+    if(info.uma){
+      const molecular=(info.uma.task||'omol')==='omol';
+      if(molecular&&data.cell?.pbc.some(Boolean))throw Error('UMA omolは非周期分子用です。');
+      if(!molecular&&!data.cell?.pbc.every(Boolean))throw Error('材料用UMAには3方向の周期セルが必要です。スラブには真空を設けてください。');
+      if(!molecular&&(data.charge!==0||data.multiplicity!==1))throw Error('材料用UMAは電荷・磁気状態を指定できません。電荷0・多重度1を入力してください。');
+    }
     if(data.solvation&&(!info.anysolv?.enabled||!info.anysolv.models.includes(data.solvation.model)||!info.anysolv.solvents.includes(data.solvation.solvent)))throw Error('AnySolvの接続条件を確認してください。');
   }
   function modelInput(primary=Number($('engineMultiplicity').value)){
@@ -292,14 +314,14 @@
   }
   function modelSummary(){
     const parts=[];if($('modelFEnabled')?.checked)parts.push(`AMF${$('modelFSurface').value==='lower'?'下側':'上側'} · 状態2 M=${$('modelFMultiplicity2').value} · α=${$('modelFAlpha').value} kJ/mol`);
-    if(connection?.info.uma)parts.push($('engineAnySolv').checked?`AnySolv · ${$('engineSolvent').value} · ${$('engineAnySolvModel').value}`:'気相（溶媒補正なし）');
+    if(connection?.info.uma&&(!connection.info.uma.task||connection.info.uma.task==='omol'))parts.push($('engineAnySolv').checked?`AnySolv · ${$('engineSolvent').value} · ${$('engineAnySolvModel').value}`:'気相（溶媒補正なし）');
     if(connection?.info.llmlip)parts.push(MV.LLMLIPUI.summary());
     return parts.join(' · ');
   }
   function modelControls(){
     const info=connection?.info,on=$('engineAnySolv').checked;
     $('engineAnySolvFields').hidden=!on;
-    $('engineSolvationHelp').textContent=!info?.anysolv?.enabled?'AnySolvを追加するにはセットアップ案内を開き、--anysolv で起動してください。':on?
+    $('engineSolvationHelp').textContent=info?.uma?.task&&info.uma.task!=='omol'?'AnySolvは非周期分子用omolで使用できます。':!info?.anysolv?.enabled?'AnySolvを追加するにはセットアップ案内を開き、--anysolv で起動してください。':on?
       'E = UMA + 溶媒補正、力も加算します。MIN・AFIR・CI-NEB・LUP系・TS・IRC・スキャン・振動解析に共通です。'+($('engineUMADevice').value===$('engineAnySolvDevice').value&&$('engineUMADevice').value!=='cpu'?' 同じGPUを選択中：2モデル分のメモリが必要です。':''):'溶媒補正なしで計算します。';
     MV.AFIRUI?.sync();
   }
@@ -318,12 +340,31 @@
     MV.Activity?.connect(connection);
     syncEndpointMode();syncMirror();syncPathOptimizer();MV.MDUI?.sync();MV.CalculationPanel?.sync();
     const u=connection?.info.uma;
-    $('modelFSettings').hidden=connection?.info.engine==='rdkit';
+    $('modelFSettings').hidden=!!connection&&!connection.info.modelF;
+    if($('modelFSettings').hidden)$('modelFEnabled').checked=false;
     $('engineUMADetails').hidden=!u;
-    $('engineMultiplicity').max=u?'100':'101';
+    $('engineMultiplicity').max=String(connection?.info.maxMultiplicity??(u?100:101));
     if(u)$('engineUMASummary').textContent=`${u.model} · task: ${u.task} · ${u.device.toUpperCase()} · ${u.precision} · TF32無効。${u.precision==='float32'?' TS・振動解析ではfloat64を推奨します。':''}`;
     const info=connection?.info,a=info?.anysolv;
+    for(const option of $('engineMode').options){
+      if(option.dataset.unsupported){
+        option.disabled=false;
+        delete option.dataset.unsupported;
+      }
+    }
     $('engineModelSettings').hidden=!u&&!info?.llmlip;$('engineUMAFields').hidden=!u;MV.LLMLIPUI?.connected(info);$('engineUMADeviceLabel').hidden=!info?.devices?.length;
+    const restrictedModes=info?.engine==='rdkit'||(u?.task&&u.task!=='omol');
+    if(restrictedModes){
+      for(const option of $('engineMode').options){
+        if(!info.modes.includes(option.value==='batch'?'optimize':option.value)){
+          option.dataset.unsupported='true';
+          option.disabled=true;
+        }
+      }
+      $('engineVibrationCheck').checked=false;
+      $('thermoEnabled').checked=false;
+    }
+
     $('engineAnySolv').checked=false;$('engineAnySolv').disabled=!a?.enabled;
     const options=(id,items,selected)=>{const el=$(id);el.replaceChildren(...items.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.label;return o;}));el.value=selected||items[0]?.id||'';};
     options('engineUMADevice',info?.devices||[],u?.device);
@@ -336,10 +377,10 @@
     if(job)return;connection=null;connectionDetails();$('engineRun').disabled=true;$('engineConnect').disabled=true;
     try{
       const c={url:endpoint($('engineURL').value),token:$('engineToken').value.trim()};if(!c.token)throw Error('サービス起動時に表示されるTokenを入力してください。');
-      c.info=await request(c,'/api/info');if(!['1.0.0','1.1.0','1.1.1','1.1.2','1.2.0','1.3.0','1.4.0','1.5.0','1.6.0','1.7.0','1.8.0','1.9.0','1.10.0','1.11.0','1.12.0','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.22.1','2.0.0'].includes(c.info.version)||!Array.isArray(c.info.modes))throw Error('サービスのバージョンが一致しません。最新のbridge.pyを使用してください。');if($('engineChoice').value!=='auto'&&$('engineChoice').value!==c.info.engine)throw Error('選択したエンジンと接続先が一致しません。対応する--engineでbridgeを起動してください。');connection=c;$('engineChoice').value=c.info.engine;
-      if(c.info.engine==='rdkit'){pendingMethod='md';$('engineMode').value='md';settings();}
+      c.info=await request(c,'/api/info');if(!['1.0.0','1.1.0','1.1.1','1.1.2','1.2.0','1.3.0','1.4.0','1.5.0','1.6.0','1.7.0','1.8.0','1.9.0','1.10.0','1.11.0','1.12.0','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.22.1','1.23.0','2.0.0'].includes(c.info.version)||!Array.isArray(c.info.modes))throw Error('サービスのバージョンが一致しません。最新のbridge.pyを使用してください。');if($('engineChoice').value!=='auto'&&$('engineChoice').value!==c.info.engine)throw Error('選択したエンジンと接続先が一致しません。対応する--engineでbridgeを起動してください。');connection=c;$('engineChoice').value=c.info.engine;
+      if((c.info.engine==='rdkit'||(c.info.uma?.task&&c.info.uma.task!=='omol'))&&!c.info.modes.includes($('engineMode').value==='batch'?'optimize':$('engineMode').value)){pendingMethod=c.info.modes.includes('evaluate')?'evaluate':'md';$('engineMode').value=pendingMethod;settings();}
       connectionDetails();MV.JobHistoryUI?.connected();
-      $('engineConnected').textContent=`接続済み: ${c.info.engine} / ${c.info.method} · ${c.info.engineVersion} · ${c.info.llmlip?'周期条件は選択モデルによる':c.info.molecularDynamics?.ensembles?.includes('npt')?'周期系・NPT対応':c.info.periodic?'固定セル周期系対応':'非周期系'} · Sella ${c.info.sellaVersion||'未導入'}`;message(c.info.engine==='rdkit'?'RDKitに接続しました。分子動力学の条件で古典力場を選択してください。':c.info.llmlip?'llmlip.rs（CPU・β版）へ接続しました。登録モデル・対応元素・headと計算精度を確認してください。':c.info.uma?'サービスに接続しました。モデルは計算実行時に読み込みます。電荷とスピン多重度を確認してください。':'接続しました。電荷と多重度を確認して計算を実行してください。');
+      $('engineConnected').textContent=`接続済み: ${c.info.engine} / ${c.info.method} · ${c.info.engineVersion} · ${c.info.llmlip?'周期条件は選択モデルによる':c.info.molecularDynamics?.ensembles?.includes('npt')?'周期系・NPT対応':c.info.periodic?'固定セル周期系対応':'非周期系'} · Sella ${c.info.sellaVersion||'未導入'}`;message(c.info.engine==='rdkit'?'RDKitに接続しました。古典力場を選択し、入力の結合次数と形式電荷を確認してください。':c.info.llmlip?'llmlip.rs（CPU・β版）へ接続しました。登録モデル・対応元素・headと計算精度を確認してください。':c.info.uma?.task&&c.info.uma.task!=='omol'?'材料用UMAに接続しました。セルの周期軸とタスクを確認してください。モデルは計算実行時に読み込みます。':c.info.uma?'サービスに接続しました。モデルは計算実行時に読み込みます。電荷とスピン多重度を確認してください。':'接続しました。電荷と多重度を確認して計算を実行してください。');
       MV.CalculationPanel?.show('setup',true);
     }catch(error){$('engineConnected').textContent='未接続';message(error.message);}finally{$('engineConnect').disabled=false;busy(false);MV.AFIRUI?.sync();}
   }
@@ -381,17 +422,28 @@
   function validateClimbingResult(r,data){
     const mode=data.endpointMode??'fixed';
     if((r.endpointMode??'fixed')!==mode||(data.endpointMode&&r.endpointMode!==mode))throw Error('経路計算の端点条件が入力と一致しません。');
+    if(data.mode==='lup'&&(data.lup?.climbing===false)!==(r.pathMethod==='string')){
+      throw Error('結果のString法の登坂設定が入力と一致しません。');
+    }
     if(!r.endpointMode&&!data.endpointMode)return; // Results from fixed-endpoint bridges.
     const d=r.diagnostics,endpoints=d?.endpointPhysicalFmax,ci=r.climbingImage;
     if(!Array.isArray(endpoints)||endpoints.length!==2||!endpoints.every(f=>Number.isFinite(f)&&f>=0)||
        (ci!=null&&(!Number.isInteger(ci)||ci<1||ci>=r.images.length-1||
          !Number.isFinite(d.climbingPhysicalFmax)||d.climbingPhysicalFmax<0||typeof d.climbingBracketed!=='boolean')))
       throw Error('両端点または登坂ノードの力の情報が不正です。');
-    const allowedCI=data.pathSymmetry?d.climbingAllowedFmax:d.climbingPhysicalFmax;
-    const allowedEnds=data.pathSymmetry?d.endpointAllowedFmax:endpoints;
-    if(data.pathSymmetry&&(!Array.isArray(allowedEnds)||allowedEnds.length!==2||
+    const constrained=data.pathSymmetry||data.fixedAtoms?.length;
+    const allowedCI=constrained?d.climbingAllowedFmax:d.climbingPhysicalFmax;
+    const allowedEnds=constrained?d.endpointAllowedFmax:endpoints;
+    if(constrained&&(!Array.isArray(allowedEnds)||allowedEnds.length!==2||
        !allowedEnds.every(f=>Number.isFinite(f)&&f>=0)||(ci!=null&&(!Number.isFinite(allowedCI)||allowedCI<0))))
-      throw Error('鏡映拘束下の端点または登坂ノードの力が不正です。');
+      throw Error('拘束下の端点または登坂ノードの収束判定に必要な力が不正です。');
+    if(data.lup?.climbing===false){
+      if(r.pathMethod!=='string'||r.lup?.climbing!==false||ci!=null||
+         (r.converged&&(!Number.isFinite(d.redistributionResidual)||d.redistributionResidual>(data.lup.redistributionTolerance??.001)||
+          r.effectiveFmax>data.fmax||(mode==='relax'&&allowedEnds.some(f=>f>data.fmax)))))
+        throw Error('通常Stringの再分布・力の収束条件と結果が一致しません。');
+      return;
+    }
     if(r.converged&&(ci==null||!d.climbingBracketed||allowedCI>data.fmax||
       (mode==='relax'&&allowedEnds.some(f=>f>data.fmax))||r.effectiveFmax>data.fmax))
       throw Error('登坂ノードまたは経路の収束条件と結果が一致しません。');
@@ -402,6 +454,8 @@
     if(!r||r.mode!==j.data.mode||JSON.stringify(r.symbols)!==JSON.stringify(j.data.symbols)||!Array.isArray(r.images)||!r.images.length||r.images.length>40001||(!['irc','scan','afir','dsafir'].includes(j.data.mode)&&!j.data.adaptiveNEB?.enabled&&r.images.length!==j.frames.length)||r.energies?.length!==r.images.length||r.units?.energy!=='eV'||r.units?.length!=='angstrom')throw Error('結果の元素・セル・構造数・単位が入力と一致しません。');
     if(!r.images.every(p=>Array.isArray(p)&&p.length===j.data.symbols.length&&p.every(v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=10000)))||!r.energies.every(Number.isFinite)||(j.data.mode!=='dsafir'&&!Number.isFinite(r.effectiveFmax))||!Array.isArray(r.imageFmax)||r.imageFmax.length!==r.images.length||!r.imageFmax.every(Number.isFinite))throw Error('計算結果に不正な座標・エネルギー・力が含まれます。');
     if(j.data.optimizer==='band-lbfgs'&&r.optimizer!=='band-lbfgs')throw Error('実行した経路アルゴリズムを結果で確認できません。');
+    if(j.data.forceField && j.data.mode!=='md' && ['model','bonds','formalCharges'].some(key=>JSON.stringify(r.forceField?.[key])!==JSON.stringify(j.data.forceField[key])))
+      throw Error('RDKit結果の力場・結合・形式電荷が入力と一致しません。');
     validateSymmetryResult(r,j.data);
     if(j.data.mode==='dsafir')validateDSPath(r,j);
     if(j.data.mode==='md')MV.MDUI.validate(r,j.data);
@@ -454,7 +508,7 @@
     $('engineApply').disabled=!!ds&&!canApplyDSPath(r);
     $('engineResultForceLabel').textContent=ds?'物理力 (eV/Å)':'有効力 (eV/Å)';
     const reason=r.mode==='vibrations'?(r.vibrations?.status==='completed'?'振動解析完了':'振動解析未完了（構造評価は完了）'):{completed:'指定時間まで完了',connected:'経路接続',no_resolved_peak:'経路方向の極大を確認できず終了（未収束）',interrupted:'サービス停止（途中結果）',converged:r.pathSymmetry?'鏡映拘束下で収束':'収束',step_limit:'ステップ上限（未収束）',evaluated:'評価完了',cancelled:'中止（途中結果）',failed:'計算失敗（途中結果）'}[r.reason]||r.reason;
-    $('engineResultSummary').textContent=`${modeText[r.mode]}${j.data.modelF?" · "+MV.ModelF.label(j.data.modelF):""}${j.data.solvation?" · AnySolv / "+j.data.solvation.solvent:""} · ${reason} · ${r.steps}ステップ · ${r.evaluations}回の評価${ds?` · 探索点間距離 ${ds.gap.toFixed(4)} Å（接続基準 ${ds.threshold} Å）`:` · 最大有効力 ${r.effectiveFmax.toPrecision(4)} eV/Å`}${j.data.fixedAtoms?.length?'（可動原子のみ） · 固定 '+j.data.fixedAtoms.length+'原子':''}`+(r.maxTangentialStep!=null?` · 接線方向の最大更新 ${r.maxTangentialStep.toExponential(2)} Å`:'');
+    $('engineResultSummary').textContent=`${methodLabel(j.data)}${j.data.modelF?" · "+MV.ModelF.label(j.data.modelF):""}${j.data.solvation?" · AnySolv / "+j.data.solvation.solvent:""} · ${reason} · ${r.steps}ステップ · ${r.evaluations}回の評価${ds?` · 探索点間距離 ${ds.gap.toFixed(4)} Å（接続基準 ${ds.threshold} Å）`:` · 最大有効力 ${r.effectiveFmax.toPrecision(4)} eV/Å`}${j.data.fixedAtoms?.length?'（可動原子のみ） · 固定 '+j.data.fixedAtoms.length+'原子':''}`+(r.maxTangentialStep!=null?` · 接線方向の最大更新 ${r.maxTangentialStep.toExponential(2)} Å`:'');
     if(r.mode==='md'){
       const potential=j.data.forceField?.model||r.method||r.engine;
       $('engineResultSummary').textContent='分子動力学（MD） · '+MV.MDUI.methodLabel(j.data.md)+' · '+[r.engine,potential].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' / ')+' · '+reason+' · '+r.steps+'ステップ · '+r.evaluations+'回の力の評価';
@@ -474,6 +528,7 @@
       const d=r.diagnostics||{}, endpoints=d.endpointPhysicalFmax;
       const parts=[j.data.endpointMode==='relax'?'両端緩和':'両端固定'];
       if(endpoints)parts.push('端点の物理力 A '+endpoints[0].toPrecision(4)+' / B '+endpoints[1].toPrecision(4)+' eV/Å');
+      if(j.data.fixedAtoms?.length&&Number.isFinite(d.climbingAllowedFmax))parts.push('登坂ノードの可動原子の最大力 '+d.climbingAllowedFmax.toPrecision(4)+' eV/Å');
       if(Number.isFinite(d.climbingPhysicalFmax))parts.push('登坂ノード '+(r.climbingImage+1)+' の物理力 '+d.climbingPhysicalFmax.toPrecision(4)+' eV/Å');
       $('engineResultSummary').textContent+=' · '+parts.join(' · ');
     }
@@ -490,10 +545,10 @@
     });
     $('engineRefine').hidden=!pathModes.includes(r.mode);
     $('engineVibrationShow').hidden=r.vibrations?.status!=='completed';
-    $('engineVibrationStatus').textContent=r.vibrations?(r.vibrations.status==='completed'?`振動解析完了 · ${r.vibrations.settings.imaginaryThreshold} cm⁻¹超の虚振動 ${r.vibrations.significantImaginaryCount}本（全モードは表を表示）`:'振動解析は未完了: '+r.vibrations.error+' 構造の結果は保持しています。'):(r.mode==='ts'?'振動解析は未実施です。力の収束だけではTSは確定しません。':'');
+    $('engineVibrationStatus').textContent=r.vibrations?(r.vibrations.status==='completed'?`振動解析完了 · ${MV.VibrationUI.imaginarySummary(r.vibrations)}`:'振動解析は未完了: '+r.vibrations.error+' 構造の結果は保持しています。'):(r.mode==='ts'?'振動解析は未実施です。力の収束だけではTSは確定しません。':'');
     if(r.vibrations?.status==='completed'){
       const state=MV.Model.createState(j.frames[0]);state.atoms.forEach((a,k)=>{[a.x,a.y,a.z]=r.images[0][k];});state.metadata.totalCharge=j.data.charge;state.metadata.multiplicity=j.data.multiplicity;
-      MV.ModelF?.attach(state,j.data,r,0);MV.VibrationUI.set(r.vibrations,state,`${j.original.metadata.title||'構造'} · ${r.engine} / ${r.method} · ${modeText[r.mode]} · ${reason}`);
+      MV.ModelF?.attach(state,j.data,r,0);MV.VibrationUI.set(r.vibrations,state,`${j.original.metadata.title||'構造'} · ${r.engine} / ${r.method} · ${methodLabel(j.data)} · ${reason}`);
     }
     MV.ModelFUI?.showResult(r,j.data);MV.ResearchUI?.showResult(r,j);MV.OptimizationUI?.showResult(r,j);MV.DiagnosticsUI?.load(r,j);MV.StructureAnalysisUI?.setSource(r,j);MV.JobHistoryUI?.changed();
     showProfile(r,j,!!j.livePreview&&MV.EnergyProfile.following());
@@ -514,10 +569,11 @@
     if(r.mode==='dsafir'&&!r.dsafir.connected)throw Error('探索点が未接続のため、経路全体の取り込みはできません。途中結果はJSONで保存できます。');
     const t=r.trajectory||r;
     return {prepareRelaxation:r.mode==='dsafir'?(mode,indices)=>prepareDSRelaxation(r,mode,indices):null,
-      title:modeText[j.data.mode]+(j.data.md?' · '+MV.MDUI.methodLabel(j.data.md):'')+(j.data.pathSymmetry?' · 鏡映拘束':''),name:j.original.metadata.title,kind:j.data.mode,dsafir:r.dsafir,atomIds:j.data.mode==='dsafir'?r.atomIds:undefined,symbols:r.symbols,cell:r.cell,cells:t.cells,images:t.images,energies:t.energies,biasEnergies:t.biasEnergies,modelF:j.data.modelF,surfaceComponents:t.surfaceComponents,
+      title:methodLabel(j.data)+(j.data.md?' · '+MV.MDUI.methodLabel(j.data.md):'')+(j.data.pathSymmetry?' · 鏡映拘束':''),name:j.original.metadata.title,kind:j.data.mode,dsafir:r.dsafir,atomIds:j.data.mode==='dsafir'?r.atomIds:undefined,symbols:r.symbols,cell:r.cell,cells:t.cells,images:t.images,energies:t.energies,biasEnergies:t.biasEnergies,modelF:j.data.modelF,surfaceComponents:t.surfaceComponents,
       charge:j.data.charge,multiplicity:j.data.multiplicity,engine:r.engine,method:r.method,base:i=>{const base=baseFrame(j,r.trajectory?0:i);if(!r.nodeIds||r.trajectory)return base;const f=MV.Periodic.snapshot(MV.Model.createState(base));f.metadata.pathNodeId=r.nodeIds[i];return f;},
       stepNumbers:j.data.mode==='md'?t.stepNumbers:j.data.mode==='optimize'&&!r.trajectory?[r.steps]:null,
-      ...(j.data.mode==='md'?{md:t,mdSettings:j.data.md,fixedTopology:!!j.data.forceField,onApplied:frames=>{if(result?.id===j.id)result.appliedTrajectory=frames;}}:{}),
+      fixedTopology:!!j.data.forceField,
+      ...(j.data.mode==='md'?{md:t,mdSettings:j.data.md,onApplied:frames=>{if(result?.id===j.id)result.appliedTrajectory=frames;}}:{}),
       notice:j.data.mode==='optimize'&&!r.trajectory?'旧bridgeの結果には最終構造しかありません。全ステップの保存にはbridge.pyを更新・再接続して再計算してください。':''};
   }
   function exportXYZ(r,j){$('engineDialog').close();MV.TrajectoryUI.open(resultSource(r,j));}
@@ -538,7 +594,7 @@
     const legend=ds?(r.step!=null?'A側・B側の最新の探索点における物理エネルギー。':
       separated?`構造${ds.joinIndex+1}と${ds.joinIndex+2}の間は未接続です。各側で実際に評価した物理エネルギーを表示しています。`:
       '反応物Aから生成物Bまで、評価した構造の順に物理エネルギーを表示しています。') : undefined;
-    MV.EnergyProfile.set({title:modeText[j.data.mode]+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:Math.floor((r.images.length-1)/2),energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:i=>{const f=MV.Model.createState(baseFrame(j,history?0:i));f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;MV.ModelF?.attach(f,j.data,t,i);return MV.Periodic.snapshot(f);},details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
+    MV.EnergyProfile.set({fixedTopology:!!j.data.forceField,title:methodLabel(j.data)+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:Math.floor((r.images.length-1)/2),energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:i=>{const f=MV.Model.createState(baseFrame(j,history?0:i));f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;MV.ModelF?.attach(f,j.data,t,i);return MV.Periodic.snapshot(f);},details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
   }
   async function run(){
     if(MV.WorkflowUI?.isBusy()){message('計算手順の終了または中止を待ってください。');return;}
@@ -591,7 +647,7 @@
         const pathStatus=(j.data.optimizer==='band-lbfgs'?' · 経路全体のL-BFGS'+(Number.isFinite(radius)?' · 変位上限 '+radius.toPrecision(3)+' Å':''):'')+(state.preview?.pathConsistencyWarning?' · エネルギー変化と力からの予測に大きな差':'')+(j.data.pathSymmetry?' · 鏡映拘束':'')+(climbingModes.includes(j.data.mode)?' · '+(j.data.endpointMode==='relax'?'両端緩和':'両端固定')+
           (Number.isInteger(p.climbingImage)?' · 登坂ノード '+(p.climbingImage+1):''):'');
         const retryStatus=MV.Activity?.pathSCFPhase?.(p);
-        if(retryStatus)message(modeText[j.data.mode]+' · '+retryStatus+(j.cancelRequested?' · 中止処理中':''));
+        if(retryStatus)message(methodLabel(j.data)+' · '+retryStatus+(j.cancelRequested?' · 中止処理中':''));
         else if(j.data.mode==='md'&&p.phase==='md')message(MV.MDUI.progress(p,j.data)+(j.cancelRequested?' · 中止処理中':''));
         else message(state.status==='queued'?'実行待ちです。履歴・キューから順番と状態を確認できます。':p.phase==='loading_model'?(j.connection.info.llmlip?'llmlip.rsのローカルモデルを読み込み中…':'UMAモデルを読み込み中（初回はダウンロードを含みます）…'):j.data.mode==='dsafir'&&Number.isFinite(p.gap)?`DS-AFIR · ${p.side==='reactant'?'A側':p.side==='product'?'B側':'両端点'}を評価 · ステップ ${p.step} / ${j.data.maxSteps} · 探索点間距離 ${p.gap.toFixed(4)} Å`+(j.cancelRequested?' · 中止処理中':''):p.phase==='vibrations'?`振動解析中: 力の評価 ${p.vibrationDone??0} / ${p.vibrationTotal??'?'}（構造最適化とは別の処理）`+(j.cancelRequested?' · 中止処理中':''):`計算中: ステップ ${p.step??0} / ${j.data.maxSteps} · 構造 ${p.image??0}/${p.images??j.frames.length}`+pathStatus+(p.fmax!=null?` · 最大有効力 ${p.fmax.toPrecision(4)} eV/Å`:'')+(j.cancelRequested?' · 中止処理中':''));
         await new Promise(resolve=>setTimeout(resolve,600));
@@ -653,7 +709,7 @@
     const s=MV.Model.createState(f);s.atoms.forEach((a,i)=>{[a.x,a.y,a.z]=r.images[k][i];});
     s.metadata.cell=r.cells?.[k]||r.cell||null;s.metadata.totalCharge=j.data.charge;s.metadata.multiplicity=j.data.multiplicity;if(r.nodeIds)s.metadata.pathNodeId=r.nodeIds[k];
     delete s.metadata.afirCalculation;
-    s.metadata.externalCalculation={...(j.data.llmlip?{llmlip:r.provenance.llmlip}:{}),...(j.data.solvation?{solvation:j.data.solvation,umaDevice:j.data.umaDevice}:{}),fixedAtoms:j.data.fixedAtoms||[],engine:r.engine,method:r.method,energyEV:r.energies[k],mode:r.mode,converged:r.converged,reason:r.reason,steps:r.steps,...(r.endpointMode?{endpointMode:r.endpointMode}:{}),...(r.pathSymmetry?{pathSymmetry:r.pathSymmetry}:{}),...(ds?{physicalFmax:r.imageFmax[k],dsafir:{...r.dsafir},pathFrame:k}:{effectiveFmax:r.imageFmax[k]}),charge:j.data.charge,multiplicity:j.data.multiplicity};
+    s.metadata.externalCalculation={...(j.data.llmlip?{llmlip:r.provenance.llmlip}:{}),...(r.provenance?.uma?{uma:r.provenance.uma}:{}),...(j.data.solvation?{solvation:j.data.solvation,umaDevice:j.data.umaDevice}:{}),fixedAtoms:j.data.fixedAtoms||[],engine:r.engine,method:r.method,energyEV:r.energies[k],mode:r.mode,converged:r.converged,reason:r.reason,steps:r.steps,...(r.endpointMode?{endpointMode:r.endpointMode}:{}),...(r.pathSymmetry?{pathSymmetry:r.pathSymmetry}:{}),...(ds?{physicalFmax:r.imageFmax[k],dsafir:{...r.dsafir},pathFrame:k}:{effectiveFmax:r.imageFmax[k]}),charge:j.data.charge,multiplicity:j.data.multiplicity};
     MV.ModelF?.attach(s,j.data,r,k);if(r.mode==='md'){
       delete s.metadata.externalCalculation.effectiveFmax;
       Object.assign(s.metadata.externalCalculation,MV.MDUI.thermalValues(r.trajectory,r.trajectory.images.length-1),
@@ -674,7 +730,7 @@
         next=MV.Model.createState(updated[0]);next.metadata.trajectory=MV.Model.shareTrajectory(j.original.metadata.trajectory);next.metadata.frameIndex=j.original.metadata.frameIndex||0;next.metadata.trajectory[next.metadata.frameIndex]=updated[0];
       }else{const index=ds?0:Number.isInteger(targetIndex)?targetIndex:j.scope==='all'?j.original.metadata.frameIndex||0:0;next=MV.Model.createState(updated[index]||updated[0]);if(updated.length>1){next.metadata.trajectory=updated;next.metadata.frameIndex=index;}}
       if(j.original.metadata.measurements)next.metadata.measurements=JSON.parse(JSON.stringify(j.original.metadata.measurements));
-      next.viewSettings={...j.original.viewSettings};app().change('external engine result',()=>next,true);$('dataReset').click();if(ds)j.appliedFingerprint=fingerprint(app().getState());$('engineApply').disabled=true;if(next.metadata.trajectory&&updated.length>1)MV.EnergyProfile.bindTrajectory(next.metadata.trajectory);$('engineDialog').close();app().setStatus(`${modeText[r.mode]}の結果を反映しました（${ds?'経路接続':r.mode==='md'?'最終保存フレーム':r.reason==='converged'?(r.pathSymmetry?'鏡映拘束下で収束':'収束'):r.reason==='evaluated'?'評価済み':r.reason==='cancelled'?'未収束・中止':r.reason==='failed'?'未収束・計算失敗':r.reason==='no_resolved_peak'?'未収束・経路上の極大を確認できず':'未収束・ステップ上限'}）。「戻す」で計算前へ戻れます。`);
+      next.viewSettings={...j.original.viewSettings};app().change('external engine result',()=>next,true);$('dataReset').click();if(ds)j.appliedFingerprint=fingerprint(app().getState());$('engineApply').disabled=true;if(next.metadata.trajectory&&updated.length>1)MV.EnergyProfile.bindTrajectory(next.metadata.trajectory);$('engineDialog').close();app().setStatus(`${methodLabel(j.data)}の結果を反映しました（${ds?'経路接続':r.mode==='md'?'最終保存フレーム':r.reason==='converged'?(r.pathSymmetry?'鏡映拘束下で収束':'収束'):r.reason==='evaluated'?'評価済み':r.reason==='cancelled'?'未収束・中止':r.reason==='failed'?'未収束・計算失敗':r.reason==='no_resolved_peak'?'未収束・経路上の極大を確認できず':'未収束・ステップ上限'}）。「戻す」で計算前へ戻れます。`);
       return true;
     }catch(error){message(error.message);return false;}
   }
@@ -710,6 +766,7 @@
     clearResult();open();$('engineMode').value=mode;$('engineScope').value='all';chooseMode();
     if(pathSymmetry!==undefined)restoreMirror(pathSymmetry);
     if(sourceSettings&&sourceSettings.mode===mode){
+      if(mode==='lup'){$('stringVariant').value=sourceSettings.lup?.climbing===false?'plain':'ci';syncEndpointMode();}
       restorePathOptimizer(sourceSettings);
       if(sourceSettings.maxMove!=null)$('engineMove').value=sourceSettings.maxMove;
     }
@@ -729,7 +786,7 @@
       if(info.engine!==r.engine||(r.engine==='tblite'&&info.method!==r.method)||
          (info.binarySHA256&&r.provenance?.binarySHA256&&info.binarySHA256!==r.provenance.binarySHA256)||
          (checkpoint&&solvent?.checkpointSHA256&&checkpoint!==solvent.checkpointSHA256)||
-         (uma&&(uma.model!==info.uma?.model||uma.inference?.base_precision_dtype!==info.uma?.precision))||
+         (uma&&(uma.model!==info.uma?.model||(uma.task||'omol')!==(info.uma?.task||'omol')||uma.inference?.base_precision_dtype!==info.uma?.precision))||
          (llmlip&&info.llmlip?.models.find(m=>m.id===llmlip.model)?.sha256!==llmlip.modelSHA256))
         throw Error('DS-AFIRと同じ計算エンジン・モデルに再接続するか、「現在の接続・モデル設定で再評価する」を選択してください。');
       potential={modelF:data.modelF,umaDevice:data.umaDevice,solvation:data.solvation&&{...data.solvation}};
@@ -831,9 +888,12 @@
     MV.LLMLIPUI?.restore(data);MV.ModelFUI?.restore(data);modelControls();
   }
   function restoreInput(data){
+    $('stringVariant').value=data.lup?.climbing===false?'plain':'ci';
     const mode=data.mode==='afir'?'optimize':data.mode;pendingMethod=null;$('engineMode').value=mode;settings();$('engineScope').value=pathModes.includes(mode)||mode==='dsafir'?'all':'current';
     for(const [key,id] of Object.entries({charge:'engineCharge',multiplicity:'engineMultiplicity',maxSteps:'engineSteps',fmax:'engineFmax',spring:'engineSpring',maxMove:'engineMove',climbAfter:'engineClimb',trustRadius:'engineTrust'}))if(data[key]!=null)$(id).value=data[key];
     if(climbingModes.includes(mode)){$('engineEndpointMode').value=data.endpointMode??'fixed';syncEndpointMode();}
+    // Stored job coordinates already contain the chosen winding.
+    $('engineUnwrapPath').checked=false;
     restorePathOptimizer(data);
     if(data.optimizer&&['ts','optimize','scan','batch','afir'].includes(data.mode))$(data.mode==='ts'?'engineTSMethod':'engineOptimizer').value=data.optimizer;
     $('engineVibrationCheck').checked=!!data.vibrations;if(data.vibrations)for(const [key,id] of Object.entries({delta:'engineVibrationDelta',nfree:'engineVibrationNfree',imaginaryThreshold:'engineVibrationThreshold'}))$(id).value=data.vibrations[key];
@@ -874,7 +934,7 @@
     if(revealTrackedProgress(saved.id))return;
     const j=contextForSaved(saved);j.livePreview=$('engineLive').checked;j.cancelRequested=false;
     restoreInput(saved.data);clearResult();MV.EnergyProfile.reset();job=j;MV.CalculationPanel?.beginJob(j.data.mode,j.data.pathSymmetry,j.data.md);busy(true);MV.DiagnosticsUI?.reset();
-    message(modeText[j.data.mode]+'の進捗を取得しています。');
+    message(methodLabel(j.data)+'の進捗を取得しています。');
     if(j.livePreview){MV.EnergyProfile.begin(cancel,showJobDetails);MV.EnergyProfile.reveal();}
     $('jobHistoryDialog').close();showSettings();MV.CalculationPanel?.show('results',true);
     try{await watch(j);}catch(e){message(e.message);}finally{if(job===j){job=null;busy(false);MV.EnergyProfile.finish();MV.JobHistoryUI?.changed();}}
@@ -899,6 +959,7 @@
     $('engineProfile').addEventListener('click',()=>{if(result){showProfile(result.result,result);$('engineDialog').close();MV.EnergyProfile.reveal();}});
     $('dsafirRelaxCount').addEventListener('input',syncDSRelaxation);
     for(const id of ['dsafirRelaxPotential','dsafirRelaxMode','dsafirRelaxEndpoints'])$(id).addEventListener('change',syncDSRelaxation);
+    $('stringVariant').addEventListener('change',syncEndpointMode);
     $('engineEndpointMode').addEventListener('change',syncEndpointMode);
     $('engineMirror').addEventListener('change',syncMirror);
     $('engineMirrorLimit').addEventListener('input',syncMirror);

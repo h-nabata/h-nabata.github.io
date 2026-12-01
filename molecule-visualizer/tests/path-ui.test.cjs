@@ -10,6 +10,9 @@ async function boot(version=currentBridgeVersion){
  }
  for(const m of html.matchAll(/<([\w-]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)){const node=new Element(m[3]);node.value=m[2].match(/value="([^"]*)"/)?.[1]||'';node.checked=/\bchecked\b/.test(m[2]);nodes.set(node.id,node);}
  for(const m of html.matchAll(/<select\b[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g))nodes.get(m[1]).value=m[2].match(/<option\b[^>]*value="([^"]*)"/)?.[1]||'';
+ const modeMarkup=html.match(/<select id="engineMode">([\s\S]*?)<\/select>/)[1];
+ nodes.get('engineMode').options=Array.from(modeMarkup.matchAll(/<option value="([^"]+)"/g),
+   ([,value])=>({value,disabled:false,dataset:{}}));
  const document={getElementById:id=>nodes.get(id),createElement:()=>new Element()},window={document};
  const info={version,engine:'tblite',method:'GFN2-xTB',engineVersion:'fixture',modes:['evaluate','optimize','cineb','lup'],lup:true,pathOptimizers:{cineb:['fire'],lup:['fire','lbfgs']},maxImages:100,maxSteps:10000,vibrations:true,adaptiveNEB:true,pathSplit:true};
  if(version===currentBridgeVersion){info.pathEndpointModes=['fixed','relax'];info.pathSymmetryTypes=['mirror'];}
@@ -466,4 +469,56 @@ test('unrestricted path relaxation sends the selected whole-band optimizer and d
  assert.equal(nodes.get('enginePathOptimizer').value,'band-lbfgs');
  M.EngineUI.restoreInput({mode:'cineb',optimizer:'band-lbfgs',endpointMode:'fixed'});
  assert.throws(()=>M.EngineUI.input(),/経路アルゴリズム/);
+});
+test('fixed layers and shortest periodic hops reach the submitted path without editing source frames',async()=>{
+  const {M,nodes,info,select}=await boot();
+  Object.assign(info,{periodic:true,pathFixedAtoms:true,fixedAtoms:true});
+  const state=M.App.getState();
+  const cell={vectors:[[10,0,0],[2,8,0],[0,0,18]],pbc:[true,true,true]};
+  state.metadata.cell=cell;
+  state.atoms[1].x=9.8;
+  state.metadata.trajectory.forEach((frame,i)=>{
+    frame.metadata.cell=structuredClone(cell);
+    frame.metadata.cell.vectors[1][1]+=i*1e-10;
+    frame.atoms[1].x=[9.8,.1,.4][i];
+  });
+  M.Constraints.attach(state,[0]);
+  select('cineb');
+  assert.equal(nodes.get('enginePathCoordinates').hidden,false);
+  const raw=M.EngineUI.input().data;
+  assert.deepEqual(Array.from(raw.images,img=>img[1][0]),[9.8,.1,.4]);
+  nodes.get('engineUnwrapPath').checked=true;
+  const prepared=M.EngineUI.input().data;
+  assert.deepEqual(Array.from(prepared.images,img=>img[1][0]),[9.8,10.1,10.4]);
+  assert.deepEqual(Array.from(prepared.fixedAtoms),[0]);
+  assert.equal(state.metadata.trajectory[1].atoms[1].x,.1);
+  state.metadata.trajectory[1].atoms[0].x=.02;
+  assert.throws(()=>M.EngineUI.input(),/全ノード/);
+  state.metadata.trajectory[1].atoms[0].x=0;
+  state.metadata.trajectory[1].metadata.cell.vectors[1][1]+=.001;
+  assert.throws(()=>M.EngineUI.input(),/同じセル/);
+});
+test('known atom identities prevent an undetected exchange of two hydrogens in the path form',async()=>{
+  const {M,select}=await boot();
+  select('cineb');
+  const state=M.App.getState(), mid=state.metadata.trajectory[1].atoms;
+  [mid[1].id,mid[2].id]=[mid[2].id,mid[1].id];
+  assert.throws(()=>M.EngineUI.input(),/原子ID/);
+  mid.forEach((a,i)=>a.id='independent-'+i);
+  assert.equal(M.EngineUI.input().data.images.length,3);
+});
+test('plain String form omits climbing, saves the variant and guards old bridges',async()=>{
+  const {M,nodes,select,info}=await boot();select('lup');
+  nodes.get('stringVariant').value='plain';M.EngineUI.settings();
+  assert.equal(nodes.get('engineClimbLabel').hidden,true);
+  assert.throws(()=>M.EngineUI.input(),/通常String/);
+  info.plainString=true;nodes.get('engineSteps').value=2;
+  const d=M.EngineUI.input().data;
+  assert.equal(d.lup.climbing,false);assert.equal(d.climbAfter,undefined);
+  nodes.get('stringVariant').value='ci';M.EngineUI.restoreInput(d);
+  assert.equal(nodes.get('stringVariant').value,'plain');
+  assert.equal(nodes.get('engineClimbLabel').hidden,true);
+  M.EngineUI.restoreInput({...d,lup:{redistributeEvery:5,redistributionTolerance:.001}});
+  assert.equal(nodes.get('stringVariant').value,'ci');
+  assert.equal(nodes.get('engineClimbLabel').hidden,false);
 });

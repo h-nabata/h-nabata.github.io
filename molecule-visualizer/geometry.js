@@ -68,7 +68,7 @@
     if (norm(cross(b1,b2))<1e-9 || norm(cross(b2,b3))<1e-9) throw new Error("一直線または同じ座標の原子を含む二面角は定義できません。");
     const n1 = unit(cross(b1, b2));
     const n2 = unit(cross(b2, b3));
-    const m1 = cross(n1, unit(b2));
+    const m1 = cross(unit(b2), n1);
     return radToDeg(Math.atan2(dot(m1, n2), dot(n1, n2)));
   }
 
@@ -86,7 +86,7 @@
 
   function setDihedral(a, b, c, d, targetDegrees) {
     const current = dihedral(a, b, c, d);
-    return rotateAroundAxis(d, c, vsub(c, b), current - targetDegrees);
+    return rotateAroundAxis(d, c, vsub(c, b), targetDegrees - current);
   }
 
   // Return coordinates before mutating state, so invalid cuts cannot partially edit a molecule.

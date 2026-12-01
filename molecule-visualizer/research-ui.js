@@ -28,6 +28,10 @@
     if(data.mode==='lup'){
       if(!info.modes.includes('lup'))throw Error('接続中のサーバーはLUP系（CI-String）に対応していません。');
       data.lup={redistributeEvery:numeric('lupRedistributeEvery',1,100,true),redistributionTolerance:numeric('lupRedistributionTolerance',.00001,.1)};
+      if($('stringVariant').value==='plain'){
+        if(!info.plainString)throw Error('通常String法に対応するbridge.pyへ更新して再接続してください。');
+        data.lup.climbing=false;
+      }
     }
     if(['cineb','lup'].includes(data.mode)){
       if($('adaptiveEnabled').checked){if(!info.adaptiveNEB)throw Error('接続中のサーバーは自動ノード追加に対応していません。');data.adaptiveNEB={enabled:true,maxImages:numeric('adaptiveMaxImages',data.images.length,100,true),interval:numeric('adaptiveInterval',1,10000,true),maxSpacing:numeric('adaptiveMaxSpacing',.01,20),energyGap:numeric('adaptiveEnergyGap',.0001,100)};}
@@ -45,7 +49,7 @@
     if(data.dsafir){
       $('dsafirDelta').value=data.dsafir.delta;$('dsafirStep').value=data.dsafir.stepSize;$('dsafirThreshold').value=data.dsafir.threshold;
     }
-    if(data.lup){$('lupRedistributeEvery').value=data.lup.redistributeEvery;$('lupRedistributionTolerance').value=data.lup.redistributionTolerance;}
+    if(data.lup){$('stringVariant').value=data.lup.climbing===false?'plain':'ci';$('lupRedistributeEvery').value=data.lup.redistributeEvery;$('lupRedistributionTolerance').value=data.lup.redistributionTolerance;}
     if(data.irc){$('ircDirection').value=data.irc.direction;$('ircStepSize').value=data.irc.stepSize;$('ircRelaxEndpoints').checked=data.irc.relaxEndpoints;}
     if(data.scan){$('scanCoordinateRows').replaceChildren();for(const c of data.scan.coordinates)coordinateRow($('scanCoordinateRows'),true,c);$('scanStopOnFailure').checked=data.scan.stopOnFailure;}
     $('adaptiveEnabled').checked=!!data.adaptiveNEB?.enabled;for(const [key,id] of Object.entries({maxImages:'adaptiveMaxImages',interval:'adaptiveInterval',maxSpacing:'adaptiveMaxSpacing',energyGap:'adaptiveEnergyGap'}))if(data.adaptiveNEB?.[key]!=null)$(id).value=data.adaptiveNEB[key];
@@ -63,13 +67,13 @@
         +(Number.isFinite(radius)?' · 最終反復の変位上限 '+radius.toPrecision(3)+' Å':'')));
     }
     if(r.mode==='lup'){
-      const d=r.diagnostics||{},settings=r.lup||j.data.lup;out.append(el('p',{class:'mv-small'},`LUP系（CI-String） · ${bandOptimizer?'':(r.optimizer||j.data.optimizer||'lbfgs').toUpperCase()+' · '}再分布残差 ${Number.isFinite(d.redistributionResidual)?d.redistributionResidual.toPrecision(5)+' Å':'未取得'}${settings?' / 閾値 '+settings.redistributionTolerance+' Å':''}${Number.isFinite(d.redistributionMove)?' · 再分布による最大変位 '+d.redistributionMove.toPrecision(5)+' Å':''}。CIの最高点はTS候補です。TS最適化・振動解析で別途確認できます。`));
+      const d=r.diagnostics||{},settings=r.lup||j.data.lup;out.append(el('p',{class:'mv-small'},`${settings.climbing===false?'通常String':'LUP系（CI-String）'} · ${bandOptimizer?'':(r.optimizer||j.data.optimizer||'lbfgs').toUpperCase()+' · '}再分布残差 ${Number.isFinite(d.redistributionResidual)?d.redistributionResidual.toPrecision(5)+' Å':'未取得'}${settings?' / 閾値 '+settings.redistributionTolerance+' Å':''}${Number.isFinite(d.redistributionMove)?' · 再分布による最大変位 '+d.redistributionMove.toPrecision(5)+' Å':''}。CIの最高点はTS候補です。TS最適化・振動解析で別途確認できます。`));
     }
     if(r.mode==='irc'){out.append(el('h3',{},'IRCの到達状態'));const rows=Object.entries(r.branches||{}).map(([name,b])=>[name==='forward'?'正方向':'逆方向',b.steps,b.converged?'IRC収束':'IRC未収束',b.endpointConverged?'端点の力は収束':j.data.irc?.relaxEndpoints?'端点の力は未収束':'端点MIN未実施']);out.append(table(['方向','ステップ','IRC','端点'],rows));out.append(el('p',{class:'mv-small'},`経路中のTS入力: 構造${(r.tsIndex??0)+1}。端点構造を確認して反応物・生成物との接続を判断してください。`));}
     if(r.mode==='scan'&&r.scan){out.append(el('h3',{},'スキャン結果'));const rows=(r.scan.nodes||[]).map((n,i)=>[i+1,n.direction==='reverse'?'復路':'往路',JSON.stringify(n.targets),JSON.stringify(n.actual),n.converged?'収束':'未収束',n.steps,r.energies[i]]);const heads=['点','方向','指定座標','実際の座標','状態','ステップ','E (eV)'];out.append(table(heads,rows));const b=el('button',{class:'mv-btn'},'スキャン表をCSV保存');b.onclick=()=>downloadCSV('relaxed-scan.csv',[heads,...rows]);out.append(b);}
     if(r.thermochemistry){const t=r.thermochemistry;out.append(el('h3',{},'熱化学量'));if(t.status!=='completed')out.append(el('p',{},t.error||t.note||'熱化学量は未確定です。'));else{out.append(el('p',{class:'mv-small'},`${t.temperature} K · ${t.pressure} Pa · ${t.standardState==='1M'?'1 mol/L':'理想気体'} · ${t.state==='ts'?'TS':'極小構造'}`));const rows=[['電子・溶媒補正エネルギー',t.electronicEnergyEV,'eV'],['ZPE',t.zpeEV,'eV'],['H',t.enthalpyEV,'eV'],['S',t.entropyEVPerK,'eV/K'],['G',t.gibbsEV,'eV'],['熱補正',t.thermalCorrectionEV,'eV'],['標準状態補正',t.standardStateCorrectionEV,'eV']];out.append(table(['量','値','単位'],rows.map(r=>[r[0],Number.isFinite(r[1])?r[1].toPrecision(10):'—',r[2]])));const b=el('button',{class:'mv-btn'},'熱化学量をCSV保存');b.onclick=()=>downloadCSV('thermochemistry.csv',[['量','値','単位'],...rows]);out.append(b);for(const note of t.notes||[])out.append(el('p',{class:'mv-small'},note));}}
     if(r.adaptiveStatus?.enabled){const a=r.adaptiveStatus;out.append(el('p',{class:'mv-small'},`自動ノード追加: ${r.images.length}ノード · 未解消の間隔 ${a.unresolvedIntervals??0}`+(a.nodeLimitReached?' · ノード上限に到達':'')+(a.blockedIntervals?.length?` · 追加できない区間 ${a.blockedIntervals.length}`:'')+'。力の収束と経路の分解能は別に確認してください。'));}
-    if(r.pathSegments?.segments?.length){out.append(el('h3',{},'経路の分割候補'));for(const segment of r.pathSegments.segments){const row=el('div',{class:'mv-row'});row.append(el('span',{},`構造${segment.start+1}〜${segment.end+1}${segment.needsEndpointOptimization?' · 端点のMINが必要':' · 端点の物理力は閾値以下'}`));const b=el('button',{class:'mv-btn'},r.mode==='lup'?'この区間をLUP系入力へ':'この区間をCI-NEB入力へ');b.onclick=()=>{try{MV.EngineUI.prepareSegment(segment);}catch(e){$('engineMessage').textContent=e.message;}};row.append(b);out.append(row);}out.append(el('p',{class:'mv-small'},'分割で新たに端点となった谷は、経路の両端を緩和する設定か、個別のMINで最適化できます。区間ごとの経路計算は設定を確認して実行します。'));}
+    if(r.pathSegments?.segments?.length){out.append(el('h3',{},'経路の分割候補'));for(const segment of r.pathSegments.segments){const row=el('div',{class:'mv-row'});row.append(el('span',{},`構造${segment.start+1}〜${segment.end+1}${segment.needsEndpointOptimization?' · 端点のMINが必要':r.fixedAtoms?.length?' · 端点の可動原子の力は閾値以下':' · 端点の物理力は閾値以下'}`));const b=el('button',{class:'mv-btn'},r.mode==='lup'?'この区間をLUP系入力へ':'この区間をCI-NEB入力へ');b.onclick=()=>{try{MV.EngineUI.prepareSegment(segment);}catch(e){$('engineMessage').textContent=e.message;}};row.append(b);out.append(row);}out.append(el('p',{class:'mv-small'},'分割で新たに端点となった谷は、経路の両端を緩和する設定か、個別のMINで最適化できます。区間ごとの経路計算は設定を確認して実行します。'));}
   }
   function init(){
     $('internalConstraintAdd').onclick=()=>coordinateRow($('internalConstraintRows'));

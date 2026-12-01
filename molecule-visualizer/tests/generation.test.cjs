@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const ctx={window:{}};vm.createContext(ctx);for(const f of ['model','bonding','geometry','io','molfile','periodic','formats','ring-conformers','generation'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f+'.js'),'utf8'),ctx);
+const ctx={window:{}};vm.createContext(ctx);for(const f of ['model','bonding','geometry','io','molfile','periodic','formats','ring-conformers','constraints','generation'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f+'.js'),'utf8'),ctx);
 const {IO,Model:M,Periodic:P,Generation:G,Formats:F}=ctx.window.MoleculeVisualizer;
 const xyz=s=>s.atoms.map(a=>[a.x,a.y,a.z]),near=(x,y,t=1e-8)=>assert.ok(Math.abs(x-y)<t,`${x} != ${y}`);
 const cif=`data_test
@@ -65,4 +65,16 @@ test('initial path smoothing projects the entire 3N gradient and records zero ta
  near(projected.reduce((s,v,i)=>s+v*tau[i],0),0);assert.ok(Math.abs(projected.slice(0,3).reduce((s,v,i)=>s+v*tau[i],0))>.01,'projection must be in 3N space, not per atom');
  const p=IO.parseXYZToState('H 0 0 0\nH 1 0 0\nTV 8 0 0\nTV 1 8 0\nTV 0 0 8'),q=M.cloneState(p);q.atoms[1].x=2;
  const periodic=G.path(p,q,{count:5,method:'distance'}).state;assert.ok(periodic.metadata.generation.maxTangentialStep<1e-12);assert.equal(JSON.stringify(periodic.metadata.trajectory[0].metadata.cell),JSON.stringify(p.metadata.cell));
+});
+test('distance path seed preserves shared fixed layers through jitter and smoothing',()=>{
+  const a=F.parse('3\nleft\nCu 0 0 0\nCu 2.5 0 0\nCu 0 1.3 1.5');
+  const b=M.cloneState(a);b.atoms[2].x=2.5;
+  const options={method:'distance',count:6,seed:17,fixedAtoms:[0,1]};
+  const result=G.path(a,b,options);
+  for(const f of result.state.metadata.trajectory){
+    assert.deepEqual(JSON.parse(JSON.stringify(xyz(f).slice(0,2))),[[0,0,0],[2.5,0,0]]);
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.window.MoleculeVisualizer.Constraints.indices(f))),[0,1]);
+  }
+  b.atoms[1].z=.1;
+  assert.throws(()=>G.path(a,b,options),/両端で同じ座標/);
 });

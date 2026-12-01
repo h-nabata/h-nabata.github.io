@@ -1,12 +1,29 @@
 name: Molecule editor tests
 on:
   push:
-    branches: [main, molecule-studio-v3, molecule-research-workflows, molecule-performance-*, molecule-llmlip-*, molecule-dsafir-*, molecule-md-*]
+    branches: [main, molecule-studio-v3, molecule-research-workflows, molecule-performance-*, molecule-llmlip-*, molecule-dsafir-*, molecule-md-*, audit/molecule-platform-*]
     paths: ['molecule-visualizer/**', '.github/workflows/molecule-test.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  stationary-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install molecular optimizers and reference implementations
+        run: >-
+          python -m pip install -r molecule-visualizer/local-engine/requirements.txt
+          'tblite>=0.4,<1' 'sella>=2.6,<3' 'geometric==1.1.1' 'pysisyphus==1.0.0'
+      - name: Compare the ammonia saddle and both IRC endpoints
+        run: python -m unittest discover -s molecule-visualizer/tests -p test_stationary_reference.py -v
   gxtb-native:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -37,7 +54,7 @@ jobs:
           test_butadiene_path.ButadienePaths.test_gxtb_explicitly_projects_asymmetric_string
           test_path_optimizer_controls.UnrestrictedPathControls.test_gxtb_mobile_end_ethane_torsion
       - name: Check native MD energy conservation and classical force fields
-        run: python -m unittest -v test_md_native test_rdkit_md
+        run: python -m unittest -v test_md_native test_rdkit_md test_rdkit_stationary
       - name: Compare fresh and restarted electronic states at two nearby geometries
         run: python molecule-visualizer/scripts/probe_butadiene_gxtb.py
       - uses: actions/setup-node@v4
@@ -50,6 +67,7 @@ jobs:
       - name: Run native MD and play sampled trajectories in Chromium
         run: |
           node molecule-visualizer/tests/md-browser.cjs
+          node molecule-visualizer/tests/rdkit-stationary-browser.cjs
           node molecule-visualizer/tests/polymer-md-browser.cjs
   llmlip-native:
     runs-on: ubuntu-24.04
@@ -147,6 +165,8 @@ jobs:
           python molecule-visualizer/scripts/preview.py > /tmp/preview.log 2>&1 &
           molecule_test_status=0
           node molecule-visualizer/tests/import-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/poscar-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/surface-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/performance-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/dsafir-browser.cjs || molecule_test_status=1
@@ -156,6 +176,7 @@ jobs:
           node molecule-visualizer/tests/group-constraints-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/clipboard-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/uma-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/uma-materials-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/anysolv-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/ts-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/measurements-browser.cjs || molecule_test_status=1

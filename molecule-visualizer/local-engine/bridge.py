@@ -35,14 +35,17 @@ import numpy as np
 import psutil
 from ase import units as ase_units
 from ase.data import atomic_masses, atomic_numbers, covalent_radii
-from ase.geometry import find_mic
+from ase.cell import Cell
+from ase.geometry import find_mic as ase_find_mic, minkowski_reduce
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.22.1'
+VERSION = '1.23.0'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
+UMA_TASKS = ('omol', 'omat', 'omc', 'oc20')
+UMA_STRESS_TASKS = ('omat', 'omc')
 ANYSOLV_MODELS = ('model_compact', 'model_moe')
 MAX_BODY = 8 * 1024 * 1024
 MODES = ('evaluate', 'optimize', 'perpendicular', 'neb', 'cineb', 'lup', 'afir', 'dsafir', 'ts', 'vibrations', 'irc', 'scan', 'md')
@@ -57,7 +60,7 @@ def number(value, name, lo, hi, integer=False):
     return int(value) if integer else float(value)
 
 
-def validate(data, engine):
+def validate(data, engine, *, uma_task='omol'):
     allowed = {'symbols', 'images', 'cell', 'charge', 'multiplicity', 'mode', 'md',
                'maxSteps', 'fmax', 'spring', 'maxMove', 'climbAfter', 'atomIds', 'afir', 'dsafir', 'livePreview',
                'optimizer', 'trustRadius', 'vibrations', 'fixedAtoms', 'umaDevice', 'solvation', 'endpointMode',
@@ -89,7 +92,13 @@ def validate(data, engine):
     charge = number(data.get('charge', 0), '電荷', -100, 100, True)
     multiplicity = number(data.get('multiplicity', 1), '多重度', 1, 100 if engine == 'uma' else 101, True)
     electrons = sum(atomic_numbers[s] for s in symbols) - charge
-    if electrons < multiplicity - 1 or electrons <= 0 or (electrons - multiplicity + 1) % 2:
+    material_uma = engine == 'uma' and uma_task != 'omol'
+    if material_uma:
+        if uma_task not in UMA_TASKS:
+            raise ValueError('未対応のUMAタスクです。')
+        if charge != 0 or multiplicity != 1 or data.get('modelF') or data.get('solvation'):
+            raise ValueError('材料用UMAは電荷・多重度による状態指定やAnySolvに対応しません。入力欄は電荷0・多重度1としてください。')
+    elif engine != 'llmlip' and (electrons < multiplicity - 1 or electrons <= 0 or (electrons - multiplicity + 1) % 2):
         raise ValueError('電子数・電荷・スピン多重度の偶奇または大きさが一致しません。')
     cell = data.get('cell')
     if cell is not None:
@@ -101,16 +110,23 @@ def validate(data, engine):
             raise ValueError('格子が退化しているか、数値範囲を超えています。')
         if not isinstance(pbc, list) or len(pbc) != 3 or any(type(v) is not bool for v in pbc):
             raise ValueError('pbcには3つの真偽値が必要です。')
+        if engine == 'tblite' and any(pbc) and not all(pbc):
+            raise ValueError('tbliteは3方向周期または非周期専用です。部分周期には対応モデルを選ぶか、真空を設けた3方向周期スラブを用意してください。')
         if any(pbc) and engine == 'gxtb':
             raise ValueError('このg-xTBアダプタは非周期系専用です。周期系にはtbliteを選んで起動してください。')
-        if any(pbc) and engine == 'uma':
+        if any(pbc) and engine == 'uma' and uma_task == 'omol':
             raise ValueError('このUMA接続は分子用omol・非周期系専用です。周期系には対応していません。')
+    if material_uma and (cell is None or not all(cell['pbc'])):
+        raise ValueError('この材料用UMA接続には3方向の周期セルが必要です。スラブには十分な真空を設けてください。')
     for image in images:
         if has_atomic_collision(image, cell):
             raise ValueError('0.1 Å未満で重なった原子があります。初期経路の衝突を解消してください。')
     result = dict(symbols=symbols, images=images.tolist(), cell=cell, charge=charge,
                   multiplicity=multiplicity, mode=mode, livePreview=data.get('livePreview', False))
     if engine == 'rdkit':
+        if 'vibrations' in data or 'thermochemistry' in data or any(data.get(key) for key in ('groupConstraints',
+                                          'internalConstraints', 'fixedComponents', 'rigidGroups', 'stagedOptimization')):
+            raise ValueError('RDKitの最適化では全原子XYZの固定を使用できます。追加の拘束・振動解析・熱化学・段階最適化は未対応です。')
         result['forceField'] = validate_force_field(data.get('forceField'), result)
     elif 'forceField' in data:
         raise ValueError('forceFieldの指定にはRDKit接続が必要です。')
@@ -131,7 +147,7 @@ def validate(data, engine):
         if any(key in data for key in ('optimizer', 'fmax', 'spring', 'maxMove', 'climbAfter')):
             raise ValueError('MDには時間刻みと積分ステップ数を指定してください。')
         validate_md(data, result)
-        if md_needs_stress(result) and engine not in ('tblite', 'llmlip'):
+        if md_needs_stress(result) and engine not in ('tblite', 'llmlip') and not (material_uma and uma_task in UMA_STRESS_TASKS):
             raise ValueError('NPTと固定体積での圧力測定には、周期応力を計算できるエンジンが必要です。')
     elif mode == 'dsafir':
         result['maxSteps'] = number(data.get('maxSteps', 300), 'maxSteps', 1, 9999, True)
@@ -157,8 +173,6 @@ def validate(data, engine):
         for key, default, low, high, integer in [('maxSteps', step_default, 1, step_limit, True), ('fmax', .05, .00001, 10, False),
                 ('spring', .1, .001, 10, False), ('maxMove', .03 if mode == 'lup' else .04, .001, .2, False), ('climbAfter', 5 if mode == 'lup' else 10, 0, 500, True)]:
             result[key] = number(data.get(key, default), key, low, high, integer)
-        if mode in ('cineb', 'lup') and result['climbAfter'] >= result['maxSteps']:
-            raise ValueError('CI開始ステップは最大ステップ数より小さくしてください。')
     if mode in PATH_MODES and any(np.linalg.norm(images[i+1]-images[i]) < 1e-10 for i in range(len(images)-1)):
         raise ValueError('隣接構造が同一です。重複フレームを除いてください。')
     if mode == 'afir':
@@ -201,10 +215,29 @@ def validate(data, engine):
         fixed = data['fixedAtoms']
         if not isinstance(fixed, list) or any(type(i) is not int or not 0 <= i < len(symbols) for i in fixed) or len(set(fixed)) != len(fixed):
             raise ValueError('fixedAtomsは重複のない0始まりの原子インデックス配列にしてください。')
-        if fixed and (mode not in ('optimize', 'afir', 'scan') or vibration is not None):
-            raise ValueError('原子固定はMIN・AFIR-MIN専用です。TS・経路計算・振動解析との併用には対応していません。')
+        if fixed and (mode not in ('optimize', 'afir', 'scan', 'md', *PATH_MODES) or vibration is not None):
+            raise ValueError('原子固定はMIN・AFIR・緩和スキャン・経路緩和・固定体積MD専用です。TS・IRC・振動解析で使用するには解除してください。')
+        if fixed and mode in PATH_MODES:
+            if 'pathSymmetry' in data:
+                raise ValueError('鏡映拘束と経路上の原子固定は併用できません。')
+            if not np.allclose(images[:, fixed], images[0, fixed], atol=1e-8, rtol=0):
+                raise ValueError('経路の固定原子には全ノードで同じCartesian座標を指定してください。')
+            # File roundoff must not create a fixed-atom component in a tangent.
+            images[:, fixed] = images[0, fixed]
+            if any(np.linalg.norm(delta) < 1e-10 for delta in np.diff(images, axis=0)):
+                raise ValueError('固定原子をそろえると隣接構造が重複します。')
+            result['images'] = images.tolist()
         if len(fixed) == len(symbols):
             raise ValueError('全原子は固定できません。可動原子を1個以上残してください。')
+        if fixed and mode == 'md':
+            if md_needs_stress(result):
+                raise ValueError('原子固定MDには固定セルのNVE・NVTを選び、圧力記録を解除してください。')
+            velocity = result['md'].get('initialVelocitiesAngstromPerFs')
+            if velocity is not None and any(any(velocity[i]) for i in fixed):
+                raise ValueError('固定原子の初速度は全成分を0にしてください。')
+            # The anchors break translational symmetry. A mobile atom can
+            # exchange momentum with them; all its Cartesian components are thermal.
+            result['md']['removeCOM'] = False
         result['fixedAtoms'] = sorted(fixed)
     if 'umaDevice' in data:
         if engine != 'uma':
@@ -236,8 +269,11 @@ def validate(data, engine):
         result['groupConstraints'] = validate_group_constraints(data['groupConstraints'], result)
     if mode == 'scan' or 'scan' in data:
         result['scan'] = validate_scan_settings(data, result)
-    validate_advanced_optimization(data, result, engine)
+    validate_advanced_optimization(data, result, engine, uma_task)
     validate_lup(data, result)
+    if (mode in ('cineb', 'lup') and result.get('lup', {}).get('climbing', True)
+            and result['climbAfter'] >= result['maxSteps']):
+        raise ValueError('CI開始ステップは最大ステップ数より小さくしてください。')
     validate_adaptive_neb(data, result)
     validate_irc_settings(data, result)
     validate_thermochemistry_settings(data, result)
@@ -443,7 +479,7 @@ def make_calculator(data,config,directory):
     return cls(data,config,directory)
 
 
-def validate_advanced_optimization(raw, data, engine):
+def validate_advanced_optimization(raw, data, engine, uma_task='omol'):
     active = any(raw.get(k) for k in ('fixedComponents','rigidGroups'))
     if active and (data['mode'] not in ('optimize','afir','scan') or data.get('vibrations')):
         raise ValueError('方向固定・剛体拘束はMIN・AFIR-MIN・スキャン専用です。')
@@ -452,10 +488,12 @@ def validate_advanced_optimization(raw, data, engine):
         if not isinstance(rows,list) or len(rows)>len(data['symbols']):
             raise ValueError('方向固定の原子指定が不正です。')
         for row in rows:
-            if (not isinstance(row,dict) or set(row)!={'atom','axes'} or type(row['atom']) is not int or
+            if (not isinstance(row,dict) or set(row)-{'atom','axes','basis'} or not {'atom','axes'} <= set(row) or type(row['atom']) is not int or
                 not 0<=row['atom']<len(data['symbols']) or row['atom'] in used or not isinstance(row['axes'],list) or
                 len(row['axes'])!=3 or any(type(x) is not bool for x in row['axes']) or not any(row['axes'])):
                 raise ValueError('方向固定は原子とXYZの真偽値3個を指定してください。')
+            if 'basis' in row and (row['basis'] != 'fractional' or not data.get('cell')):
+                raise ValueError('分率座標方向の固定には格子とfractional指定が必要です。')
             used.add(row['atom'])
         data['fixedComponents']=copy.deepcopy(rows)
     if 'rigidGroups' in raw:
@@ -487,8 +525,9 @@ def validate_advanced_optimization(raw, data, engine):
         raise ValueError('未対応のセル自由度です。')
     if mode=='fixed':
         data['cellOptimization']={'mode':'fixed'};return
-    if data['mode']!='optimize' or engine!='tblite' or not data.get('cell') or not all(data['cell']['pbc']):
-        raise ValueError('可変セルMINには3方向周期セルと応力対応tbliteが必要です。')
+    cell_backend = engine in ('tblite', 'llmlip') or (engine == 'uma' and uma_task in UMA_STRESS_TASKS)
+    if data['mode']!='optimize' or not cell_backend or not data.get('cell') or not all(data['cell']['pbc']):
+        raise ValueError('可変セルMINには3方向周期セルと応力対応の計算エンジンが必要です。')
     if any(data.get(k) for k in ('fixedAtoms','fixedComponents','rigidGroups','groupConstraints','internalConstraints','vibrations')):
         raise ValueError('可変セルMINと原子・内部座標・重心・剛体拘束または振動解析の併用には対応していません。')
     if data.get('optimizer') not in ('fire','lbfgs'):raise ValueError('可変セルではFIREまたはL-BFGSを指定してください。')
@@ -681,6 +720,7 @@ def optimize_cell(data, calculate, progress=lambda p:None):
             if direction@g>=0:pairs=[];direction=-g/70
         multiplier=min(1.,config['maxStrain']*scale/max(np.max(np.abs(direction[3*n:])),1e-30))
         accepted=None
+        last_trial_error=None
         for _ in range(24):
             trial_y=y+multiplier*direction
             try:
@@ -689,12 +729,17 @@ def optimize_cell(data, calculate, progress=lambda p:None):
                 if force_max(pp-current['positions'])>data['maxMove']+1e-12:
                     multiplier*=.5;continue
                 trial=evaluate(trial_y)
-            except ValueError:
+            except ValueError as error:
+                last_trial_error=error
                 multiplier*=.5;continue
             if trial['enthalpy']<=current['enthalpy']+1e-4*multiplier*float(g@direction)+1e-12:
                 accepted=trial;break
             multiplier*=.5
-        if accepted is None:raise ValueError('セル最適化の更新が停滞しました。最後の評価済み構造を保持します。')
+        if accepted is None:
+            message='セル最適化の更新が停滞しました。最後の評価済み構造を保持します。'
+            if last_trial_error is not None:
+                raise ValueError(f'{message} 試行中のエラー: {last_trial_error}') from last_trial_error
+            raise ValueError(message)
         previous_y=y.copy();previous_g=g.copy();y=trial_y;current=accepted
         if multiplier<1:velocity*=multiplier
 
@@ -777,6 +822,24 @@ def measured(name):
                 metrics[name+'Calls'] = metrics.get(name+'Calls', 0) + 1
         return call
     return decorate
+
+
+@lru_cache(maxsize=32)
+def reduced_mic_cell(vectors, periodic):
+    # An inclined nonperiodic vector is not a translation of the periodic lattice.
+    # Complete the periodic subspace orthogonally before wrapping displacements.
+    cell = Cell(np.reshape(vectors, (3, 3))).uncomplete(periodic).complete()
+    reduced, _ = minkowski_reduce(cell, pbc=periodic)
+    return reduced
+
+
+def mic_geometry(cell, pbc):
+    reduced = reduced_mic_cell(tuple(np.asarray(cell).ravel()), tuple(pbc))
+    return {'cell': reduced, 'pbc': pbc}
+
+
+def find_mic(v, cell, pbc=True):
+    return ase_find_mic(v, **mic_geometry(cell, np.broadcast_to(pbc, (3,))))
 
 
 @lru_cache(maxsize=32)
@@ -1038,18 +1101,21 @@ def afir_relax(data, calculate, progress=lambda p:None):
 
 
 def validate_lup(data, normalized):
-    """Spring-free CI-String variant; not the proprietary GRRM LUP algorithm."""
+    """Projected Cartesian string with arclength redistribution and optional climbing."""
     if normalized['mode'] != 'lup':
         if 'lup' in data:
             raise ValueError('lup設定はLUP系（CI-String）専用です。')
         return
     settings = data.get('lup', {})
-    if not isinstance(settings, dict) or set(settings)-{'redistributeEvery', 'redistributionTolerance'}:
+    if (not isinstance(settings, dict) or set(settings) - {'redistributeEvery', 'redistributionTolerance', 'climbing'}
+            or type(settings.get('climbing', True)) is not bool):
         raise ValueError('LUP系の再分布設定が不正です。')
     normalized['lup'] = {
         'redistributeEvery': number(settings.get('redistributeEvery', 5), '弧長再分布の間隔', 1, 100, True),
         'redistributionTolerance': number(settings.get('redistributionTolerance', .001), '再分布残差の収束閾値', .00001, .1),
     }
+    if settings.get('climbing') is False:
+        normalized['lup']['climbing'] = False
 
 
 def validate_adaptive_neb(data, normalized):
@@ -1093,7 +1159,7 @@ def validate_adaptive_neb(data, normalized):
     return normalized
 
 
-def path_segments(energies, physical, node_ids, settings, fmax):
+def path_segments(energies, physical, node_ids, settings, fmax, fixed=()):
     """Suggest minima boundaries; a profile minimum is not a verified intermediate.
 
     The moving mean only selects valleys. Original energies and coordinates are
@@ -1144,12 +1210,15 @@ def path_segments(energies, physical, node_ids, settings, fmax):
             prominence_by_index[index] = prominence
     chosen.sort()
     force_values = [force_max(force) for force in physical]
+    mobile_values = ([force_max(np.delete(force, fixed, axis=0)) for force in physical]
+                     if fixed else force_values)
     minima = [{'index': index, 'nodeId': node_ids[index], 'energyEV': float(values[index]),
                'smoothedEnergyEV': float(smooth[index]), 'prominenceEV': prominence_by_index[index],
-               'physicalFmax': force_values[index], 'stationaryCandidate': force_values[index] <= fmax}
+               'physicalFmax': force_values[index], 'stationaryCandidate': mobile_values[index] <= fmax,
+               **({'mobileFmax': mobile_values[index]} if fixed else {})}
               for index in chosen[1:-1]]
     segments = [{'start': start, 'end': end,
-                 'needsEndpointOptimization': force_values[start] > fmax or force_values[end] > fmax}
+                 'needsEndpointOptimization': mobile_values[start] > fmax or mobile_values[end] > fmax}
                 for start, end in zip(chosen, chosen[1:])]
     return {'schema': 'molecule-path-segments/1', 'settings': settings.copy(), 'indices': chosen,
             'minima': minima, 'segments': segments,
@@ -1287,7 +1356,7 @@ def band_force_components(images, energies, physical, mode, spring, climbing, fi
                            climbingPhysicalFmax=force_max(physical[climbing]) if climbing is not None else None,
                            climbingBracketed=climbing_peak_bracketed(energies, climbing) if climbing is not None else None)
     if allowed is not None:
-        diagnostics['symmetryRemovedFmax'] = force_max(physical - allowed)
+        diagnostics['fixedReactionFmax' if fixed else 'symmetryRemovedFmax'] = force_max(physical - allowed)
         if mode in ('cineb', 'lup'):
             diagnostics.update(endpointAllowedFmax=[force_max(allowed[i]) for i in (0, -1)],
                                climbingAllowedFmax=force_max(allowed[climbing]) if climbing is not None else None)
@@ -1341,7 +1410,7 @@ def climbing_peak_bracketed(energies, index):
 
 def band_forces(images, energies, physical, mode, spring, climbing=None, relax_endpoints=False):
     forces, tangents = np.zeros_like(physical), np.zeros_like(physical)
-    if mode == 'optimize':
+    if mode not in PATH_MODES:
         return physical.copy(), tangents
     if relax_endpoints:
         forces[[0, -1]] = physical[[0, -1]]
@@ -1575,6 +1644,9 @@ def relax(data, calculate, progress=lambda _: None):
     if '_pathWarningResume' in data:
         path_fields['pathConsistencyWarning'] = data['_pathWarningResume']
     lup = {'redistributeEvery':5, 'redistributionTolerance':.001, **data.get('lup', {})}
+    uses_climb = mode == 'cineb' or (mode == 'lup' and lup.get('climbing', True))
+    if mode == 'lup' and not uses_climb:
+        path_fields.update(pathMethod='string', lup=lup.copy())
     optimizer_method = data.get('optimizer', 'lbfgs' if mode == 'lup' else 'fire')
     lup_states, lup_cache = {}, {}
     lup_redistributions, cache_hits, redistribution_move = 0, 0, 0.
@@ -1597,6 +1669,8 @@ def relax(data, calculate, progress=lambda _: None):
     if check_work:
         path_fields['optimizer'] = optimizer_method
         path_fields['scfStepRetries'] = (resumed or {}).get('scfStepRetries', data.get('_scfRetriesResume', 0))
+    if mode == 'lup' and resumed and (resumed.get('pathMethod') == 'string') != (not uses_climb):
+        raise ValueError('再開時のString法の登坂設定が保存時と一致しません。')
     if resumed and resumed.get('optimizer', optimizer_method) != optimizer_method:
         raise ValueError('再開時の経路オプティマイザが保存時と一致しません。')
     if resumed and resumed.get('pathSymmetry') != data.get('pathSymmetry'):
@@ -1613,13 +1687,17 @@ def relax(data, calculate, progress=lambda _: None):
     def band_state(climbing):
         geometry = mirror.positions(images) if mirror else images
         allowed = mirror.vectors(physical) if mirror else physical
+        fixed_path = bool(fixed) and mode in PATH_MODES
+        if fixed_path:
+            allowed = physical.copy()
+            allowed[:, fixed] = 0.
         effective, tangents = band_forces(geometry, energies, allowed, mode, data['spring'], climbing, relax_endpoints)
         if mode == 'evaluate':
             effective = physical.copy()
         if fixed:
             effective[:, fixed, :] = 0
         components, diagnostics = band_force_components(geometry, energies, physical, mode, data['spring'],
-                climbing, fixed, tangents, relax_endpoints, allowed if mirror else None)
+                climbing, fixed, tangents, relax_endpoints, allowed if mirror or fixed_path else None)
         if not np.allclose(components['effective'], effective, atol=1e-12, rtol=1e-12):
             raise ValueError('有効力と力成分の整合性を検証できませんでした。')
         if mirror:
@@ -1698,7 +1776,7 @@ def relax(data, calculate, progress=lambda _: None):
             if quasi_newton:
                 quasi_newton = BandLBFGS(data['maxMove'])
                 quasi_newton.radius = max(.05*data['maxMove'], fraction*radius)
-        for (i,positions),(energy,force) in zip(pending,answers):
+        for (i,positions),(energy,force) in zip(pending,answers,strict=True):
             force = np.asarray(force, dtype=float)
             if not np.isfinite(energy) or force.shape != positions.shape or not np.isfinite(force).all():
                 raise ValueError('エンジンから有限なエネルギー・力を取得できませんでした。')
@@ -1713,7 +1791,7 @@ def relax(data, calculate, progress=lambda _: None):
             progress({'step': step, 'image': i+1, 'images': len(images), 'evaluations': evaluations})
             if mode == 'lup':
                 lup_cache[node_ids[i]] = (positions.copy(), float(energy), force.copy())
-        climbing = int(np.argmax(energies[1:-1]))+1 if mode in ('cineb', 'lup') and step >= data['climbAfter'] else None
+        climbing = int(np.argmax(energies[1:-1]))+1 if uses_climb and step >= data['climbAfter'] else None
         effective, tangents, components, diagnostics = band_state(climbing)
         preliminary_converged = force_max(effective) <= data['fmax']
         if (adaptive_on and not (resumed and local_step==0) and local_step < max_steps and len(images) < adaptive['maxImages']
@@ -1775,7 +1853,7 @@ def relax(data, calculate, progress=lambda _: None):
                 lup_states.clear()
                 if quasi_newton:
                     quasi_newton = BandLBFGS(data['maxMove'])
-                climbing = int(np.argmax(energies[1:-1]))+1 if step >= data['climbAfter'] else None
+                climbing = int(np.argmax(energies[1:-1]))+1 if uses_climb and step >= data['climbAfter'] else None
                 effective, tangents, components, diagnostics = band_state(climbing)
         diagnostics['energyChangeEV'] = max((abs(float(energies[i])-previous_energies[identifier])
                                             for i, identifier in enumerate(node_ids) if identifier in previous_energies), default=0.)
@@ -1802,9 +1880,9 @@ def relax(data, calculate, progress=lambda _: None):
         # independently of the effective band residual.
         peak_residual = diagnostics.get('climbingAllowedFmax', diagnostics.get('climbingPhysicalFmax'))
         settled = (mode != 'evaluate' and maximum <= data['fmax'] and not refinable
-                   and (mode not in ('cineb', 'lup') or (climbing is not None and peak_residual <= data['fmax']))
+                   and (not uses_climb or (climbing is not None and peak_residual <= data['fmax']))
                    and (mode != 'lup' or redistribution_residual <= lup['redistributionTolerance']))
-        converged = settled and diagnostics.get('climbingBracketed', True)
+        converged = settled and (not uses_climb or diagnostics['climbingBracketed'])
         summary = {'step': step, 'fmax': maximum, 'energies': energies.tolist(), 'climbingImage': climbing,
                    'evaluations': evaluations, 'diagnostics': diagnostics, 'nodeIds': node_ids[:]}
         history.append(summary)
@@ -1815,9 +1893,9 @@ def relax(data, calculate, progress=lambda _: None):
                                              'nodeLimitReached': bool(adaptive_on and len(images) >= adaptive['maxImages']),
                                              'blockedIntervals': copy.deepcopy(blocked_intervals)}}
             if data.get('pathSplit', {}).get('enabled'):
-                band_extra['pathSegments'] = path_segments(energies, physical, node_ids, data['pathSplit'], data['fmax'])
+                band_extra['pathSegments'] = path_segments(energies, physical, node_ids, data['pathSplit'], data['fmax'], fixed)
             if mode == 'lup':
-                band_extra.update(pathMethod='lup-ci-string', optimizer=optimizer_method, lup=lup.copy(),
+                band_extra.update(pathMethod='lup-ci-string' if uses_climb else 'string', optimizer=optimizer_method, lup=lup.copy(),
                     lupStatus={'redistributions':lup_redistributions, 'cacheHits':cache_hits,
                                'redistributionResidual':redistribution_residual})
         final_step = mode == 'evaluate' or settled or local_step == max_steps
@@ -2141,12 +2219,12 @@ def internal_coordinate_values(positions, coordinates, cell=None):
     from ase.geometry import get_angles, get_dihedrals
     p = np.asarray(positions)
     values = np.empty(len(coordinates))
-    kwargs = {'cell':cell['vectors'], 'pbc':cell['pbc']} if cell and any(cell['pbc']) else {}
+    kwargs = mic_geometry(cell['vectors'], cell['pbc']) if cell and any(cell['pbc']) else {}
     for kind, rows, ids in coordinate_batches(coordinates):
         q = p[ids]
         if kind=='distance':
             v=q[:,1]-q[:,0]
-            values[rows] = find_mic(v,**kwargs)[1] if kwargs else np.linalg.norm(v,axis=1)
+            values[rows] = ase_find_mic(v,**kwargs)[1] if kwargs else np.linalg.norm(v,axis=1)
         elif kind=='angle':
             values[rows] = get_angles(q[:,0]-q[:,1],q[:,2]-q[:,1],**kwargs)
         else:
@@ -2158,7 +2236,7 @@ def internal_coordinate_jacobian(positions, coordinates, cell=None, columns=None
     """Batched ASE analytical derivatives; no per-row Atoms/geometry allocation."""
     from ase.geometry import get_distances_derivatives, get_angles_derivatives, get_dihedrals_derivatives
     p = np.asarray(positions, dtype=float)
-    kwargs = {'cell':cell['vectors'], 'pbc':cell['pbc']} if cell and any(cell['pbc']) else {}
+    kwargs = mic_geometry(cell['vectors'], cell['pbc']) if cell and any(cell['pbc']) else {}
     lookup=np.full(p.size,-1,int) if columns is not None else np.arange(p.size)
     if columns is not None:lookup[columns]=np.arange(np.count_nonzero(columns))
     result=np.zeros((len(coordinates),p.size if columns is None else np.count_nonzero(columns)))
@@ -2252,8 +2330,18 @@ def internal_coordinate_constraint(data):
     anchors = np.array(data['images'][0], dtype=float)
     cell = data.get('cell')
     free = np.ones(anchors.shape, dtype=bool); free[fixed] = False
+    fractional_projectors = {}
+    fractional_rank = 0
     for item in data.get('fixedComponents',[]):
-        free[item['atom'],np.array(item['axes'],dtype=bool)]=False
+        atom = item['atom']
+        axes = np.asarray(item['axes'], dtype=bool)
+        if item.get('basis') == 'fractional' and not axes.all() and atom not in fixed:
+            # Allowed Cartesian displacements span the unfixed lattice vectors.
+            basis, _ = np.linalg.qr(np.asarray(cell['vectors'])[~axes].T, mode='reduced')
+            fractional_projectors[atom] = basis @ basis.T
+            fractional_rank += int(axes.sum())
+        else:
+            free[atom,axes] = False
     fixed_mask=~free
     free = free.ravel()
     group = data.get('groupConstraints')
@@ -2266,6 +2354,10 @@ def internal_coordinate_constraint(data):
     if group: involved.update(i for g in group['groups'] for i in g)
     active = free & np.repeat([i in involved for i in range(len(anchors))],3)
     constant = not coordinates and not distance_groups
+    # Only atoms touched by a coupled constraint occur in this compressed Jacobian.
+    active_indices = np.flatnonzero(active)
+    constrained_columns = [(np.searchsorted(active_indices, 3*i), projector)
+                           for i, projector in fractional_projectors.items() if i in involved]
 
     class InternalConstraint(FixConstraint):
         factor_cache = None
@@ -2281,10 +2373,14 @@ def internal_coordinate_constraint(data):
             return scales,u,s,vt
 
         def jacobian(self, positions):
-            return np.vstack((internal_coordinate_jacobian(positions, coordinates, cell, active), (group_distance_jacobian(positions,group) if distance_groups else linear)[:,active]))
+            matrix = np.vstack((internal_coordinate_jacobian(positions, coordinates, cell, active),
+                                (group_distance_jacobian(positions,group) if distance_groups else linear)[:,active]))
+            for start, projector in constrained_columns:
+                matrix[:,start:start+3] = matrix[:,start:start+3] @ projector
+            return matrix
 
         def get_removed_dof(self, atoms):
-            return int(fixed_mask.sum())+len(self.factor(atoms.positions)[2])
+            return int(fixed_mask.sum()) + fractional_rank + len(self.factor(atoms.positions)[2])
 
         def residual(self, positions):
             return np.concatenate((internal_coordinate_residual(internal_coordinate_values(positions, coordinates, cell), coordinates), (group_coordinates(group_centers(positions,group),group) if distance_groups else linear@np.asarray(positions).ravel())-targets))
@@ -2293,6 +2389,8 @@ def internal_coordinate_constraint(data):
         def project(self, positions):
             candidate = np.array(positions, dtype=float, copy=True)
             candidate[fixed_mask] = anchors[fixed_mask]
+            for i, projector in fractional_projectors.items():
+                candidate[i] = anchors[i] + (candidate[i]-anchors[i]) @ projector
             for _ in range(160):
                 residual = self.residual(candidate)
                 if np.max(np.abs(residual), initial=0.) <= 1e-8:
@@ -2336,6 +2434,8 @@ def internal_coordinate_constraint(data):
 
         @measured('constraint')
         def adjust_forces(self, atoms, forces):
+            for i, projector in fractional_projectors.items():
+                forces[i] = forces[i] @ projector
             values=forces.ravel()[active]
             _,_,_,vt=self.factor(atoms.positions)
             forces.ravel()[active]=values-vt.T@(vt@values)
@@ -2737,13 +2837,21 @@ def vibration_analysis(data, calculate, directory, progress=lambda p: None):
         if not np.isfinite(frequencies).all() or not np.isfinite(energies).all() or not np.isfinite(vectors).all():
             raise ValueError('振動解析の結果が非有限値です。')
         imaginary = frequencies.imag>0
-        return dict(schema='molecule-vibrations/1', status='completed', settings=settings,
+        result = dict(schema='molecule-vibrations/1', status='completed', settings=settings,
             frequenciesCM=[float(abs(f)) for f in frequencies], imaginary=imaginary.tolist(),
             quantaMEV=[float(abs(e)*1000) for e in energies], modes=vectors.tolist(), masses=atoms.get_masses().tolist(),
             significantImaginaryCount=int(np.sum(frequencies.imag>settings['imaginaryThreshold'])),
             evaluations=done, positions=atoms.positions.tolist(), symbols=data['symbols'],
             units={'frequency':'cm^-1', 'quantum':'meV', 'displacement':'ASE Cartesian normal modes'},
             note='全3Nモード。並進・回転を射影除去していません。表示振幅は任意で、虚振動の動画は実時間の振動ではありません。')
+        # Keep the 3N ASE indices for Cartesian mode vectors and old exports.
+        # Only internal curvatures determine the order of a molecular saddle.
+        quanta, geometry, removed = projected_vibrational_quanta(result)
+        frequencies_cm = quanta / ase_units.invcm
+        result['projected'] = dict(geometry=geometry, removedRigidMotions=removed,
+            frequenciesCM=frequencies_cm.tolist(),
+            significantImaginaryCount=int(np.count_nonzero(frequencies_cm < -settings['imaginaryThreshold'])))
+        return result
     finally:
         if hasattr(calculate,'finish_vibrations'):calculate.finish_vibrations()
         vibrations.clean()
@@ -2751,13 +2859,22 @@ def vibration_analysis(data, calculate, directory, progress=lambda p: None):
 
 @lru_cache(maxsize=1)
 def md_nose_hoover_class():
-    # 3.23 has no chain, and 3.24 cannot adjust its target for removed COM motion.
+    """Adapt ASE's chain constructor to a count of active Cartesian DOFs."""
     from inspect import signature
     try:
         from ase.md.nose_hoover_chain import NoseHooverChainThermostat
     except ImportError:
         return None
-    return NoseHooverChainThermostat if 'num_atoms_global' in signature(NoseHooverChainThermostat).parameters else None
+    parameters = signature(NoseHooverChainThermostat).parameters
+    if 'ndof' in parameters:
+        return NoseHooverChainThermostat
+    if 'num_atoms_global' in parameters:
+        # Earlier versions use 3*num_atoms_global for the target and first mass.
+        # Whole-atom fixation and COM projection remove multiples of three DOFs.
+        def create(*, ndof, **kwargs):
+            return NoseHooverChainThermostat(num_atoms_global=ndof // 3, **kwargs)
+        return create
+    return None
 
 
 def md_thermostats():
@@ -2869,16 +2986,25 @@ def md_needs_stress(data):
     return settings.get('ensemble') == 'npt' or settings.get('recordPressure', False)
 
 
+def llmlip_stress_supported(model, head):
+    # Native capability includes untrained energy derivatives for some UMA
+    # heads. Use the heads trained on stress for cell changes and pressure.
+    return (model.get('stress', False) and model['periodic'] != 'none'
+            and (model['architecture'] != 'uma-v1' or head in UMA_STRESS_TASKS))
+
+
 def md_capabilities(config):
-    pressure = config['engine'] == 'tblite' or (config['engine'] == 'llmlip' and any(
-        model.get('available') and model.get('stress') and model['periodic'] != 'none'
-        and (model['architecture'] != 'uma-v1' or any(head != 'omol' for head in model['heads']))
-        for model in config['llmlipModels']))
+    pressure = (config['engine'] == 'tblite'
+                or (config['engine'] == 'uma' and config.get('umaTask') in UMA_STRESS_TASKS)
+                or (config['engine'] == 'llmlip' and any(
+                    llmlip_stress_supported(model, head)
+                    for model in config['llmlipModels'] if model.get('available')
+                    for head in model.get('heads') or [None])))
     baths = md_thermostats()
     return dict(ensembles=['nve', 'nvt', 'npt'] if pressure else ['nve', 'nvt'],
                 defaultThermostat=baths[0], thermostats=baths,
                 barostats=['mc-isotropic'] if pressure else [], pressureMeasurement=pressure,
-                maxSteps=100000, maxFrames=1000, maxAtomFrames=100000)
+                fixedAtoms=True, maxSteps=100000, maxFrames=1000, maxAtomFrames=100000)
 
 
 def md_result(data, frames, reason):
@@ -2901,9 +3027,10 @@ def md_result(data, frames, reason):
     settings = data['md']
     return dict(mode='md', md=settings, steps=last['step'], evaluations=last.get('evaluations', last['step'] + 1),
                 reason=reason, converged=False, images=[last['positions']], energies=[last['energy']],
-                forces=[last['force']], imageFmax=[last['fmax']], effectiveFmax=last['fmax'],
+                forces=[last['force']], imageFmax=[last['fmax']], effectiveFmax=last.get('mobileFmax', last['fmax']),
                 masses=md_masses(data).tolist(), velocitiesAngstromPerFs=last['velocitiesAngstromPerFs'],
-                degreesOfFreedom=3 * (len(data['symbols']) - int(settings['removeCOM'])),
+                degreesOfFreedom=3 * (len(data['symbols']) - len(data.get('fixedAtoms', [])) - int(settings['removeCOM'])),
+                **({'fixedAtoms':data['fixedAtoms']} if data.get('fixedAtoms') else {}),
                 trajectory=trajectory, history=history, climbingImage=None,
                 units={'time':'fs', 'length':'angstrom', 'energy':'eV', 'force':'eV/angstrom',
                        'velocity':'angstrom/fs', 'temperature':'K', 'mass':'u',
@@ -2932,9 +3059,7 @@ def md_global_thermostat(settings, masses, dof, rng):
         chain_class = md_nose_hoover_class()
         if chain_class is None:
             raise ValueError('Nosé–Hoover鎖にはASE 3.25以降が必要です。')
-        # ASE uses 3*num_atoms_global only for the target kinetic energy and
-        # first chain mass. Each mass and momentum still belongs to a real atom.
-        chain = chain_class(num_atoms_global=dof // 3, masses=masses,
+        chain = chain_class(ndof=dof, masses=masses,
                             temperature_K=settings['temperatureK'], tdamp=tau)
 
         def propagate(v):
@@ -2991,7 +3116,12 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
     """Integrate classical Cartesian motion in ASE mechanical units."""
     settings = data['md']
     positions = np.array(data['images'][0], dtype=float)
-    masses = md_masses(data)[:, None]
+    fixed = data.get('fixedAtoms', [])
+    mobile = slice(None)
+    if fixed:
+        mobile = np.ones(len(positions), dtype=bool)
+        mobile[fixed] = False
+    masses = md_masses(data)[mobile, None]
     total_mass = np.sum(masses)
     dt_fs = settings['timestepFs']
     dt = dt_fs * ase_units.fs
@@ -3005,9 +3135,9 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
 
     # Sampling a Maxwell distribution preserves the fluctuations in instantaneous K.
     if 'initialVelocitiesAngstromPerFs' in settings:
-        velocity = np.array(settings['initialVelocitiesAngstromPerFs'], dtype=float) / ase_units.fs
+        velocity = np.array(settings['initialVelocitiesAngstromPerFs'], dtype=float)[mobile] / ase_units.fs
     else:
-        velocity = sigma * rng.standard_normal(positions.shape)
+        velocity = sigma * rng.standard_normal((len(masses), 3))
     if remove_com:
         velocity -= com_velocity(velocity)
     thermostat = settings.get('thermostat', 'langevin' if settings['ensemble'] == 'nvt' else None)
@@ -3067,7 +3197,7 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
 
     frames = []
     energy, force, stress = evaluate(positions, lattice)
-    if thermostat == 'nose-hoover-chain' and not npt and not np.any(velocity) and not np.any(force):
+    if thermostat == 'nose-hoover-chain' and not npt and not np.any(velocity) and not np.any(force[mobile]):
         raise ValueError('全原子の速度と力がゼロのため、決定論的なNosé–Hoover鎖では運動が始まりません。'
                          '初速度をMaxwell–Boltzmann分布から生成するか、BussiまたはLangevin熱浴を選んでください。')
     thermo = thermodynamics(velocity, energy)
@@ -3082,9 +3212,13 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
             event.update(evaluations=step + 1 + attempts, volumeAttempts=attempts, volumeAccepted=accepted_volumes)
         if sample:
             xyz = positions.tolist()
+            full_velocity = np.zeros_like(positions)
+            full_velocity[mobile] = velocity * ase_units.fs
             frame = dict(step=step, timeFs=step * dt_fs, positions=xyz, energy=energy,
                          force=force.tolist(), fmax=force_max(force),
-                         velocitiesAngstromPerFs=(velocity * ase_units.fs).tolist(), **thermo)
+                         velocitiesAngstromPerFs=full_velocity.tolist(), **thermo)
+            if fixed:
+                frame['mobileFmax'] = force_max(force[mobile])
             if lattice is not None:
                 frame.update(cell={'vectors':lattice.tolist(), 'pbc':[True]*3},
                              volumeA3=event['volumeA3'], pressureBar=event['pressureBar'])
@@ -3105,10 +3239,11 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
         try:
             # B (half kick). The OU update lies between the two half drifts in BAOAB.
             starting = global_bath(velocity) if global_bath else velocity
-            half = starting + .5 * dt * force / masses
+            half = starting + .5 * dt * force[mobile] / masses
+            trial = positions.copy()
             if thermostat == 'langevin':
-                trial = positions + .5 * dt * half
-                noise = noise_scale * rng.standard_normal(positions.shape)
+                trial[mobile] += .5 * dt * half
+                noise = noise_scale * rng.standard_normal(half.shape)
                 if remove_com:
                     # Couple the bath only to relative velocities. No atom is anchored.
                     center = com_velocity(half)
@@ -3116,12 +3251,12 @@ def molecular_dynamics(data, calculate, progress=lambda _: None):
                     half = center + damping * (half - center) + noise
                 else:
                     half = damping * half + noise
-                trial += .5 * dt * half
+                trial[mobile] += .5 * dt * half
             else:
-                trial = positions + dt * half
+                trial[mobile] += dt * half
             trial_lattice = lattice
             trial_energy, trial_force, trial_stress = evaluate(trial, trial_lattice)
-            trial_velocity = half + .5 * dt * trial_force / masses
+            trial_velocity = half + .5 * dt * trial_force[mobile] / masses
             if global_bath:
                 trial_velocity = global_bath(trial_velocity)
             accepted = False
@@ -3283,11 +3418,34 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
     for direction in directions:
         phase = 'irc'
         run = optimizer.irun(fmax=data['fmax'], fmax_inner=min(.01, data['fmax']), steps=data['maxSteps'], direction=direction)
-        # Sella initializes its approximate Hessian before returning the iterator.
-        # This detects an unsuitable minimum but is not a full frequency verification.
-        weighted = optimizer.H0 / np.outer(optimizer.sqrtm, optimizer.sqrtm)
-        if float(np.linalg.eigvalsh(weighted)[0]) >= -1e-8:
-            raise ValueError('IRC初期Hessianに負曲率がありません。振動解析でTS候補を確認してください。')
+        # Sella initializes an approximate Hessian before returning the iterator.
+        # A slightly off-stationary molecule may have negative *rotational*
+        # curvature. Launch only along the internal part of the saddle mode.
+        if direction == directions[0]:
+            basis, _ = molecular_vibrational_basis(initial, atoms.get_masses())
+            weighted_mode = optimizer.sqrtm * optimizer.v0ts
+            internal_mode = basis @ (basis.T @ weighted_mode)
+            norm = np.linalg.norm(internal_mode)
+            if norm <= 1e-8 * settings['stepSize']:
+                raise ValueError('IRC初期モードに分子内部の負曲率方向がありません。振動解析でTS候補を確認してください。')
+            unit_cart = (internal_mode / norm) / optimizer.sqrtm
+            # A partially refined Sella Hessian can have an arbitrary positive
+            # complement, even for a true internal saddle after projection.
+            # Two physical force probes test curvature in the chosen direction.
+            unit_cart = unit_cart.reshape(initial.shape)
+            delta = .001 / force_max(unit_cart)
+            probe = atoms.copy()
+            probe.calc = atoms.calc
+            probe.set_positions(initial + delta * unit_cart)
+            force_plus = probe.get_forces()
+            probe.set_positions(initial - delta * unit_cart)
+            force_minus = probe.get_forces()
+            curvature = -np.vdot(unit_cart, force_plus-force_minus) / (2 * delta)
+            if curvature >= -1e-8:
+                raise ValueError('IRC初期モードに分子内部の負曲率がありません。振動解析でTS候補を確認してください。')
+            if np.linalg.norm(weighted_mode - internal_mode) > 1e-10 * settings['stepSize']:
+                optimizer.v0ts = settings['stepSize'] * unit_cart.ravel()
+                optimizer.d1 = optimizer.v0ts.copy() if direction == 'forward' else -optimizer.v0ts
         converged = False
         try:
             for converged in run:
@@ -3343,6 +3501,23 @@ def validate_thermochemistry_settings(data, normalized):
         frequencyCutoff=number(settings.get('frequencyCutoff', 100), '低振動数の下限 (cm⁻¹)', 1, 1000))
 
 
+def molecular_vibrational_basis(positions, masses):
+    """Mass-weighted Cartesian directions orthogonal to rigid molecular motion."""
+    n = len(masses)
+    root_mass = np.sqrt(masses)
+    centered = positions-np.average(positions, axis=0, weights=masses)
+    rigid = []
+    for axis in np.eye(3):
+        rigid.append((root_mass[:, None]*axis).reshape(-1))
+        rigid.append((root_mass[:, None]*np.cross(axis, centered)).reshape(-1))
+    u, singular, _ = np.linalg.svd(np.asarray(rigid).T, full_matrices=True)
+    rank = int(np.sum(singular > max(singular[0]*1e-7, 1e-10)))
+    expected = 3 if n == 1 else 5 if rank == 5 else 6
+    if rank != expected:
+        raise ValueError('並進・回転自由度を決定できません。退化した分子構造を確認してください。')
+    return u[:, rank:], rank
+
+
 def projected_vibrational_quanta(vibration):
     """Reconstruct energy-squared dynamical matrix and remove rigid motions.
 
@@ -3364,19 +3539,12 @@ def projected_vibrational_quanta(vibration):
     eigenvectors = modes*np.repeat(root_mass, 3)[None, :]
     if not np.allclose(eigenvectors@eigenvectors.T, np.eye(3*n), atol=1e-5):
         raise ValueError('振動モードが質量規格化されていません。')
-    dynamical = (eigenvectors.T*(np.where(imaginary, -1., 1.)*energies**2))@eigenvectors
-    centered = positions-np.average(positions, axis=0, weights=masses)
-    rigid = []
-    for axis in np.eye(3):
-        rigid.append((root_mass[:, None]*axis).reshape(-1))
-        rigid.append((root_mass[:, None]*np.cross(axis, centered)).reshape(-1))
-    u, singular, _ = np.linalg.svd(np.asarray(rigid).T, full_matrices=True)
-    rank = int(np.sum(singular > max(singular[0]*1e-7, 1e-10)))
-    expected = 3 if n == 1 else 5 if rank == 5 else 6
-    if rank != expected:
-        raise ValueError('並進・回転自由度を決定できません。退化した分子構造を確認してください。')
-    basis = u[:, rank:]
-    values = np.linalg.eigvalsh(basis.T@dynamical@basis)
+    basis, rank = molecular_vibrational_basis(positions, masses)
+    # Work in the internal subspace; a soft vibration may be lower than a
+    # spurious rotation. Discarding the lowest 5 or 6 eigenvalues is incorrect.
+    coefficients = eigenvectors @ basis
+    signed_squared = np.where(imaginary, -1., 1.) * energies**2
+    values = np.linalg.eigvalsh((coefficients.T * signed_squared) @ coefficients)
     signed = np.sign(values)*np.sqrt(np.abs(values))
     return signed, 'monatomic' if n == 1 else 'linear' if rank == 5 else 'nonlinear', rank
 
@@ -3395,7 +3563,12 @@ def thermochemistry_analysis(data, result):
         raise ValueError('未収束構造の熱化学量は計算しません。先に最大力を指定閾値まで収束させてください。')
     if not np.allclose(vibration['positions'], result['images'][0], rtol=0, atol=1e-10):
         raise ValueError('振動解析とエネルギーの構造が一致しません。')
-    quanta, geometry, rigid_count = projected_vibrational_quanta(vibration)
+    projected = vibration.get('projected')
+    if projected is None:  # Existing results contain only the full Cartesian modes.
+        quanta, geometry, rigid_count = projected_vibrational_quanta(vibration)
+    else:
+        quanta = np.asarray(projected['frequenciesCM']) * invcm
+        geometry, rigid_count = projected['geometry'], projected['removedRigidMotions']
     significant = quanta < -max(vibration.get('settings', {}).get('imaginaryThreshold', 20), .001)*invcm
     expected = 1 if settings['state'] == 'ts' else 0
     if int(np.sum(significant)) != expected:
@@ -3454,8 +3627,8 @@ def sella_version():
 
 
 def validate_force_field(settings, data):
-    if data['mode'] != 'md':
-        raise ValueError('RDKit古典力場は分子動力学（MD）で利用できます。')
+    if data['mode'] not in ('md', 'evaluate', 'optimize'):
+        raise ValueError('RDKitは固定結合の単点計算・構造最適化・分子動力学に対応します。')
     if data['cell'] and any(data['cell']['pbc']):
         raise ValueError('RDKit古典力場は非周期分子専用です。')
     if data['multiplicity'] != 1:
@@ -3836,12 +4009,15 @@ def llmlip_inspect(path):
     # Dispersion wrappers have narrower PBC support than their base architecture.
     if manifest.get('dispersion') and pbc == 'partial':
         pbc = 'full'
+    stress = pbc != 'none' and bool(getattr(caps, 'supports_stress', False))
+    head_options = {}
+    if architecture == 'uma-v1':
+        head_options['stressHeads'] = [head for head in heads if stress and head in UMA_STRESS_TASKS]
     return dict(architecture=architecture, species=species, heads=heads, dtypes=dtype,
                 defaultHead='omol' if architecture=='uma-v1' and 'omol' in heads else heads[0] if heads else None,
                 periodic=pbc, charge=bool(caps.input_requirements.total_charge),
                 spin=bool(caps.input_requirements.spin_multiplicity), synthetic=architecture.startswith('synthetic-'),
-                stress=pbc != 'none' and bool(getattr(caps, 'supports_stress', False)),
-                available=True, sha256=llmlip_artifact(path, digest=True))
+                stress=stress, available=True, sha256=llmlip_artifact(path, digest=True), **head_options)
 
 
 def llmlip_catalog(specs):
@@ -3889,17 +4065,24 @@ def llmlip_job_config(data, config):
             raise ValueError('選択したllmlipモデルの対応外元素が含まれています。')
         if (not charge and data['charge']!=0) or (not spin and data['multiplicity']!=1):
             raise ValueError('このllmlipモデル/headは電荷・スピンを指定できません。電荷0・多重度1の入力だけを受け付けます（スピン状態の識別はしません）。')
-        pbc = data.get('cell', {}).get('pbc', [False]*3) if data.get('cell') else [False]*3
+        # For a spin-independent solid the UI multiplicity is a placeholder;
+        # the primitive cell may contain an odd number of electrons.
+        if spin:
+            electrons = sum(atomic_numbers[s] for s in data['symbols']) - data['charge']
+            if electrons <= 0 or electrons < data['multiplicity'] - 1 or (electrons - data['multiplicity'] + 1) % 2:
+                raise ValueError('電子数・電荷・スピン多重度の偶奇または大きさが一致しません。')
+        pbc = data['cell']['pbc'] if data.get('cell') else [False]*3
         # UMA molecular head is deliberately limited to molecules in this integration.
         policy = 'none' if conditioned else item['periodic']
         if any(pbc) and (policy=='none' or (policy=='full' and not all(pbc))):
             raise ValueError('選択したllmlipモデル/headは指定の周期境界条件に対応していません。')
-        if md_needs_stress(data) and (not item.get('stress') or not all(pbc)):
-            raise ValueError('NPTと固定体積での圧力測定には3次元周期セルと応力に対応したllmlipモデルが必要です。')
+        variable_cell = data.get('cellOptimization', {}).get('mode', 'fixed') != 'fixed'
+        if (md_needs_stress(data) or variable_cell) and (not all(pbc) or not llmlip_stress_supported(item, head)):
+            raise ValueError('セル最適化・NPT・圧力測定には3方向周期セルと応力に対応したllmlipモデルが必要です。')
         if dtype!='float64' and (data['mode'] in ('ts', 'irc', 'vibrations') or data.get('vibrations')):
             raise ValueError('llmlip.rs β版のTS・IRC・有限差分振動解析にはfloat64を指定してください。')
-        if data.get('modelF') or data.get('cellOptimization', {}).get('mode', 'fixed')!='fixed':
-            raise ValueError('llmlip.rs β版ではModelF・セル最適化は未対応です。')
+        if data.get('modelF'):
+            raise ValueError('llmlip.rs β版ではModelFは未対応です。')
     return {**config, 'threads':threads, 'llmlipSelection':dict(model=identifier, head=head, dtype=dtype, threads=threads),
             'llmlipCapabilities':item, 'llmlipCharge':charge, 'llmlipSpin':spin}
 
@@ -3946,7 +4129,7 @@ class LLMLIPEngine:
             raise ValueError('llmlipへ渡す座標が不正です。')
         cell = data.get('cell'); settings = config['llmlipSelection']
         need_stress = lattice is not None
-        if need_stress and (not config['llmlipCapabilities'].get('stress') or not cell or not all(cell['pbc'])):
+        if need_stress and (not cell or not all(cell['pbc']) or not llmlip_stress_supported(config['llmlipCapabilities'], settings['head'])):
             raise ValueError('選択したllmlipモデルはこのセルで応力を計算できません。')
         vectors = lattice if need_stress else cell['vectors'] if cell else None
         try:
@@ -4215,7 +4398,7 @@ def uma_failure(error):
 
 
 class UMAEngine:
-    """Local conservative UMA/OMol inference; ASE returns eV and eV/angstrom already."""
+    """Local conservative UMA inference with ASE energy, force and stress units."""
     def __init__(self, data, config, directory):
         from ase import Atoms
         torch, Calculator, pretrained, Settings = uma_packages(config)
@@ -4227,6 +4410,7 @@ class UMAEngine:
         except Exception as error:
             raise ValueError(uma_failure(error)) from error
         self.Atoms, self.Calculator, self.data = Atoms, Calculator, data
+        self.task = config.get('umaTask', 'omol')
         self.atoms = {}
 
     def reset(self, data, config, directory):
@@ -4239,23 +4423,41 @@ class UMAEngine:
         return other
 
     def __call__(self, index, positions):
+        return self._evaluate(index, positions, None)
+
+    def with_cell(self, index, positions, lattice):
+        if self.task not in UMA_STRESS_TASKS:
+            raise ValueError('このUMAタスクでは応力を使った計算に対応していません。')
+        return self._evaluate(index, positions, lattice)
+
+    def _evaluate(self, index, positions, lattice):
+        cell = self.data['cell']
         try:
             if index not in self.atoms:
-                cell = self.data['cell']
                 atoms = self.Atoms(self.data['symbols'], positions=positions,
-                    cell=None if cell is None else cell['vectors'], pbc=False)
-                # UMA spin is 2S+1, NOT g-xTB's number of unpaired electrons (2S).
-                atoms.info.update(charge=self.data['charge'], spin=self.data['multiplicity'])
-                atoms.calc = self.Calculator(self.predictor, task_name='omol')
+                                   cell=None if cell is None else cell['vectors'],
+                                   pbc=False if cell is None else cell['pbc'])
+                if self.task == 'omol':
+                    atoms.info.update(charge=self.data['charge'], spin=self.data['multiplicity'])
+                atoms.calc = self.Calculator(self.predictor, task_name=self.task)
                 self.atoms[index] = atoms
             atoms = self.atoms[index]
+            if cell is not None:
+                # Reset even after a variable-cell evaluation on the same lane.
+                atoms.set_cell(cell['vectors'] if lattice is None else lattice)
             atoms.set_positions(positions)
-            # Autograd must remain enabled for the conservative forces.
-            energy, force = float(atoms.get_potential_energy()), np.asarray(atoms.get_forces(), dtype=float)
+            energy = float(atoms.get_potential_energy())
+            force = np.asarray(atoms.get_forces(), dtype=float)
+            if lattice is not None:
+                stress = np.asarray(atoms.get_stress(voigt=False), dtype=float)
         except Exception as error:
             raise ValueError(uma_failure(error)) from error
         if not math.isfinite(energy) or force.shape != (len(self.data['symbols']), 3) or not np.isfinite(force).all():
             raise ValueError('UMAが不正なエネルギー・力を返しました。計算を停止しました。')
+        if lattice is not None:
+            if stress.shape != (3, 3) or not np.isfinite(stress).all():
+                raise ValueError('UMAが不正な応力を返しました。計算を停止しました。')
+            return energy, force.copy(), stress.copy()
         return energy, force.copy()
 
 
@@ -4264,7 +4466,7 @@ def engine_method(config, data=None):
         config = job_config(data, config)
     if config['engine'] == 'uma':
         s = config.get('solvation')
-        return f"UMA / {config['umaModel']} / omol" + (f" + AnySolv / {s['model']} / {s['solvent']}" if s else '')
+        return f"UMA / {config['umaModel']} / {config.get('umaTask', 'omol')}" + (f" + AnySolv / {s['model']} / {s['solvent']}" if s else '')
     if config['engine'] == 'llmlip':
         s = config.get('llmlipSelection', {})
         return 'llmlip.rs（CPU・β） / '+s.get('model', config['llmlipDefaultModel'])+((' / '+s['head']) if s.get('head') else '')
@@ -4304,7 +4506,7 @@ def residency_key(data, config):
     """Only immutable model/runtime settings; molecule state is reset each job."""
     c = job_config(data, config)
     s = c.get('solvation')
-    identity = {'engine':c['engine'], 'model':c.get('umaModel'), 'device':c.get('umaDevice'),
+    identity = {'engine':c['engine'], 'model':c.get('umaModel'), 'task':c.get('umaTask', 'omol') if c['engine']=='uma' else None, 'device':c.get('umaDevice'),
                 'llmlip':c.get('llmlipSelection'), 'llmlipHash':c.get('llmlipCapabilities', {}).get('sha256'),
                 'modelF':bool(data.get('modelF')),
                 'precision':c.get('umaPrecision'), 'threads':c['threads'],
@@ -4488,6 +4690,8 @@ def execute_with_calculator(data, config, directory, messages, calculator):
             row.setdefault('componentFmax', {}).update(additions.get('componentFmax', {}))
             if 'energyComponents' in additions:
                 row['energyComponents'] = additions['energyComponents']
+    if 'forceField' in data:
+        result['forceField'] = copy.deepcopy(data['forceField'])
     result['engine'] = config['engine']
     result['method'] = engine_method(config)
     result['symbols'] = data['symbols']
@@ -4578,7 +4782,7 @@ def provenance(config, data=None):
         'threads':config['threads'], 'workers':config.get('workers',1), 'solvent':s['solvent'] if s else 'gas', 'aseVersion':importlib.metadata.version('ase'),
         **({'cpuPlan':cpu_plan(data,config)} if data is not None else {}),
         'numpyVersion':np.__version__, 'sellaVersion':sella_version(),
-        **({'uma':{'model':config['umaModel'], 'task':'omol', 'device':config['umaDevice'],
+        **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
                    'inference':uma_settings(config), 'fairchemVersion':package_version('fairchem-core'),
                    'torchVersion':package_version('torch')}} if config['engine']=='uma' else {}),
         **({'anysolv':{**s, 'version':package_version('anysolv'), 'precision':config['umaPrecision'],
@@ -5115,6 +5319,8 @@ class Jobs:
         result.update(mode=data['mode'], symbols=data['symbols'], cell=result.get('cell',data['cell']), charge=data['charge'], multiplicity=data['multiplicity'],
             **self._record_identity(job), units={'length':'angstrom','energy':'eV','force':'eV/angstrom'})
         result['fixedAtoms'] = data.get('fixedAtoms', [])
+        if 'forceField' in data:
+            result['forceField'] = copy.deepcopy(data['forceField'])
         if job.get('diagnosticsHistory'):
             result['iterationHistory' if data['mode']=='scan' else 'history'] = copy.deepcopy(job['diagnosticsHistory'])
         if 'atomIds' in data:
@@ -5204,7 +5410,7 @@ class Jobs:
             if job.get('configFingerprint') != calculation_identity(data, self.config):
                 raise RuntimeError('保存時とエンジン・モデル・パッケージ・計算設定が異なります。同じ環境で再開するか、結果を新しい入力として実行してください。')
             # Revalidate stored public settings; no arbitrary paths or code can be restored.
-            data = validate(data, self.config['engine'])
+            data = validate(data, self.config['engine'], uma_task=self.config.get('umaTask', 'omol'))
             result, kind = job.get('result'), 'restart'
             if result and data['mode'] in ('optimize','afir','ts', *PATH_MODES):
                 data['images'] = copy.deepcopy(result['images'] if data['mode'] in PATH_MODES else [result['images'][-1]])
@@ -5212,7 +5418,7 @@ class Jobs:
                     data['nodeIds'] = copy.deepcopy(result['nodeIds'])
                 if data.get('cellOptimization',{}).get('mode','fixed')!='fixed':
                     data['cell']=copy.deepcopy(result['cell'])
-                data = validate(data, self.config['engine'])
+                data = validate(data, self.config['engine'], uma_task=self.config.get('umaTask', 'omol'))
                 kind = 'geometry'
                 if result.get('optimizerState'):
                     data['_optimizerResume']=copy.deepcopy(result['optimizerState'])
@@ -5343,8 +5549,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.response(200, {'version': VERSION, 'engine': config['engine'],
                     'method': engine_method(config),
                     **({'binarySHA256':config['binarySHA256']} if config.get('binarySHA256') else {}),
-                    'periodic': config['engine'] == 'tblite', 'maxAtoms': 500, 'maxImages': 100,
-                    **({'uma':{'model':config['umaModel'], 'task':'omol', 'device':config['umaDevice'],
+                    'periodic': config['engine'] == 'tblite' or config.get('umaTask', 'omol') != 'omol', 'maxAtoms': 500, 'maxImages': 100,
+                    **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
                                'precision':config['umaPrecision'], 'tf32':False, 'compile':False, 'mergeMole':False},
                         'devices':config.get('devices', []),
                         'anysolv':{'enabled':bool(config.get('anysolv')), 'models':list(config.get('anysolvPaths', {})),
@@ -5353,25 +5559,29 @@ class Handler(BaseHTTPRequestHandler):
                                    'device':config.get('anysolvDevice'), 'precision':config['umaPrecision']},
                         'maxMultiplicity':100, 'maxAtomicNumber':83} if config['engine']=='uma' else {}),
                     'molecularDynamics':md_capabilities(config),
-                    'sellaVersion':sella_version(), 'vibrations':1, 'maxVibrationAtoms':200, 'pathCheckpoint':1, 'fixedAtoms':True,
-                    'irc':bool(sella_version()), 'thermochemistry':True, 'internalConstraints':True, 'groupConstraints':True, 'scan':True, 'resourceOptimization':1, 'evaluationWorkers':config.get('workers',1), 'advancedOptimization':True, 'optimizerRestart':True, 'cellOptimization':config['engine']=='tblite',
+                    'sellaVersion':sella_version(), 'vibrations':1, 'vibrationProjection':True, 'maxVibrationAtoms':200, 'pathCheckpoint':1, 'fixedAtoms':True, 'fractionalConstraints':True,
+                    'irc':bool(sella_version()), 'thermochemistry':True, 'internalConstraints':True, 'groupConstraints':True, 'scan':True, 'resourceOptimization':1, 'evaluationWorkers':config.get('workers',1), 'advancedOptimization':True, 'optimizerRestart':True, 'cellOptimization':config['engine']=='tblite' or config.get('umaTask') in UMA_STRESS_TASKS,
                     'adaptiveNEB':True, 'pathSplit':True, 'history':True, 'queue':True, 'residentModels':True,
                     'modelF':{'version':1,'models':['amf'],'surfaces':['lower','upper'],'defaultAlphaKJMol':30,'sameCharge':True,'stateSelection':'multiplicity'},
                     'lup':True, 'pathOptimizers':{'neb':['band-lbfgs','fire'], 'cineb':['band-lbfgs','fire'], 'lup':['band-lbfgs','lbfgs','fire']},
-                    'pathEndpointModes':['fixed','relax'], 'pathSymmetryTypes':['mirror'],
+                    'plainString': True, 'pathFixedAtoms': True, 'pathEndpointModes':['fixed','relax'], 'pathSymmetryTypes':['mirror'],
                     'persistentHistory':bool(self.server.jobs.history_dir), 'jobQueue':True, 'modelResidency':True,
                     'modes': MODES, 'compactPolling':1, 'livePreview': 1, 'optimizationTrajectory': 1, 'maxSteps': 10000, 'maxAFIRSteps': 10000, 'jobTimeout': config['jobTimeout'],
                     'engineVersion': package_version('fairchem-core' if config['engine']=='uma' else 'tblite') if config['engine']!='gxtb' else 'locally configured binary',
                     **({'llmlip':{'beta':True, 'models':config['llmlipModels'], 'defaultModel':config['llmlipDefaultModel'],
                         'threads':config['threads'], 'maxThreads':config.get('llmlipMaxThreads', config['threads']),
                         'workers':config.get('workers',1), 'backend':'direct', 'device':'cpu'},
-                        'engineVersion':package_version('llmlip'), 'modelF':None, 'cellOptimization':False,
+                        'engineVersion':package_version('llmlip'), 'modelF':None, 'cellOptimization':md_capabilities(config)['pressureMeasurement'],
                         'periodic':any(m.get('periodic')!='none' for m in config['llmlipModels'] if m['available']),
                         'maxAtomicNumber':118} if config['engine']=='llmlip' else {}),
+                    **({'modelF':None, 'irc':False, 'vibrations':False, 'thermochemistry':False,
+                        'maxMultiplicity':1, 'sellaVersion':None,
+                        'modes':[m for m in MODES if m not in ('afir','dsafir','ts','irc','vibrations')]}
+                        if config['engine']=='uma' and config.get('umaTask','omol')!='omol' else {}),
                     **({'forceFields':list(RDKIT_FORCE_FIELDS), 'engineVersion':package_version('rdkit'),
-                        'modes':['md'], 'maxAtomicNumber':118, 'maxMultiplicity':1, 'periodic':False,
-                        'modelF':None, 'vibrations':False, 'irc':False, 'thermochemistry':False,
-                        'fixedAtoms':False, 'internalConstraints':False, 'groupConstraints':False,
+                        'modes':['evaluate','optimize','md'], 'minimizationOptimizers':['fire','lbfgs','bfgs'], 'maxAtomicNumber':118, 'maxMultiplicity':1, 'periodic':False,
+                        'modelF':None, 'vibrations':False, 'vibrationProjection':False, 'irc':False, 'thermochemistry':False,
+                        'fixedAtoms':True, 'internalConstraints':False, 'groupConstraints':False,
                         'scan':False, 'adaptiveNEB':False, 'pathSplit':False, 'lup':False,
                         'advancedOptimization':False, 'pathOptimizers':{}, 'pathSymmetryTypes':[],
                         'residentModels':False} if config['engine']=='rdkit' else {})})
@@ -5429,7 +5639,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             data = json.loads(self.rfile.read(size), parse_constant=lambda v: (_ for _ in ()).throw(ValueError(v)))
             if self.path == '/api/jobs':
-                checked = validate(data, self.server.config['engine'])
+                checked = validate(data, self.server.config['engine'], uma_task=self.server.config.get('umaTask', 'omol'))
                 self.response(202, self.server.jobs.start(checked))
             elif re.fullmatch(r'/api/jobs/[a-f0-9]{32}/cancel', self.path):
                 if data != {}:
@@ -5478,7 +5688,8 @@ def main():
     parser.add_argument('--llmlip-model', action='append', default=[], metavar='ID=/absolute/path/model.e3rs', help='llmlip CPU beta; repeat to register local converted models')
     parser.add_argument('--method', choices=('GFN1-xTB', 'GFN2-xTB', 'IPEA1-xTB'), help='tblite only; default GFN2-xTB')
     parser.add_argument('--binary', help='Absolute path to the locally installed xtb with --gxtb --grad support')
-    parser.add_argument('--uma-model', choices=UMA_MODELS, help='UMA only; default uma-s-1p2p1 (molecular omol task)')
+    parser.add_argument('--uma-model', choices=UMA_MODELS, help='UMA only; default uma-s-1p2p1')
+    parser.add_argument('--uma-task', choices=UMA_TASKS, help='UMA domain fixed for this service: omol (default), omat, omc or oc20')
     parser.add_argument('--uma-device', type=device_name, help='UMA only; cpu (default), cuda:0, cuda:1, ...')
     parser.add_argument('--uma-precision', choices=('float32', 'float64'), help='UMA only; default float64 for TS/finite differences; float32 uses less memory')
     parser.add_argument('--anysolv', action='store_true', help='Enable optional AnySolv solvent correction for UMA')
@@ -5499,11 +5710,13 @@ def main():
     if bool(args.llmlip_model) != (args.engine=='llmlip'):
         parser.error('--engine llmlipには--llmlip-model ID=/absolute/path/model.e3rsが必要です。他のエンジンには指定できません。')
     if args.engine != 'tblite' and args.method is not None:
-        parser.error('--method is for tblite only. UMA uses --uma-model and the molecular omol task.')
+        parser.error('--method is for tblite only. UMA uses --uma-model and --uma-task.')
     if args.engine != 'gxtb' and args.binary is not None:
         parser.error('--binary is for gxtb only. UMA uses the locally installed fairchem-core package.')
-    if args.engine != 'uma' and any(x is not None for x in (args.uma_model, args.uma_device, args.uma_precision)):
-        parser.error('--uma-model/--uma-device/--uma-precision require --engine uma')
+    if args.engine != 'uma' and any(x is not None for x in (args.uma_model, args.uma_device, args.uma_precision, args.uma_task)):
+        parser.error('--uma-model/--uma-device/--uma-precision/--uma-task require --engine uma')
+    if args.anysolv and args.uma_task not in (None, 'omol'):
+        parser.error('--anysolv requires molecular --uma-task omol')
     if args.anysolv and args.engine != 'uma':
         parser.error('--anysolv requires --engine uma')
     if not args.anysolv and any(x is not None for x in (args.anysolv_model, args.anysolv_checkpoint, args.anysolv_device)):
@@ -5544,7 +5757,7 @@ def main():
             parser.error(str(error))
     if args.engine == 'uma':
         config.update(umaModel=args.uma_model or 'uma-s-1p2p1', umaDevice=args.uma_device or 'cpu',
-                      umaPrecision=args.uma_precision or 'float64')
+                      umaPrecision=args.uma_precision or 'float64', umaTask=args.uma_task or 'omol')
         config['method'] = engine_method(config)
         try:
             torch, *_ = uma_packages(config)  # No weights or molecular inference at startup.
@@ -5575,7 +5788,7 @@ def main():
     server = make_server(config, token, args.port, args.allow_origin, args.site_dir)
     print(f'Molecule Studio bridge {VERSION}\nURL: http://127.0.0.1:{args.port}\nToken: {token}\nEngine: {args.engine}', flush=True)
     if args.engine == 'uma':
-        print(f"Model: {config['umaModel']} / omol / {config['umaDevice']} / {config['umaPrecision']} (TF32 off)\n"
+        print(f"Model: {config['umaModel']} / {config['umaTask']} / {config['umaDevice']} / {config['umaPrecision']} (TF32 off)\n"
               'Models stay loaded between compatible jobs unless --no-resident-models is set. First use may download weights.\n'
               'Hugging Face credentials stay in the local environment; do not enter them in the web page.', flush=True)
     print('History: '+(config['historyDir'] or 'disabled (memory only)'), flush=True)

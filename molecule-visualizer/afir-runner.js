@@ -5,7 +5,7 @@
   const connection=()=>MV.EngineUI.getConnection();
   const available=()=>!!connection()?.info?.modes?.includes('afir');
   function input(j){
-    const s=j.original,c=j.config;MV.AFIR.validate(s.atoms,c,s.metadata.cell);
+    const s=j.original,c=j.config;MV.AFIR.validate(s.atoms,c,s.metadata.cell);MV.Model.requireFullOccupancy(s.atoms);
     const data={...(j.modelInput||{}),...(j.groupConstraints?{groupConstraints:j.groupConstraints}:{}),...(j.internalConstraints?.length?{internalConstraints:j.internalConstraints}:{}),symbols:s.atoms.map(a=>a.element),atomIds:s.atoms.map(a=>a.id),images:[s.atoms.map(a=>[a.x,a.y,a.z])],cell:s.metadata.cell?{vectors:s.metadata.cell.vectors,pbc:s.metadata.cell.pbc}:null,
       ...(MV.Constraints?.indices(s).length?{fixedAtoms:MV.Constraints.indices(s)}:{}),mode:'afir',charge:c.charge,multiplicity:c.multiplicity,maxSteps:c.maxSteps,fmax:c.fmax,maxMove:c.maxMove,afir:c};
     MV.Optimization?.forJob(s,data,j.connection?.info||connection()?.info);MV.ModelF?.validateInput(data,j.connection?.info||connection()?.info);return data;

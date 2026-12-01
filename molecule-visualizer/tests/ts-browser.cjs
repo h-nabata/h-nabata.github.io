@@ -20,12 +20,27 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   },count);
   const waitDone=async()=>{await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy(),null,{timeout:180000});assert.equal(await page.locator('#engineResult').isVisible(),true,await page.locator('#engineMessage').textContent());};
   const report=async()=>{const pending=page.waitForEvent('download');await page.click('#engineDownload');const file=await pending;return JSON.parse(fs.readFileSync(await file.path(),'utf8'));};
+  await ammonia();
+  await page.evaluate(()=>{
+    const M=MoleculeVisualizer;
+    M.App.change('isotopically labelled IRC input',s=>{
+      s.atoms[1].xyzExtras={mass:{type:'R',values:['2.01410178']}};
+      return s;
+    },true);
+    document.getElementById('dataReset').click();
+  });
+  await clickWorkspaceCommand(page,'#btnIRC');await page.click('#engineRun');
+  assert.match(await page.locator('#engineMessage').textContent(),/個別質量/);
+  assert.equal(requests.length,0);
+  await page.click('#engineClose');
   await ammonia();const original=await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms));
   await clickWorkspaceCommand(page, '#btnTS');assert.equal(await page.locator('#engineMode').inputValue(),'ts');assert.equal(await page.locator('#engineScope').inputValue(),'current');
   assert.equal(await page.locator('#engineFmax').inputValue(),'0.05');assert.equal(await page.locator('#engineVibrationDelta').inputValue(),'0.001');
   await openDetails(page, '#engineNumericOptions');await page.fill('#engineSteps','60');await page.fill('#engineFmax','0.00001');await page.check('#engineVibrationCheck');await page.selectOption('#engineVibrationNfree','4');await page.fill('#engineVibrationThreshold','50');await page.fill('#engineTrust','0.03');await page.fill('#engineVibrationDelta','0.004'); // intentionally no blur
   await page.click('#engineRun');await waitDone();const ts=await report();
   assert.equal(requests.at(-1).mode,'ts');assert.equal(requests.at(-1).trustRadius,.03);assert.deepEqual(requests.at(-1).vibrations,{delta:.004,nfree:4,imaginaryThreshold:50});
+  assert.equal(ts.result.vibrations.projected.significantImaginaryCount,1);
+  assert.match(await page.locator('#engineVibrationStatus').textContent(),/並進・回転を除くと 1本/);
   assert.equal(ts.result.converged,true);assert.equal(ts.result.optimizer,'sella-prfo');assert.equal(ts.result.vibrations.status,'completed');assert.equal(ts.result.vibrations.significantImaginaryCount,1);assert.equal(ts.result.vibrations.modes.length,12);assert.equal(ts.result.vibrations.evaluations,49);
   assert.ok(ts.result.vibrations.imaginary[0]);assert.ok(ts.result.vibrations.frequenciesCM[0]>800);assert.equal(ts.result.trajectory.images.length,ts.result.steps+1);assert.deepEqual(ts.result.atomIds,ts.input.atomIds);
   assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms)),original);

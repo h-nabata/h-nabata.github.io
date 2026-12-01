@@ -3,12 +3,31 @@
   'use strict';
   const MV=global.MoleculeVisualizer,$=id=>document.getElementById(id);
   const fingerprint=s=>JSON.stringify([s.atoms,s.bonds,s.metadata]);
+  // Add only integer lattice translations; retain input Cartesian roundoff and
+  // non-periodic components. A translated atom stays in the same image until
+  // the next wrapped frame crosses a boundary.
+  function unwrapImages(images,cell){
+    const nearest=MV.Periodic.prepareMinimumImage(cell);
+    const continuous=[images[0].map(point=>point.slice())];
+    for(let k=1;k<images.length;k++){
+      continuous.push(images[k].map((point,i)=>{
+        const delta=point.map((x,j)=>x-continuous[k-1][i][j]);
+        const {shift,distance}=nearest(delta);
+        if(Math.hypot(...delta)<=distance+1e-12)return point.slice();
+        const offset=MV.Periodic.cartesian(shift,cell);
+        return point.map((x,j)=>x+offset[j]);
+      }));
+    }
+    return continuous;
+  }
   function refine(frames,from,to,each){
     if(!Array.isArray(frames)||frames.length<3||frames.length>100)throw Error('3〜100ノードの経路が必要です。');
     if(!Number.isInteger(from)||!Number.isInteger(to)||!Number.isInteger(each)||from<0||to>=frames.length||from>=to||each<1||frames.length+(to-from)*each>100)throw Error('区間と追加数を確認してください（始点 < 終点、合計100ノードまで）。');
-    const symbols=frames[0].atoms.map(a=>a.element),cell=JSON.stringify(frames[0].metadata.cell||null);
+    MV.Model.checkPathOrder(frames);
+    const cell=frames[0].metadata.cell;
+    const nearest=cell?.pbc.some(Boolean)?MV.Periodic.prepareMinimumImage(cell):null;
     for(const frame of frames){
-      if(JSON.stringify(frame.atoms.map(a=>a.element))!==JSON.stringify(symbols)||JSON.stringify(frame.metadata.cell||null)!==cell)throw Error('全ノードの原子順序・セルを一致させてください。');
+      if(!MV.Periodic.sameCell(frame.metadata.cell,cell))throw Error('全ノードの原子順序・セルを一致させてください。');
       if(frame.atoms.some(a=>![a.x,a.y,a.z].every(Number.isFinite)))throw Error('不正な座標です。');
     }
     const out=[],nodeIds=new Set(frames.map(f=>f.metadata.pathNodeId));let insertionId=0;const identified=nodeIds.size===frames.length&&frames.every(f=>typeof f.metadata.pathNodeId==='string'&&f.metadata.pathNodeId);
@@ -24,7 +43,7 @@
         s.metadata.pathInsertion={between:[i+1,i+2],fraction:t};
         for(let a=0;a<s.atoms.length;a++)for(let b=a+1;b<s.atoms.length;b++){
           let delta=['x','y','z'].map(axis=>s.atoms[a][axis]-s.atoms[b][axis]);
-          const distance=s.metadata.cell?.pbc.some(Boolean)?MV.Periodic.minimumImage(delta,s.metadata.cell).distance:Math.hypot(...delta);
+          const distance=nearest?nearest(delta).distance:Math.hypot(...delta);
           if(distance<.1)throw Error('補間した構造に0.1 Å未満の原子衝突があります。区間または元の経路を調整してください。');
         }
         MV.Bonding.refreshInferredBonds(s);out.push(MV.Periodic.snapshot(s));
@@ -43,7 +62,7 @@
     if(MV.EngineUI.isBusy()||MV.AFIRUI?.isBusy?.())throw Error('実行中の計算を一時停止または終了してください。');
     if(/未適用|編集中/.test($('xyzEditStatus').textContent))throw Error('座標欄の未適用の編集を先に解決してください。');
     sourceSymmetry=pathSymmetry;
-    sourceSettings=settings&&{mode:settings.mode,optimizer:settings.optimizer,maxMove:settings.maxMove};
+    sourceSettings=settings&&{mode:settings.mode,optimizer:settings.optimizer,maxMove:settings.maxMove,lup:settings.lup};
     source=frames||MV.EngineUI.frames(MV.App.getState(),'all');
     if(source.length<3)throw Error('先に3ノード以上の経路を読み込むか、経路計算の結果を取得してください。');
     guard=fingerprint(MV.App.getState());$('refineNEB').textContent=`補間して${MV.EngineUI.modeLabel(pathMode)}再開の設定へ`;
@@ -67,5 +86,5 @@
     for(const id of ['refineFrom','refineTo','refineEach'])$(id).addEventListener('input',count);
     $('refineApply').addEventListener('click',()=>apply(false));$('refineNEB').addEventListener('click',()=>apply(true));
   }
-  MV.PathRefinement={refine,open,init};
+  MV.PathRefinement={refine,unwrapImages,open,init};
 })(window);

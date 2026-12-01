@@ -9,8 +9,9 @@
   }
   function indices(state){
     const c=config(state);if(!c.enabled)return [];
-    if(c.fixedAtomIds.some(id=>!state.atoms.some(a=>a.id===id)))throw Error('固定対象に削除済みの原子があります。原子固定を指定し直してください。');
-    const fixed=state.atoms.flatMap((a,i)=>c.fixedAtomIds.includes(a.id)?[i]:[]);
+    const selected=new Set(c.fixedAtomIds);
+    const fixed=state.atoms.flatMap((a,i)=>selected.has(a.id)?[i]:[]);
+    if(fixed.length!==selected.size)throw Error('固定対象に削除済みの原子があります。原子固定を指定し直してください。');
     if(fixed.length&&fixed.length===state.atoms.length)throw Error('全原子は固定できません。可動原子を1個以上残してください。');
     return fixed;
   }
@@ -25,9 +26,22 @@
     return [...set];
   }
   function forJob(state,data,info){
+    if(data.mode==='evaluate')return [];
     const fixed=indices(state);if(!fixed.length)return [];
-    if(!['optimize','afir','scan'].includes(data.mode)||data.vibrations)throw Error('原子固定はMIN・AFIR-MIN・緩和スキャン専用です。TS・IRC・経路計算・振動解析の前に固定をオフにしてください。');
-    if(info&&!info.fixedAtoms)throw Error('原子固定を使うには、最新のbridge.pyに差し替えて再起動・再接続してください。');
+    const path=['perpendicular','neb','cineb','lup'].includes(data.mode);
+    if((!path&&!['optimize','afir','scan','md'].includes(data.mode))||data.vibrations)throw Error('原子固定はMIN・AFIR・緩和スキャン・経路緩和・固定体積MD専用です。TS・IRC・振動解析で使用するには解除してください。');
+    if(path&&!info?.pathFixedAtoms)throw Error('経路専用の原子固定に対応するbridge.pyへ更新して再接続してください。');
+    if(path){
+      for(const image of data.images)for(const i of fixed){
+        const anchor=data.images[0][i];
+        if(image[i].some((value,axis)=>Math.abs(value-anchor[axis])>1e-8))throw Error('経路の固定原子には全ノードで同じCartesian座標を指定してください。');
+        image[i]=anchor.slice();
+      }
+    }
+    if(data.mode==='md'){
+      if(!info?.molecularDynamics?.fixedAtoms)throw Error('原子固定MDに対応するbridge.pyへ更新して再接続してください。');
+      if(data.md.ensemble==='npt'||data.md.recordPressure)throw Error('原子固定には圧力記録を使わないNVE・NVTを指定してください。');
+    }else if(info&&!info.fixedAtoms)throw Error('原子固定を使うには、最新のbridge.pyに差し替えて再起動・再接続してください。');
     if(JSON.stringify(state.atoms.map(a=>a.element))!==JSON.stringify(data.symbols))throw Error('原子固定を一括計算へ適用するには、現在の構造と入力全構造の元素・File-orderを一致させてください。');
     return fixed;
   }

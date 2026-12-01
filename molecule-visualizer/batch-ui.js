@@ -21,13 +21,13 @@
     s.metadata.totalCharge=batch.plan.data.charge;s.metadata.multiplicity=batch.plan.data.multiplicity;
     s.metadata.externalCalculation={fixedAtoms:batch.plan.data.fixedAtoms||[],engine:r.engine,method:r.method,mode:'optimize',energyEV:r.energies[0],converged:r.converged,reason:r.reason,steps:r.steps,effectiveFmax:r.effectiveFmax,charge:batch.plan.data.charge,multiplicity:batch.plan.data.multiplicity,batchInput:index+1};
     MV.ModelF?.attach(s,batch.plan.data,r,0);
-    MV.Bonding.refreshInferredBonds(s);return MV.Periodic.snapshot(s);
+    if(!batch.plan.data.forceField)MV.Bonding.refreshInferredBonds(s);return MV.Periodic.snapshot(s);
   }
   function available(){return batch?.entries.map((e,i)=>({entry:e,index:i})).filter(({entry:e})=>MV.Batch.completed(e))||[];}
   function openResults(){MV.EngineUI.open();MV.CalculationPanel?.show('results',true);$('batchResult').scrollIntoView({block:'start'});}
   function profile(selected){
     const rows=available();if(!rows.length)return;
-    MV.EnergyProfile.set({title:'一括最適化 · 最終エネルギー比較',kind:'batch',referenceEnergy:MV.Batch.minimum(batch.entries),labels:rows.map(x=>`入力 ${x.index+1}`),energies:rows.map(x=>x.entry.result.energies[0]),positions:i=>rows[i].entry.result.images[0],base:i=>resultFrame(rows[i].entry,rows[i].index),details:openResults,exportXYZ:()=>downloadXYZ()});
+    MV.EnergyProfile.set({title:'一括最適化 · 最終エネルギー比較',kind:'batch',fixedTopology:!!batch.plan.data.forceField,referenceEnergy:MV.Batch.minimum(batch.entries),labels:rows.map(x=>`入力 ${x.index+1}`),energies:rows.map(x=>x.entry.result.energies[0]),positions:i=>rows[i].entry.result.images[0],base:i=>resultFrame(rows[i].entry,rows[i].index),details:openResults,exportXYZ:()=>downloadXYZ()});
     if(selected!==undefined){$('engineDialog').close();MV.EnergyProfile.reveal();MV.EnergyProfile.select(Math.max(0,rows.findIndex(x=>x.index===selected)));}
   }
   function view(entry,index){
