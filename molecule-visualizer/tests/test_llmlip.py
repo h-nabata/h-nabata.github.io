@@ -104,6 +104,21 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValueError): b.validate({**WATER,'llmlip':selection()},'tblite')
         with self.assertRaises(ValueError): b.validate({**WATER,'umaDevice':'cpu'},'llmlip')
 
+    def test_odd_electron_crystal_and_stress_capability(self):
+        from ase.build import bulk
+        copper = bulk('Cu')
+        source = dict(symbols=['Cu'], images=[copper.positions.tolist()],
+                      cell=dict(vectors=copper.cell.tolist(), pbc=copper.pbc.tolist()))
+        parameters = dict(mode='optimize', cellOptimization={'mode':'isotropic'})
+        job = b.validate({**source, **parameters}, 'llmlip')
+        material = {**MODEL, 'species':['Cu'], 'stress':True}
+        self.assertFalse(b.job_config(job, config(material))['llmlipSpin'])
+        with self.assertRaisesRegex(ValueError,'応力'):
+            b.job_config(job, config({**material, 'stress':False}))
+        molecular = {**material, 'spin':True, 'charge':True}
+        with self.assertRaisesRegex(ValueError,'偶奇'):
+            b.job_config(b.validate(source,'llmlip'), config(molecular))
+
     def test_capabilities_preflight(self):
         data=b.validate({**WATER,'llmlip':selection()},'llmlip')
         for changes in ({'model':'missing'}, {'dtype':'float32'}, {'head':'fake'}, {'threads':5}, {'threads':1}):
@@ -288,6 +303,7 @@ class Native(unittest.TestCase):
         return data,b.LLMLIPEngine(data,self.config,tempfile.gettempdir())
 
     def test_real_rust_single_point_force_difference_and_ase_parity(self):
+        torch_already_loaded = 'torch' in sys.modules  # Other optional engines can import torch in a shared suite.
         data,calc=self.engine();p=np.array(data['images'][0]);energy,force=calc(0,p)
         from llmlip.ase import LlmlipCalculator
         from ase import Atoms
@@ -302,7 +318,7 @@ class Native(unittest.TestCase):
                 differences.append(abs(force[atom,axis]+(calc(1,plus)[0]-calc(2,minus)[0])/2e-4))
         self.assertLess(max(differences),2e-4)
         print('llmlip native finite-difference max error (eV/A):',max(differences))
-        self.assertNotIn('torch',sys.modules)
+        self.assertEqual('torch' in sys.modules, torch_already_loaded)
 
     def test_native_md_uses_registered_model_on_each_sample(self):
         data, calc = self.engine({**WATER, 'mode':'md', 'maxSteps':8,

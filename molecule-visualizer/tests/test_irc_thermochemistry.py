@@ -142,6 +142,19 @@ class IRCAndThermochemistry(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '負曲率'):
                 b.irc_calculation(data, minimum, directory)
 
+    @unittest.skipUnless(importlib.util.find_spec('sella'), 'optional Sella not installed')
+    def test_irc_rejects_rotational_negative_curvature_at_compressed_bond(self):
+        data = irc_input(direction='both')
+        data['images'] = [[[0., 0., 0.], [.99, 0., 0.]]]
+        data['fmax'] = .02
+        def compressed(index, p):
+            vector = p[1] - p[0]
+            r = np.linalg.norm(vector)
+            gradient = (r - 1.) * vector / r
+            return .5 * (r - 1.)**2, np.array([gradient, -gradient])
+        with self.assertRaisesRegex(ValueError, '負曲率'):
+            b.irc_calculation(data, compressed, None)
+
     def test_projection_removes_rigid_motion_without_discarding_soft_vibration(self):
         data, result = molecular_modes((.0001, .02, .03), rigid_quanta=.2)
         quanta, geometry, count = b.projected_vibrational_quanta(result['vibrations'])

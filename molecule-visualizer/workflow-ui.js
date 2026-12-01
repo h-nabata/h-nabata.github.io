@@ -10,7 +10,7 @@
  function fingerprint(s){return JSON.stringify([s.atoms,s.bonds,s.metadata]);}
  function stageConditions(){return {tsMethod:$('engineTSMethod').value,trustRadius:Number($('engineTrust').value),vibrations:{delta:Number($('engineVibrationDelta').value),nfree:Number($('engineVibrationNfree').value),imaginaryThreshold:Number($('engineVibrationThreshold').value)},irc:{direction:'both',stepSize:Number($('ircStepSize').value),relaxEndpoints:true}};}
  function stageInput(base,mode,images,conditions){
-  const keys=['symbols','atomIds','cell','charge','multiplicity','maxSteps','fmax','maxMove','umaDevice','solvation','modelF'];const data={};for(const key of keys)if(base[key]!=null)data[key]=clone(base[key]);data.mode=mode;data.cell=clone(base.cell||null);data.images=clone(images);
+  const keys=['symbols','atomIds','cell','charge','multiplicity','maxSteps','fmax','maxMove','umaDevice','solvation','modelF','llmlip'];const data={};for(const key of keys)if(base[key]!=null)data[key]=clone(base[key]);data.mode=mode;data.cell=clone(base.cell||null);data.images=clone(images);
   if(mode==='optimize')for(const key of ['optimizer','stagedOptimization','fixedAtoms','fixedComponents','rigidGroups','groupConstraints','internalConstraints','cellOptimization'])if(base[key]!=null)data[key]=clone(base[key]);
   if(mode==='ts'){data.optimizer=conditions.tsMethod;data.trustRadius=conditions.trustRadius;}
   if(mode==='vibrations')data.vibrations=clone(conditions.vibrations);
@@ -31,7 +31,7 @@
    }await new Promise(resolve=>setTimeout(resolve,600));
   }
  }
- function generate(state,options){return new Promise((resolve,reject)=>{const worker=new Worker('./generation-worker.js?v=performance-41');active.worker=worker;const timeout=setTimeout(()=>{worker.terminate();reject(Error('配座生成が時間上限を超えました。'));},120000);
+ function generate(state,options){return new Promise((resolve,reject)=>{const worker=new Worker('./generation-worker.js?v=audit-20261201');active.worker=worker;const timeout=setTimeout(()=>{worker.terminate();reject(Error('配座生成が時間上限を超えました。'));},120000);
   const finish=()=>{clearTimeout(timeout);worker.terminate();if(active){active.worker=null;active.rejectGeneration=null;}};
   active.rejectGeneration=error=>{finish();reject(error);};
   worker.onmessage=e=>{if(e.data.progress!=null){message('配座生成 '+Math.round(e.data.progress*100)+'%');return;}finish();if(e.data.error)reject(Error(e.data.error));else resolve(e.data.result);};worker.onerror=e=>{finish();reject(Error(e.message||'配座生成に失敗しました。'));};worker.postMessage({kind:'random',state:M.Periodic.snapshot(state),options});
@@ -44,9 +44,10 @@
    const conditions=stageConditions();
    if(base.mode!==(kind==='conformers'?'optimize':recipe.steps[0]))throw Error('手順を選び直して、最初の計算モードと入力構造を確認してください。');
    if(kind!=='conformers'&&context.original.atoms.some(a=>a.mol?.props?.MASS||a.xyzExtras?.mass||a.xyzExtras?.masses))throw Error('振動解析を含む手順は個別原子質量に未対応です。');
-   if(kind!=='conformers'&&(!connection.info.vibrations||recipe.steps.some(mode=>!connection.info.modes.includes(mode))))throw Error('この手順に必要な計算モードへbridge.pyを更新してください。');
+   if(kind!=='conformers'&&(!connection.info.vibrations||!connection.info.vibrationProjection||recipe.steps.some(mode=>!connection.info.modes.includes(mode))))throw Error('この計算手順には分子の並進・回転を除いて虚振動を数えるbridge.pyが必要です。更新後に再接続してください。');
    if(kind!=='conformers'&&(![2,4].includes(conditions.vibrations.nfree)||!Number.isFinite(conditions.vibrations.delta)||conditions.vibrations.delta<.0001||conditions.vibrations.delta>.1||!Number.isFinite(conditions.vibrations.imaginaryThreshold)||conditions.vibrations.imaginaryThreshold<0||conditions.vibrations.imaginaryThreshold>1000))throw Error('振動解析の差分条件・閾値を確認してください。');
    if(['reaction','string'].includes(kind)&&(!Number.isFinite(conditions.trustRadius)||conditions.trustRadius<.001||conditions.trustRadius>.2||!Number.isFinite(conditions.irc.stepSize)||conditions.irc.stepSize<.005||conditions.irc.stepSize>.5))throw Error('TSの信頼半径・IRCの刻みを確認してください。');
+   if(kind!=='conformers'&&base.llmlip)M.LLMLIPUI?.validate({...base,mode:'vibrations'},connection.info);
    if(kind!=='conformers'&&base.symbols.length>200)throw Error('振動解析を含む手順は200原子までです。');
    if(kind==='conformers'&&base.cell?.pbc.some(Boolean))throw Error('配座探索の計算手順は非周期分子用です。');
    if(kind!=='conformers'&&base.cell?.pbc.some(Boolean))throw Error('振動・TS・IRCを含む計算手順は非周期分子用です。');
@@ -69,7 +70,7 @@
      const d=stageInput(base,mode,images,conditions),j=await job(d,context,`${index+1}/${recipe.steps.length} ${mode}`);last=j;
      if(mode==='vibrations'){
       const v=j.result.vibrations,expected=recipe.steps.includes('ts')?1:0;
-      if(v?.status!=='completed'||v.significantImaginaryCount!==expected)throw Error(`振動解析が条件（有意な虚振動${expected}本）を満たさないため停止しました。モードを確認してください。`);
+      if(v?.status!=='completed'||v.projected?.significantImaginaryCount!==expected)throw Error(`振動解析が条件（並進・回転を除いた有意な虚振動${expected}本）を満たさないため停止しました。モードを確認してください。`);
      }else requireConvergence(j);
      if(['cineb','lup'].includes(mode)){
       let seed=j.result.climbingImage;

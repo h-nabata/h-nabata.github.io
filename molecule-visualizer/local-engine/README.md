@@ -2,7 +2,7 @@
 
 ## 分子動力学とRDKitの古典力場（1.21.0）
 
-`bridge.py`を1.22.0以降、ASEを3.25以降に更新・再起動して接続します。g-xTB、tblite、UMA、llmlip.rsでNVE・NVTを実行できます。NVTの既定熱浴はNosé–Hoover鎖で、BussiとLangevinも選択できます。tbliteと周期系の応力に対応するllmlip.rsモデルでは、NPTまたは固定セルでの圧力記録も利用できます。RDKit接続では、同じPython環境に `python -m pip install rdkit` で追加し、`python bridge.py --engine rdkit --allow-origin https://h-nabata.github.io` で起動します。[MDの操作と力場の選び方](../MD.md)
+`bridge.py`を1.23.0、ASEを3.25以降に更新・再起動して接続します。g-xTB、tblite、UMA、llmlip.rsでNVE・NVTを実行できます。NVTの既定熱浴はNosé–Hoover鎖で、BussiとLangevinも選択できます。3方向周期のtblite、応力に対応するllmlip.rsモデル、UMAのomat・omcでは、NPTまたは固定セルでの圧力記録も利用できます。RDKit接続では、同じPython環境に `python -m pip install rdkit` で追加し、`python bridge.py --engine rdkit --allow-origin https://h-nabata.github.io` で起動します。[MDの操作と力場の選び方](../MD.md)
 
 ## 1.16.0への更新とCPU配分
 
@@ -14,7 +14,7 @@ spawn前からBLAS等の環境変数を設定し、起動直後のimportにも�
 
 IRC、履歴保存・再開、モデル常駐・キュー、内部座標拘束・スキャン、自動ノード追加、診断、熱化学、構造比較の操作と計算上の条件は[反応経路・計算管理・解析](../RESEARCH.md)にまとめています。
 
-Molecule Studioの「外部エンジン / 経路緩和」から、このPCで動く **tblite / g-xTB / UMA / llmlip.rs（CPU・β版）** を利用できます。ユーザーが起動した `bridge.py` が計算を仲介します。GitHub Pagesに計算サーバーや座標をアップロードする必要はありません。
+Molecule Studioの「外部エンジン / 経路緩和」から、このPCで動く **tblite / g-xTB / RDKit / UMA / llmlip.rs（CPU・β版）** を利用できます。ユーザーが起動した `bridge.py` が計算を仲介します。GitHub Pagesに計算サーバーや座標をアップロードする必要はありません。
 
 <a id="llmlip-cpu"></a>
 ## llmlip.rs（CPU・β版）
@@ -104,7 +104,8 @@ python ../h-nabata.github.io/molecule-visualizer/local-engine/bridge.py \
 | 周期境界 | 検証対象ソースのモデル別対応表に従い、固定セルの非周期／部分周期／3方向周期を検査。UMA `omol`は非周期限定。各予測時のRust検証も有効。セルがカットオフに対して小さい場合はエラー。 |
 | MIN・AFIR・CI-NEB・LUP | 既存の共通計算インターフェースを使用。AFIRの人工項を物理ポテンシャルと区別。CI-NEB・LUPの端点条件は共通。 |
 | TS・IRC・振動解析 | float64対応モデルで使用。TS・IRCはSellaを追加。有限差分の座標幅・収束条件は既存設定を使用し、float32では無効化。 |
-| 未対応機能 | セル最適化・応力出力、ModelF、AnySolv。上流が一部の応力計算を実装していても本接続では公開しません。 |
+| セルと圧力 | 3方向周期かつ選択したモデル・headが応力に対応する場合、可変セルMIN、圧力記録、等方NPTを選べます。MACE-MP-0b3ではCuの体積とASEによるセル最適化の結果を比較しました。UMA系列の応力はomat・omcに限定します。 |
+| 組み合わせ | llmlip接続でのModelFとAnySolvの併用は未対応です。 |
 | CPUスレッド | `--threads`は1〜64、画面からはその上限以内。変更時は常駐プロセスを再生成し、初回だけ固定されるRayon設定を確実に更新。 |
 | 並列評価 | `--workers`は1〜min(8, threads)。単点の構造列・CI-NEB/LUP・振動解析で既存の並列評価器を利用。モデル重みは共有、各入力は独立。1.16.0以降は利用可能な構造数に合わせて実ワーカー数を減らし、Rayonを`threads // evaluationWorkers`、BLAS/OpenMPを1に設定。単独評価では総スレッドを使う。必ず速くなる設定ではないため、まずworkers=1で比較。 |
 | 常駐・履歴 | 同じモデル・head・精度・総スレッド・Rayon配分なら重みを再利用。ジョブごとに座標・電荷・スピンと結果キャッシュを更新。モデル／CPU配分切替・中止・失敗・終了時に解放。既存キュー・履歴再開を使用。 |
@@ -128,7 +129,16 @@ LLMLIP_TEST_MODEL=/absolute/path/model.e3rs \
 
 ## UMA（fairchem-core）の導入と設定
 
-この接続は**非周期分子のomolタスク**を対象にします。材料・表面用のomat/oc20等へ自動的に切り替えることはありません。エネルギー・力の評価、MIN、一括MIN、AFIR-MIN、CI-NEB、Sella TS、ASE振動解析を同じUMAポテンシャルで実行します。原子固定はMIN/AFIR-MINで使用できます。入力上限は500原子・100構造・Z=83、多重度1〜100です。これは入力範囲であり、その全範囲でのモデル精度を保証するものではありません。
+サービス起動時に `--uma-task` で計算対象を選びます。既定の `omol` は非周期分子用で、電荷とスピン多重度を指定できます。材料タスクは3方向に周期的なセルが必要です。タスク名は接続画面と結果JSONに記録します。ジョブの原子数上限は500で、振動・経路などの手法には個別の上限があります。
+
+| タスク | 対象と入力 | セル・応力 |
+|---|---|---|
+| `omol` | 孤立分子。MIN、AFIR、経路緩和、分子のTS・振動・IRC、固定セルMD | 非周期 |
+| `omat` | 無機材料。元素と周期構造を入力 | 固定セル、セルMIN、圧力記録、等方NPT |
+| `omc` | 分子結晶。分子結晶用のエネルギー基準 | 固定セル、セルMIN、圧力記録、等方NPT |
+| `oc20` | OC20の学習範囲にある触媒表面・吸着種。真空付きセルの全3軸を周期指定 | 固定セル。真空を含めた体積でのNPTには使用しません |
+
+材料タスクの画面では電荷0・多重度1を入力します。この2値は未指定を表し、計算器に電荷やスピンを渡しません。AnySolvはomol専用です。OC20には酸化物や陽に配置した溶媒は含まれません。[タスクの適用範囲](https://facebookresearch.github.io/fairchem/uma/)・[上流で検査する物理量](https://facebookresearch.github.io/fairchem/regression-suite/)・[今回の実測範囲](../docs/audit-20261201/materials.md)
 
 1. [facebook/UMA](https://huggingface.co/facebook/UMA)で利用条件を確認し、モデルへのアクセス承認を取得します。
 2. Linux / WSL2のPython 3.12専用環境で、次を実行します（Windowsネイティブでの動作確認は未実施）。
@@ -142,11 +152,12 @@ hf auth login
 python bridge.py --engine uma --uma-model uma-s-1p2p1 --uma-device cpu --uma-precision float64 --allow-origin https://h-nabata.github.io
 ```
 
-3. 起動時のURLとbridgeのTokenをページへ入力し「接続を確認」を押します。モデル・omol・デバイス・精度の表示を確認し、電荷と多重度を指定して計算します。**Hugging Faceのトークンは端末の認証専用**です。ページの接続Token欄へ貼り付けないでください。
+3. 起動時のURLとbridgeのTokenをページへ入力し「接続を確認」を押します。モデル・タスク・デバイス・精度の表示を確認します。分子なら電荷と多重度を指定します。結晶を扱う例は、上の起動コマンドに `--uma-task omat` を加えます。**Hugging Faceのトークンは端末の認証専用**です。ページの接続Token欄へ貼り付けないでください。
 
 | 起動引数 | 設定 |
 |---|---|
 | `--uma-model` | `uma-s-1p2p1`（既定）、`uma-s-1p2`、`uma-s-1p1`、`uma-m-1p1` |
+| `--uma-task` | `omol`（既定）、`omat`、`omc`、`oc20`。対象を変えるときは再起動・再接続します。 |
 | `--uma-device` | `cpu`（既定）/ `cuda:0` / `cuda:1` 等（`cuda` は `cuda:0`）。画面からも選択できます。CUDAは対応GPU・ドライバー・PyTorchが必要。使用不可なら起動時にエラーとし、CPUへ黙って切り替えません。 |
 | `--uma-precision` | `float64`（既定）/ `float32`。TS・微小変位の振動解析ではfloat64を推奨。float32はメモリ・計算時間を抑える選択肢。 |
 | `--threads` | CPUスレッド数（既定1）。PyTorchにも設定します。 |
@@ -154,15 +165,15 @@ python bridge.py --engine uma --uma-model uma-s-1p2p1 --uma-device cpu --uma-pre
 
 UMAには`--method`（GFN法）や`--binary`（g-xTB実行ファイル）を指定できません。SCF反復・電子温度・暗黙溶媒の設定も流用しません。`--evaluation-timeout`はg-xTB専用で、UMAはジョブ全体の時間上限と中止処理を使います。Sellaは必要な場合に同じ環境へ `python -m pip install "sella>=2.6,<3"` で追加します。
 
-計算実行時にモデルを読み込みます。「接続を確認」の成功はモデル取得・推論の成功を意味しません。UMA／AnySolvは同じモデル・デバイス・精度のジョブ間で常駐し、一括MINでも再利用します。分子の元素、電荷、多重度、溶媒、ASEの状態はジョブごとに更新します。モデル条件が変わった場合、中止・失敗時、サービス終了時にはプロセスを終了します。「計算履歴 / キュー」の解放ボタン、または `--no-resident-models` でもメモリを解放できます。通常 `~/.cache/fairchem` に重みのキャッシュが残り、認証情報はHugging Faceのローカル設定に保存されます。計算座標や結果はHugging Faceへ送信しません。各評価の一時ファイルはジョブ終了時に削除し、計算履歴は後述の保存先へ残します。
+計算実行時にモデルを読み込みます。「接続を確認」の成功はモデル取得・推論の成功を意味しません。UMA／AnySolvは同じモデル・タスク・デバイス・精度のジョブ間で常駐し、一括MINでも再利用します。分子の元素、電荷、多重度、溶媒、ASEの状態はジョブごとに更新します。モデル条件が変わった場合、中止・失敗時、サービス終了時にはプロセスを終了します。「計算履歴 / キュー」の解放ボタン、または `--no-resident-models` でもメモリを解放できます。通常 `~/.cache/fairchem` に重みのキャッシュが残り、認証情報はHugging Faceのローカル設定に保存されます。計算座標や結果はHugging Faceへ送信しません。各評価の一時ファイルはジョブ終了時に削除し、計算履歴は後述の保存先へ残します。
 
-`FAIRChemCalculator(predictor, task_name="omol")`を使用し、`atoms.info['charge']`へ全電荷、`atoms.info['spin']`へ**2S+1の多重度**を渡します。g-xTBの`--uhf`の値（2S）とは異なります。ASEの出力は既にeV・eV/ÅなのでHartree/Bohr変換を行いません。conservative UMAモデルのみを選択肢とし、`InferenceSettings(tf32=False, compile=False, merge_mole=False, execution_mode='general', base_precision_dtype=...)`を明示します。ジョブ種別によって精度を自動変更せず、MINからCI-NEB・TS・振動解析まで同じ設定を使用します。
+選択したタスク名を`FAIRChemCalculator`の`task_name`へ渡します。omolでは、`atoms.info['charge']`へ全電荷、`atoms.info['spin']`へ**2S+1の多重度**を渡します。g-xTBの`--uhf`の値（2S）とは異なります。ASEの出力は既にeV・eV/ÅなのでHartree/Bohr変換を行いません。conservative UMAモデルのみを選択肢とし、`InferenceSettings(tf32=False, compile=False, merge_mole=False, execution_mode='general', base_precision_dtype=...)`を明示します。ジョブ種別によって精度を自動変更せず、MINからCI-NEB・TS・振動解析まで同じ設定を使用します。
 
 結果JSONにはモデル名・task・device・精度・推論設定・fairchem-core/PyTorchの版を記録します。UMAは学習済みポテンシャルの予測で、DFTのSCFを実行するわけではありません。モデルやタスクが異なるエネルギー、tblite/g-xTBの絶対エネルギーとは直接比較しないでください。未知の構造や反応に対する精度・TSの妥当性は別途検証が必要です。
 
 接続エラー時は利用承認、同じ環境での`hf auth login`、PyTorchの導入、モデルキャッシュを確認してください。上流のHTTP例外に含まれる認証情報やURLはページへ返しません。メモリ不足は中止として扱い、構造が得られていれば既存の途中結果保存を使います。
 
-実装参照：[公式導入手順](https://facebookresearch.github.io/fairchem/install/)、[omolの電荷・多重度](https://facebookresearch.github.io/fairchem/quickstart/)、[推論設定・精度](https://facebookresearch.github.io/fairchem/ase-calculator/)、[モデル一覧](https://huggingface.co/facebook/UMA)。配布版fairchem-core 2.23.0のAPIを確認しました。検証範囲は[AFIR-VALIDATION.md](../AFIR-VALIDATION.md)を参照してください。
+実装参照：[公式導入手順](https://facebookresearch.github.io/fairchem/install/)、[omolの電荷・多重度](https://facebookresearch.github.io/fairchem/quickstart/)、[推論設定・精度](https://facebookresearch.github.io/fairchem/ase-calculator/)、[モデル一覧](https://huggingface.co/facebook/UMA)。材料タスクの出力仕様はfairchem-core 2.26.0で照合しました。検証範囲は[AFIR-VALIDATION.md](../AFIR-VALIDATION.md)を参照してください。
 
 ## AnySolvの溶媒補正をUMAに追加する
 
@@ -205,9 +216,11 @@ Python 3.10以上を使用します。[bridge.py](./bridge.py) を保存して�
 
 | 起動時の指定 | 計算手法 | 必要なもの | このアプリで扱える系 |
 |---|---|---|---|
-| `--engine tblite` | GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTB | tbliteのPython API（condaでは`tblite-python`） | 非周期系・固定セルの周期系 |
+| `--engine tblite` | GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTB | tbliteのPython API（condaでは`tblite-python`） | 非周期系・3方向周期系 |
 | `--engine gxtb --binary …` | g-xTB | 公式のg-xTB対応xtb実行ファイルと付属ライブラリ | 非周期系 |
-| `--engine uma` | 学習済みUMA / omol | fairchem-core、PyTorch、利用承認済みUMAモデル | 非周期分子 |
+| `--engine uma --uma-task …` | 学習済みUMA | fairchem-core、PyTorch、利用承認済みUMAモデル | タスクにより非周期分子または3方向周期の材料・表面 |
+| `--engine rdkit` | MMFF94、MMFF94s、UFF | RDKit、妥当な結合次数と形式電荷を持つ明示的な分子 | 非周期分子の単点、固定セルMIN、NVE・NVT |
+| `--engine llmlip --llmlip-model …` | 登録した学習済みポテンシャル | llmlip Python拡張と変換済み重み | 元素、境界条件、応力等はモデル・headに依存 |
 
 **通常配布版tblite 0.7.0はg-xTBに対応していません（2026年10月15日確認）。** [tbliteの組み込み手法](https://tblite.readthedocs.io/en/latest/spec/methods.html)は上表の3種類です。[公式g-xTB](https://github.com/grimme-lab/g-xtb)は改変版tbliteを内部で使用していますが、通常配布版tbliteのPython APIとは異なります。g-xTBが目的なら、下の「g-xTBの実行ファイルを使う」へ進んでください。
 
@@ -356,10 +369,10 @@ NEB・直交緩和と既定の単一構造最適化の座標更新は変位上�
 
 ## 4. 周期系・対応範囲
 
-- **tblite:** 固定格子と周期方向をそのまま渡します。格子・座標をBohrへ変換します。GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBは `--method` で選択できます。元素は最大Rn（Z=86）、実際のパラメータ対応はエンジンが判定します。
+- **tblite:** 周期境界は非周期または3方向周期を選びます。tblite 0.8.0では一部の方向のみを周期にしても3方向に像を生成するため、部分周期の入力は実行前にエラーを返します。スラブの真空距離は対象とするエネルギー・力について収束を確認してください。格子・座標をBohrへ変換します。GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBは `--method` で選択できます。元素は最大Rn（Z=86）、実際のパラメータ対応はエンジンが判定します。
 - **g-xTB:** このアダプタは非周期系専用です。周期セルが有効な入力は拒否します。元素の上限はLr（Z=103）。`xtb --gxtb --grad` のTurbomole形式gradientからエネルギー・勾配を読み、元素順序と返された座標も照合します。
 - 周期経路は**連続した、折り返していないCartesian座標**で入力します。緩和中に原子ごとの最小像へ経路を再写像しません。境界をまたぐ短い初期経路は、初期構造生成の「周期系で終点の最小像を使う」で作れます。この初期生成では終点が周期等価な座標になりますが、外部緩和へ渡した後は両端点を一切動かしません。
-- 可変セルNEB、原子位置の固定、溶媒、外場、電荷・スピン状態をまたぐ経路、複数電子状態の追跡には対応していません。現在のUIでは系全体の電荷・多重度を全構造に共通して指定します。POSCARのselective dynamicsは外部緩和の拘束条件には使用しません。
+- 可変セルNEB、溶媒、外場、電荷・スピン状態をまたぐ経路、複数電子状態の追跡には対応していません。現在のUIでは系全体の電荷・多重度を全構造に共通して指定します。POSCARの全成分固定は原子固定として、混合フラグは分率座標の方向固定として読み込みます。混合フラグは固定セルMINと緩和スキャンで利用できます。
 - CIFの部分占有は計算前に確定した構造へ整理します。SMILES/MOLの結合次数は電子計算へ強制せず、元素・座標・総電荷・多重度を渡します。同位体は通常のBorn–Oppenheimerエネルギーに影響しません。振動解析はASEの標準原子質量を使います。現在の画面ではMOLの同位体指定・XYZの個別質量を持つ構造の振動解析を拒否します。
 
 ## 5. 接続の境界
@@ -431,7 +444,11 @@ AFIR・通常の最適化・経路計算の結果から「構造列を保存・�
 
 振動解析はASE `Vibrations`の中心差分（2点±δ、または4点±δ・±2δ）。ブラウザの既定δ=0.001 Å。N原子で平衡構造1回と6N/12N回の力評価を行います。最大200原子、ASE標準原子質量、固定セルなしの非周期分子を対象にします。tbliteはTS/振動解析時の`accuracy`を0.01に設定します。g-xTBはローカル実行ファイルのSCF設定を使用します。
 
-モード表には並進・回転を射影除去しない全3Nモードを残し、指定閾値（既定20 cm⁻¹）より大きい虚振動の本数を別記します。熱化学量の計算では別途、質量重み付きHessianから剛体運動を射影除去します。低振動数が不安定な場合は構造の収束、差分幅、2/4点法、電子計算の収束を確認してください。**力の収束、虚振動1本、IRCによる接続確認は別の条件**です。
+モード表・矢印・CSVは全3Nモードを示します。概要には、指定閾値（既定20 cm⁻¹）を超える虚振動の本数を、全モードと並進・回転を除いた内部振動のそれぞれについて表示します。分子が直線なら5個、非直線なら6個の剛体自由度を質量重み付きHessianから射影除去します。単原子の内部振動は0個です。JSONの`vibrations.projected.frequenciesCM`は射影後の振動数を格納し、負号で虚振動を表します。表やCSVの行番号は全3Nモードに対応します。
+
+自動手順は、力が収束した極小候補で内部虚振動0本、一次鞍点候補で1本を要求します。古い結果も全モードを表示できます。射影後の本数を使った自動手順は、ローカルエンジンを更新してから実行してください。小さい虚振動は、初期候補の残留力、力の計算精度、差分幅で変わるため、変位方向と両端の構造を確認します。
+
+IRCは非周期・無拘束の分子を対象とし、ASE標準原子質量を使います。Sellaが推定した初期方向から質量重み付きの並進・回転成分を除き、最大原子変位±0.001 Åの2回の力評価で内部方向の負曲率を確認します。正逆両方向には同じ初期モードの逆向きの変位を使います。[アンモニア反転のTS初期候補](../examples/ammonia-inversion-ts-guess.xyz)を読み込み、Sella PRFOで力を0.002 eV/Å以下に収束させ、振動解析と両方向IRCを実行すると、一対の三角錐型構造を確認できます。
 
 振動解析中は進捗を表示し、中止できます。差分計算が失敗・中止されても、すでに評価済みの構造結果は保存・適用可能です。未完了の振動数・モードは表示しません。差分キャッシュはジョブ専用の一時フォルダー内にだけ作り、正常終了・中止・失敗時に削除します。モード表のCSVと計算結果JSONを明示的に保存できます。JSONには全モード・条件・Sella/ASEのバージョンを含め、接続トークンは含めません。
 

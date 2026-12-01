@@ -14,7 +14,7 @@ module.exports = async function trackedJobHistory(browser) {
     if (req.method() === 'OPTIONS') return route.fulfill({status:204, headers});
     let data;
     if (url.pathname === '/api/info') {
-      data = {version:'1.18.0', engine:'tblite', method:'GFN2-xTB', modes:['evaluate','optimize','dsafir','afir','vibrations'], maxSteps:10000, maxImages:100, maxAFIRSteps:10000, vibrations:true, jobQueue:true, persistentHistory:true, compactPolling:1};
+      data = {version:'1.18.0', engine:'tblite', method:'GFN2-xTB', modes:['evaluate','optimize','dsafir','afir','vibrations'], maxSteps:10000, maxImages:100, maxAFIRSteps:10000, vibrations:true, vibrationProjection:true, jobQueue:true, persistentHistory:true, compactPolling:1};
     } else if (url.pathname === '/api/runtime') {
       data = {runningId:id, queuedCount:1};
     } else if (url.pathname === '/api/jobs' && req.method() === 'POST') {

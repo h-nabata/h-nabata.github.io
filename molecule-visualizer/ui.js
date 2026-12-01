@@ -148,6 +148,14 @@
     });
     const modeBadge = byId("modeBadge");
     if (modeBadge) modeBadge.textContent = ({select:"選択モード",move:"原子移動モード",bond:"結合モード",box:"範囲選択モード"})[mode];
+    const gestures = {
+      select:"左ドラッグ：表示回転 · 右ドラッグ：範囲選択",
+      box:"左ドラッグ：矩形内の原子を追加選択（奥の原子を含む）",
+      move:"原子を左ドラッグ：座標を移動 · 右ドラッグ：範囲選択",
+      bond:"2原子を順にクリック：結合を作成 · 左ドラッグ：表示回転"
+    };
+    const hint = byId("gestureHint");
+    if (hint) hint.textContent = gestures[mode];
     if (modeBadge) MV.Activity?.showEditor(modeBadge.textContent);
     if (renderer && typeof renderer.setInteractionMode === "function") renderer.setInteractionMode(mode);
     const btn = byId("btnToggleMove");

@@ -1,0 +1,135 @@
+{
+  "units": {
+    "energy": "eV",
+    "force": "eV/angstrom",
+    "stress": "eV/angstrom^3"
+  },
+  "ase": "3.30.0",
+  "tblite": "0.8.0",
+  "singlePoints": [
+    {
+      "file": "materials/water.xyz",
+      "atoms": 3,
+      "method": "GFN2-xTB",
+      "energyEV": -137.96777594366986,
+      "fmaxEVPerA": 0.7495245867346751,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": null
+    },
+    {
+      "file": "materials/dry-ice.xyz",
+      "atoms": 12,
+      "method": "GFN2-xTB",
+      "energyEV": -1122.9542139884982,
+      "fmaxEVPerA": 1.8019677610343423,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": 1.7028012526494057e-17
+    },
+    {
+      "file": "materials/copper.xyz",
+      "atoms": 4,
+      "method": "GFN1-xTB",
+      "energyEV": -485.9362324199371,
+      "fmaxEVPerA": 3.066486708766499e-05,
+      "deltaEnergyEV": 6.03523631070857e-08,
+      "deltaForceEVPerA": 5.0158411224379e-14,
+      "deltaStressEVPerA3": 5.180023077144824e-12
+    },
+    {
+      "file": "materials/halite.xyz",
+      "atoms": 2,
+      "method": "GFN2-xTB",
+      "energyEV": -130.75557096007884,
+      "fmaxEVPerA": 5.86939713224604e-05,
+      "deltaEnergyEV": 8.526512829121202e-14,
+      "deltaForceEVPerA": 1.2620175561593554e-12,
+      "deltaStressEVPerA3": 3.758084121674443e-12
+    },
+    {
+      "file": "materials/mgo-surface.xyz",
+      "atoms": 16,
+      "method": "GFN1-xTB",
+      "energyEV": -1176.723356260084,
+      "fmaxEVPerA": 1.6868844383902417,
+      "deltaEnergyEV": 8.076517588051502e-08,
+      "deltaForceEVPerA": 0.00029509268328150977,
+      "deltaStressEVPerA3": 1.334574398242916e-06
+    },
+    {
+      "file": "materials/mgo-water.xyz",
+      "atoms": 19,
+      "method": "GFN1-xTB",
+      "energyEV": -1333.212832574882,
+      "fmaxEVPerA": 1.6476530584177929,
+      "deltaEnergyEV": 6.516006578749511e-08,
+      "deltaForceEVPerA": 2.2698550517299965e-07,
+      "deltaStressEVPerA3": 2.346397243169207e-10
+    },
+    {
+      "file": "materials/graphene-epoxide-path.xyz",
+      "atoms": 9,
+      "method": "GFN2-xTB",
+      "energyEV": -571.776345488213,
+      "fmaxEVPerA": 4.28145238986088,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": 5.204170427930421e-18
+    },
+    {
+      "file": "polyethylene-periodic.xyz",
+      "atoms": 24,
+      "method": "GFN2-xTB",
+      "energyEV": -688.4959090742502,
+      "fmaxEVPerA": 0.9278696609448684,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": 7.175657125629337e-18
+    },
+    {
+      "file": "materials/polyethylene-disordered.xyz",
+      "atoms": 258,
+      "method": "GFN2-xTB",
+      "energyEV": -7316.067930136398,
+      "fmaxEVPerA": 0.8011433894755788,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": 1.5178830414797062e-18
+    },
+    {
+      "file": "materials/silica-glass.xyz",
+      "atoms": 192,
+      "method": "GFN1-xTB",
+      "energyEV": -19968.81952597832,
+      "fmaxEVPerA": 6.842308436543913,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 1.6852208517548206e-10,
+      "deltaStressEVPerA3": 2.11521772319756e-13
+    },
+    {
+      "file": "materials/liquid-argon.xyz",
+      "atoms": 108,
+      "method": "GFN2-xTB",
+      "energyEV": -12580.744253736331,
+      "fmaxEVPerA": 0.16662304114096588,
+      "deltaEnergyEV": 0.0,
+      "deltaForceEVPerA": 0.0,
+      "deltaStressEVPerA3": 2.710505431213761e-20
+    }
+  ],
+  "jobs": [
+    {
+      "case": "mgo",
+      "steps": 26,
+      "fmax": 0.036883610073276854,
+      "fixedMaxDisplacementA": 0.0
+    },
+    {
+      "case": "epoxide",
+      "steps": 71,
+      "fmax": 0.03590425090093186,
+      "barrierEV": 2.2371061698873973
+    }
+  ]
+}

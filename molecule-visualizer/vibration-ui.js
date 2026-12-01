@@ -37,10 +37,15 @@
     try{draw();$('vibrationMessage').textContent=`モード ${i+1}: ${data.frequenciesCM[i].toFixed(2)}${data.imaginary[i]?' i':''} cm⁻¹ · 入力構造は保持したプレビューです。符号（＋/−）は任意です。`;}
     catch(e){restore();$('vibrationMessage').textContent=e.message;}
   }
+  function imaginarySummary(v){
+    const raw=`全モード ${v.significantImaginaryCount}本`;
+    const projected=v.projected?`、並進・回転を除くと ${v.projected.significantImaginaryCount}本`:'';
+    return `${v.settings.imaginaryThreshold} cm⁻¹超の虚振動は${raw}${projected}`;
+  }
   function set(v,state,summary){
     restore();validate(v,state.atoms.map(a=>a.element),state.atoms.map(a=>[a.x,a.y,a.z]));
     data=v;base=MV.Periodic.snapshot(state);guard=fingerprint(app().getState());index=0;
-    $('vibrationSummary').textContent=summary+` · ${v.modes.length}モード · ${v.settings.imaginaryThreshold} cm⁻¹超の虚振動 ${v.significantImaginaryCount}本。虚振動1本だけでは反応経路の接続は確定しません。`;
+    $('vibrationSummary').textContent=summary+` · ${v.modes.length}モード · ${imaginarySummary(v)}。虚振動1本だけでは反応経路の接続は確定しません。`;
     const body=$('vibrationRows');body.replaceChildren();
     v.frequenciesCM.forEach((f,i)=>{
       const tr=document.createElement('tr');tr.tabIndex=0;tr.setAttribute('role','button');tr.setAttribute('aria-selected','false');
@@ -82,5 +87,5 @@
     $('vibrationPlus').addEventListener('click',()=>displace(1));$('vibrationMinus').addEventListener('click',()=>displace(-1));$('vibrationCSV').addEventListener('click',csv);
     const canvas=app().renderer().canvas;for(const type of ['keydown','dblclick'])canvas.addEventListener(type,e=>{if(active){e.preventDefault();e.stopImmediatePropagation();}},true);
   }
-  MV.VibrationUI={init,set,show,hide,restore,pause:stop,validate,vectors};
+  MV.VibrationUI={init,set,show,hide,restore,pause:stop,validate,vectors,imaginarySummary};
 })(window);

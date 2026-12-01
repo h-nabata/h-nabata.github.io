@@ -1,0 +1,86 @@
+{
+  "modelSHA256": "2cd21d404ba2fc992546d6c9183c9537c2a1a51bf167d5a03ffa6ec09ebebc8c",
+  "sourceCheckpointSHA256": "2f2be696351ac9e94fbe01cdfb6f017679acdbd2db7645209ef55fec9826b012",
+  "architecture": "mace-lite-v1",
+  "llmlipSourceRevision": "6bfb0418cc5aba0a13416fd783994fa82552cc34",
+  "versions": {
+    "ase": "3.30.0",
+    "mace-torch": "0.3.16",
+    "torch": "2.8.0+cpu",
+    "llmlip": "0.0.0"
+  },
+  "conditions": {
+    "atomOneDisplacementA": [
+      0.031,
+      -0.014,
+      0.017
+    ],
+    "dtype": "float64",
+    "device": "CPU",
+    "threads": 1,
+    "positionDifferenceStepA": 0.001,
+    "strainDifferenceStep": 0.0001
+  },
+  "cases": {
+    "copper": {
+      "atoms": 4,
+      "energyEV": -16.34381829857715,
+      "sourceEnergyEV": -16.343818298577418,
+      "energyErrorEV": 2.6645352591003757e-13,
+      "maxForceErrorEVPerA": 1.303762653392937e-12,
+      "maxStressErrorEVPerA3": 1.752526075649019e-13,
+      "forceDerivativeErrorEVPerA": 1.356485910541938e-07,
+      "stressDerivativeErrorsEVPerA3": {
+        "xx": 7.1029997439353565e-09,
+        "xy": 6.244635938987969e-12
+      },
+      "predictionSeconds": 0.06065456999976959,
+      "passed": true
+    },
+    "halite": {
+      "atoms": 2,
+      "energyEV": -6.756767298183891,
+      "sourceEnergyEV": -6.756767298183888,
+      "energyErrorEV": 2.6645352591003757e-15,
+      "maxForceErrorEVPerA": 3.226585665316861e-16,
+      "maxStressErrorEVPerA3": 1.4311468676808659e-16,
+      "forceDerivativeErrorEVPerA": 1.958836176180201e-07,
+      "stressDerivativeErrorsEVPerA3": {
+        "xx": 7.352799184616454e-09,
+        "xy": 9.17812589031888e-13
+      },
+      "predictionSeconds": 0.01136176800036992,
+      "passed": true
+    },
+    "mgo-water": {
+      "atoms": 19,
+      "energyEV": -108.51769902044536,
+      "sourceEnergyEV": -108.5176990204454,
+      "energyErrorEV": 4.263256414560601e-14,
+      "maxForceErrorEVPerA": 1.3863910020006642e-14,
+      "maxStressErrorEVPerA3": 1.491862189340054e-16,
+      "forceDerivativeErrorEVPerA": 1.4217030513408169e-06,
+      "stressDerivativeErrorsEVPerA3": {
+        "xx": 1.2809736875396549e-08,
+        "xy": 4.3980502308196877e-13
+      },
+      "predictionSeconds": 0.16762018200006423,
+      "passed": true
+    },
+    "silica-glass": {
+      "atoms": 192,
+      "energyEV": -1486.2597883416806,
+      "sourceEnergyEV": -1486.2597883292897,
+      "energyErrorEV": 1.2390955816954374e-08,
+      "maxForceErrorEVPerA": 2.1088648327616255e-09,
+      "maxStressErrorEVPerA3": 5.004150566145782e-11,
+      "forceDerivativeErrorEVPerA": 3.064758090731701e-05,
+      "stressDerivativeErrorsEVPerA3": {
+        "xx": 1.5813963045313573e-08,
+        "xy": 1.2415480145702706e-10
+      },
+      "predictionSeconds": 2.1155797110000094,
+      "passed": true
+    }
+  }
+}

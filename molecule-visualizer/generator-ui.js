@@ -8,7 +8,7 @@
   function cancel(){if(!job)return;finish(job,'cancelled');message('生成を中止しました。構造は変更していません。');}
   function current(){const s=app().freezeDisplayedStructure();return s.metadata.cell?MV.IO.stateToXYZText(s):MV.IO.stateToMolV3000Text(s);}
   function open(kind){app().freezeDisplayedStructure();$('generationKind').value=kind;$('generationCount').value=kind==='path'?9:5;settings();if(kind==='path'&&!$('pathStart').value.trim())$('pathStart').value=current();message('');$('generationDialog').showModal();}
-  const formKey=()=>JSON.stringify(['generationKind','generationCount','generationSeed','randomMode','pathMethod','pathStart','pathEnd','randomRingAngle'].map(id=>$(id).value).concat($('pathMinimumImage').checked,$('randomRings').checked));
+  const formKey=()=>JSON.stringify(['generationKind','generationCount','generationSeed','randomMode','pathMethod','pathStart','pathEnd','randomRingAngle'].map(id=>$(id).value).concat($('pathMinimumImage').checked,$('pathUseFixed').checked,$('randomRings').checked));
   function run(){
     if(job)return;
     try{
@@ -17,9 +17,14 @@
       if(!Number.isInteger(options.count)||options.count<(kind==='path'?2:1)||options.count>20)throw Error('生成数はランダム1〜20、経路2〜20（端点を含む）にしてください。');
       if(!Number.isInteger(options.seed)||options.seed<0||options.seed>4294967295)throw Error('乱数シードは0〜4294967295の整数にしてください。');
       const state=kind==='path'?MV.Formats.parse($('pathStart').value):MV.Model.createState(MV.Periodic.snapshot(app().getState())),end=kind==='path'?MV.Formats.parse($('pathEnd').value):null;
+      if(kind==='path'&&$('pathUseFixed').checked){
+        const current=app().getState();
+        options.fixedAtoms=MV.Constraints.indices(current);
+        if(options.fixedAtoms.length)MV.Model.checkPathOrder([current,state,end]);
+      }
       const j={label:kind==='path'?'初期経路の生成':'配座・配向の生成',fingerprint:fingerprint(app().getState()),formKey:formKey()};job=j;MV.Activity?.update(j,j.label,'running','ブラウザ');$('generationRun').disabled=true;$('generationCancel').disabled=false;message('構造列を生成しています…');
       try{
-        j.worker=new Worker('./generation-worker.js?v=performance-41');j.timeout=setTimeout(()=>{if(job===j){finish(j,'error','時間上限');message('生成が120秒を超えました。原子数・構造数を減らしてください。');}},120000);
+        j.worker=new Worker('./generation-worker.js?v=audit-20261201');j.timeout=setTimeout(()=>{if(job===j){finish(j,'error','時間上限');message('生成が120秒を超えました。原子数・構造数を減らしてください。');}},120000);
         j.worker.onmessage=e=>{
           if(job!==j)return;
           if(e.data.error){finish(j,'error');message(e.data.error);return;}

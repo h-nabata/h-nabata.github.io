@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {chromium} = require('playwright');
-const {openCalculationPane, openDetails} = require('./workspace-commands.cjs');
+const {clickWorkspaceCommand, openCalculationPane, openDetails} = require('./workspace-commands.cjs');
 const {startupToken} = require('./native-bridge-test.cjs');
 
 const app = path.resolve(__dirname, '..');
@@ -26,7 +26,7 @@ async function download(page, button) {
   return fs.readFile(await (await event).path(), 'utf8');
 }
 
-async function verifyRun(browser, engine, ensemble, port, thermostat) {
+async function verifyRun(browser, engine, ensemble, port, thermostat, anchored=false) {
   const variableCell = ensemble === 'npt';
   const periodic = engine === 'tblite';
   const atomCount = variableCell ? 2 : periodic ? 1 : 3;
@@ -59,6 +59,12 @@ async function verifyRun(browser, engine, ensemble, port, thermostat) {
     await page.waitForFunction(n=>MoleculeVisualizer.App.getState().atoms.length===n &&
       (n!==3 ? MoleculeVisualizer.App.getState().metadata.cell?.pbc.every(Boolean) :
         MoleculeVisualizer.App.getState().atoms[1].x===1.02), atomCount);
+    if (anchored) {
+      await clickWorkspaceCommand(page, '#btnConstraints');
+      await page.fill('#constraintAtoms','1');
+      await page.check('#constraintEnabled');
+      await page.click('#constraintApply');
+    }
     await page.click('#btnExternalEngine');
     await openCalculationPane(page,'connection');
     await page.selectOption('#engineChoice',engine);
@@ -94,7 +100,8 @@ async function verifyRun(browser, engine, ensemble, port, thermostat) {
     await page.fill('#mdStride','4');
     await openDetails(page,'#mdVelocitySettings');
     await page.fill('#mdSeed','727');
-    if (!periodic) await page.check('#mdRemoveCOM');
+    if (anchored) assert.equal(await page.locator('#mdRemoveCOM').isDisabled(),true);
+    else if (!periodic) await page.check('#mdRemoveCOM');
     if (engine==='rdkit') await page.selectOption('#mdForceField','MMFF94');
     if(ensemble==='nve') await page.uncheck('#engineLive');
     else await page.check('#engineLive');
@@ -149,6 +156,13 @@ async function verifyRun(browser, engine, ensemble, port, thermostat) {
     assert.equal(report.mode,'md');
     assert.equal(report.steps,11);
     const trajectory = report.trajectory;
+    if (anchored) {
+      assert.deepEqual(request.fixedAtoms,[0]);
+      assert.equal(request.md.removeCOM,false);
+      assert.equal(report.degreesOfFreedom,6);
+      assert.deepEqual(report.velocitiesAngstromPerFs[0],[0,0,0]);
+      for (const frame of trajectory.images) assert.deepEqual(frame[0],request.images[0][0]);
+    }
     assert.deepEqual(trajectory.stepNumbers,[0,4,8,11]);
     assert.deepEqual(trajectory.timeFs,[0,1,2,2.75]);
     assert.notDeepEqual(trajectory.images[0],trajectory.images.at(-1));
@@ -227,11 +241,17 @@ async function verifyRun(browser, engine, ensemble, port, thermostat) {
 async function main() {
   const browser = await chromium.launch({headless:true});
   try {
-    await verifyRun(browser,'gxtb','nve',8781);
-    await verifyRun(browser,'rdkit','nvt',8782,'nose-hoover-chain');
-    await verifyRun(browser,'rdkit','nvt',8783,'langevin');
-    await verifyRun(browser,'tblite','npt',8784,'bussi');
-    await verifyRun(browser,'tblite','nvt',8785,'nose-hoover-chain');
+    const cases=[
+      ['gxtb','nve',8781],
+      ['rdkit','nvt',8782,'nose-hoover-chain'],
+      ['rdkit','nvt',8783,'langevin'],
+      ['tblite','npt',8784,'bussi'],
+      ['tblite','nvt',8785,'nose-hoover-chain'],
+      ['rdkit','nvt',8787,'bussi',true],
+    ];
+    const engines=process.argv.slice(2);
+    for (const engine of engines) assert.ok(cases.some(row=>row[0]===engine),'Unknown test engine '+engine);
+    for (const row of cases) if (!engines.length||engines.includes(row[0])) await verifyRun(browser,...row);
   } finally {await browser.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

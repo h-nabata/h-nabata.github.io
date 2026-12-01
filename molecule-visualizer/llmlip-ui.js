@@ -17,7 +17,12 @@
     const pbc=data.cell?.pbc||[];
     if(pbc.some(Boolean)&&(periodic==='none'||periodic==='full'&&!pbc.every(Boolean)))throw Error('このllmlipモデル/headは指定した周期境界条件に対応していません。');
     if(s.dtype!=='float64'&&(['ts','irc','vibrations'].includes(data.mode)||data.vibrations))throw Error('llmlip.rs β版のTS・IRC・振動解析にはfloat64を選択してください。');
-    if(data.modelF||data.cellOptimization&&data.cellOptimization.mode!=='fixed')throw Error('llmlip.rs β版ではModelF・セル最適化は未対応です。');
+    if(data.modelF)throw Error('llmlip.rs β版ではModelFは未対応です。');
+    if(data.cellOptimization&&data.cellOptimization.mode!=='fixed'&&(!source.cellOptimization||!supportsStress(m,s.head)||pbc.length!==3||!pbc.every(Boolean)))throw Error('可変セルMINには3方向周期セルと応力対応のモデル・headが必要です。');
+  }
+  function supportsStress(model,head){
+    return !!(model?.available&&model.stress&&model.periodic!=='none'&&
+      (model.architecture!=='uma-v1'||(model.stressHeads||['omat','omc']).includes(head)));
   }
   function input(){
     if(!info?.llmlip)return {};
@@ -40,8 +45,9 @@
       const pbc=omol?'none':m.periodic;
       $('engineLLMLIPHelp').textContent=(m.synthetic?'検証用の人工モデルです。科学計算には使用できません。 ':'')+
         `${m.architecture} · 対応元素: ${m.species.join(', ')} · ${pbc==='none'?'非周期系のみ':pbc==='full'?'非周期系・3方向周期系':'非周期系・部分/3方向周期系'}。`+
+        (m.architecture==='uma-v1'&&!omol?' 材料・表面用のheadです。孤立分子はこのheadの学習範囲外です。':'')+
         ((m.charge||omol)&&(m.spin||omol)?' 電荷と多重度をモデルへ渡します。':' 電荷0・多重度1の入力のみ受理します。電荷・スピン状態を識別するモデルではありません。')+
-        ' セル最適化・ModelF・AnySolvは未対応。学習範囲と反応の精度はモデルごとに確認してください。';
+        (supportsStress(m,$('engineLLMLIPHead').value)&&info.cellOptimization?' 3方向周期セルで応力を使ったセル最適化ができます。':' セル最適化には対応していません。')+' 学習範囲と反応の精度はモデルごとに確認してください。';
     }
     const l=info?.llmlip,f64=!l||$('engineLLMLIPDtype').value==='float64';
     if(l)for(const option of $('engineMode').options){
@@ -77,5 +83,5 @@
     $('engineLLMLIPModel').addEventListener('change',()=>sync(true));
     for(const id of ['engineLLMLIPHead','engineLLMLIPDtype','engineLLMLIPThreads'])$(id).addEventListener('input',()=>sync());
   }
-  MV.LLMLIPUI={init,connected,input,validate,validateResult,restore,summary:()=>{const s=input().llmlip;return s?`llmlip.rs CPU・β · ${s.model} · ${s.head||'headなし'} · ${s.dtype} · ${s.threads}スレッド`:'';}};
+  MV.LLMLIPUI={init,connected,input,validate,validateResult,restore,supportsStress,summary:()=>{const s=input().llmlip;return s?`llmlip.rs CPU・β · ${s.model} · ${s.head||'headなし'} · ${s.dtype} · ${s.threads}スレッド`:'';}};
 })(window);

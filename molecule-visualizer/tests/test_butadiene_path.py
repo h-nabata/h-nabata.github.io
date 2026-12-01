@@ -139,6 +139,19 @@ class ButadienePaths(unittest.TestCase):
         self.assertLess(abs(band['barrierEV'] - fire['barrierEV']), .03)
 
     @unittest.skipUnless(os.environ.get('GXTB_TEST_BINARY'), 'explicit native g-xTB executable required')
+    def test_unrestricted_asymmetric_ci_diagnoses_branch_change_before_convergence(self):
+        result = b.run('cineb', 'free', engine='gxtb', distortion=0., steps=35,
+                       endpoint_mode='fixed', optimizer='band-lbfgs',
+                       source=b.ROOT / 'tests/fixtures/butadiene-disrotatory-asymmetric.xyz')
+        self.assertEqual(result['inputBandClass'], 'dis')
+        self.assertEqual(result['reason'], 'step_limit')
+        self.assertGreater(result['fmaxEVPerA'], .05)
+        self.assertIsNotNone(result['firstConrotatoryInterior'])
+        self.assertLessEqual(result['firstConrotatoryInterior']['step'], result['firstConrotatoryPeak']['step'])
+        self.assertEqual(result['peakClass'], 'con')
+        self.assertEqual(result['maxEndpointDisplacementA'], 0.)
+
+    @unittest.skipUnless(os.environ.get('GXTB_TEST_BINARY'), 'explicit native g-xTB executable required')
     def test_gxtb_explicitly_projects_asymmetric_string(self):
         options = dict(engine='gxtb', distortion=0., steps=50, endpoint_mode='fixed',
                        source=b.ROOT / 'tests/fixtures/butadiene-disrotatory-asymmetric.xyz')

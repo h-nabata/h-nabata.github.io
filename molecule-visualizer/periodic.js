@@ -12,9 +12,84 @@
     if(!Array.isArray(pbc)||pbc.length!==3||pbc.some(x=>typeof x!=='boolean'))throw Error('周期境界は3方向の真偽値で指定してください。');
     return {vectors:v.map(r=>r.slice()),pbc:pbc.slice()};
   }
+  function sameCell(a,b){
+    if(!a||!b)return !a&&!b;
+    return a.pbc.every((flag,i)=>flag===b.pbc[i]) &&
+      a.vectors.every((row,i)=>row.every((x,j)=>Math.abs(x-b.vectors[i][j])<=1e-8));
+  }
   function reciprocal(c){const v=c.vectors,d=dot(v[0],cross(v[1],v[2]));return [cross(v[1],v[2]),cross(v[2],v[0]),cross(v[0],v[1])].map(r=>r.map(x=>x/d));}
   function fractional(p,c){return reciprocal(c).map(r=>dot(r,p));}
   function cartesian(p,c){return [0,1,2].map(j=>p.reduce((s,x,i)=>s+x*c.vectors[i][j],0));}
+  function checkImageBounds(bounds){
+    if(bounds.some(([lo,hi])=>!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)))throw Error('格子像のインデックスが数値範囲を超えています。座標・セルを確認してください。');
+  }
+  // Work in the space of allowed translations: vacuum coordinates contribute
+  // the same perpendicular distance to every image and cannot select a shift.
+  function preparePartialImage(vectors, pbc){
+    const basis=vectors.flatMap((v,i)=>pbc[i]?[{v,shift:[0,1,2].map(j=>Number(i===j))}]:[]);
+    const result=(delta,shift)=>{
+      if(!shift.every(Number.isSafeInteger))throw Error('格子像のインデックスが数値範囲を超えています。');
+      const vector=delta.map((x,j)=>x+shift.reduce((total,n,i)=>total+n*vectors[i][j],0));
+      return {vector,distance:Math.hypot(...vector),shift};
+    };
+    if(!basis.length)return delta=>result(delta,[0,0,0]);
+    let [a,b]=basis;
+    if(!b)return delta=>{
+      const n=Math.round(dot(delta,a.v)/dot(a.v,a.v));
+      return result(delta,a.shift.map(i=>-n*i));
+    };
+    // Gauss-reduce a 2D lattice, carrying the integer change of basis.
+    while(true){
+      if(dot(b.v,b.v)<dot(a.v,a.v))[a,b]=[b,a];
+      const multiple=Math.round(dot(a.v,b.v)/dot(a.v,a.v));
+      if(!multiple)break;
+      b={v:b.v.map((x,i)=>x-multiple*a.v[i]),shift:b.shift.map((x,i)=>x-multiple*a.shift[i])};
+    }
+    const aa=dot(a.v,a.v), shear=dot(a.v,b.v)/aa;
+    const perpendicular=b.v.map((x,i)=>x-shear*a.v[i]), height2=dot(perpendicular,perpendicular);
+    return delta=>{
+      const y=dot(delta,perpendicular)/height2, alongA=dot(delta,a.v)/aa;
+      const center=Math.round(y);
+      let best=Infinity, shift;
+      // In a reduced lattice the row height is at least sqrt(3)/2 times |a|.
+      // The closest point must be on the nearest row or one of its two neighbors.
+      for(const n of [center,center-1,center+1]){
+        const x=alongA-shear*n, m=Math.round(x);
+        const distance2=aa*(x-m)**2+height2*(y-n)**2;
+        if(distance2<best){
+          best=distance2;shift=a.shift.map((v,i)=>-m*v-n*b.shift[i]);
+        }
+      }
+      return result(delta,shift);
+    };
+  }
+  // In a strongly sheared 3-D cell a Cartesian product of index bounds can
+  // be enormous. Visit lattice planes instead and solve each 2-D problem exactly.
+  function prepareLayerSearch(vectors){
+    const normals=vectors.map((_,i)=>cross(vectors[(i+1)%3],vectors[(i+2)%3]));
+    const areas=normals.map(v=>Math.hypot(...v)), axis=areas.indexOf(Math.min(...areas));
+    const normal=normals[axis].map(x=>x/areas[axis]), spacing=dot(vectors[axis],normal);
+    const withinPlane=preparePartialImage(vectors,vectors.map((_,i)=>i!==axis));
+    return delta=>{
+      const center=dot(delta,normal)/spacing, nearest=Math.round(center);
+      const atLayer=k=>{
+        const image=withinPlane(delta.map((x,i)=>x-k*vectors[axis][i]));
+        image.shift[axis]=-k;
+        return image;
+      };
+      let best=atLayer(nearest);
+      const reach=best.distance/Math.abs(spacing);
+      const low=Math.ceil(center-reach-1e-9), high=Math.floor(center+reach+1e-9);
+      checkImageBounds([[low,high]]);
+      if(high-low>20000)throw Error('セルの傾斜が極端なため最小像探索の上限を超えました。セルを簡約してください。');
+      for(let k=low;k<=high;k++){
+        if(k===nearest)continue;
+        const candidate=atLayer(k);
+        if(candidate.distance<best.distance)best=candidate;
+      }
+      return best;
+    };
+  }
   // A prepared kernel owns a cell snapshot: mutations cannot invalidate its inverse.
   // The bounded lattice search is retained for skew and partially periodic cells.
   function prepareMinimumImage(c){
@@ -23,12 +98,18 @@
     const orthogonal=dot(v[0],v[1])===0&&dot(v[0],v[2])===0&&dot(v[1],v[2])===0;
     const fractional=p=>rec.map(r=>dot(r,p));
     const cart=(x,y,z)=>[x*v[0][0]+y*v[1][0]+z*v[2][0],x*v[0][1]+y*v[1][1]+z*v[2][1],x*v[0][2]+y*v[1][2]+z*v[2][2]];
-    const solve=delta=>{
+    let layerSearch;
+    const solve=pbc.every(Boolean)?delta=>{
       const f=fractional(delta),initial=f.map((x,i)=>pbc[i]?Math.round(x):0);
       let vector=cart(f[0]-initial[0],f[1]-initial[1],f[2]-initial[2]),best=dot(vector,vector),shift=initial.map(x=>-x);
+      if(!initial.every(Number.isSafeInteger))throw Error('格子像のインデックスが数値範囲を超えています。');
       if(orthogonal)return {vector,distance:Math.sqrt(best),shift};
       const radius=Math.sqrt(best),bounds=norms.map((n,i)=>pbc[i]?[Math.ceil(f[i]-n*radius-1e-9),Math.floor(f[i]+n*radius+1e-9)]:[0,0]);
-      if(bounds.reduce((s,b)=>s*(b[1]-b[0]+1),1)>20000)throw Error('セルの傾斜が極端なため最小像探索の上限を超えました。セルを簡約してください。');
+      checkImageBounds(bounds);
+      if(bounds.reduce((s,b)=>s*(b[1]-b[0]+1),1)>20000){
+        layerSearch ||= prepareLayerSearch(v);
+        return layerSearch(delta);
+      }
       for(let a=bounds[0][0];a<=bounds[0][1];a++)for(let b=bounds[1][0];b<=bounds[1][1];b++)for(let d=bounds[2][0];d<=bounds[2][1];d++){
         const x=f[0]-a,y=f[1]-b,z=f[2]-d;
         const vx=x*v[0][0]+y*v[1][0]+z*v[2][0],vy=x*v[0][1]+y*v[1][1]+z*v[2][1],vz=x*v[0][2]+y*v[1][2]+z*v[2][2];
@@ -36,7 +117,7 @@
         if(dist<best-1e-12){best=dist;vector=[vx,vy,vz];shift=[-a,-b,-d];}
       }
       return {vector,distance:Math.sqrt(best),shift};
-    };
+    }:preparePartialImage(v,pbc);
     // A short periodic repeat can place several copies of an atom within one
     // bonding radius. Outside such cells the nearest image already suffices.
     const maxReciprocalNorm=Math.max(...norms.map((n,i)=>pbc[i]?n:0));
@@ -47,6 +128,7 @@
       const bounds=f.map((x,i)=>pbc[i]
         ? [Math.ceil(-x-radius*norms[i]-1e-9),Math.floor(-x+radius*norms[i]+1e-9)]
         : [0,0]);
+      checkImageBounds(bounds);
       // Very small or unreduced cells can have arbitrarily many images.
       // Keep their original nearest-image display rather than flooding the canvas.
       if(bounds.reduce((count,[lo,hi])=>count*Math.max(0,hi-lo+1),1)>512)return nearest();
@@ -63,15 +145,93 @@
     solve.fractional=fractional;solve.reciprocalNorms=norms;return solve;
   }
   function minimumImage(delta,c){return prepareMinimumImage(c)(delta);}
+  // Build consecutive bonds in their nearest images, as ASE does for internals.
+  function coordinateValue(type, atoms, cell){
+    const points=[atoms[0]], mic=cell?.pbc.some(Boolean)?prepareMinimumImage(cell):null;
+    for(let i=1;i<atoms.length;i++){
+      const delta=xyz(atoms[i]).map((x,k)=>x-xyz(atoms[i-1])[k]);
+      const [dx,dy,dz]=mic?mic(delta).vector:delta, previous=points[i-1];
+      points.push({x:previous.x+dx,y:previous.y+dy,z:previous.z+dz});
+    }
+    if(type==='distance')return MV.Geometry.distance(...points);
+    if(type==='angle')return MV.Geometry.angle(...points);
+    return MV.Geometry.dihedral(...points);
+  }
   function wrap(s){const c=s.metadata.cell;if(!c)throw Error('周期セルがありません。');s.atoms.forEach(a=>{const f=fractional(xyz(a),c).map((x,i)=>c.pbc[i]?x-Math.floor(x):x);[a.x,a.y,a.z]=cartesian(f,c);});}
   function supercell(s,n){
     if(!s.metadata.cell)throw Error('周期セルがありません。');if(n.length!==3||n.some(x=>!Number.isInteger(x)||x<1||x>8)||s.atoms.length*n.reduce((a,b)=>a*b,1)>2000)throw Error('反復数は各1〜8、合計2000原子までです。');
-    const result=M.cloneEditableState(s),c=s.metadata.cell;result.atoms=[];result.bonds=[];
-    for(let a=0;a<n[0];a++)for(let b=0;b<n[1];b++)for(let d=0;d<n[2];d++){
-      const offset=cartesian([a,b,d],c),map=new Map();s.atoms.forEach(atom=>{const next=M.createAtom({...atom,id:undefined,x:atom.x+offset[0],y:atom.y+offset[1],z:atom.z+offset[2]});map.set(atom.id,next.id);result.atoms.push(next);});
-      s.bonds.filter(b=>b.source!=='inferred').forEach(b=>result.bonds.push(M.createBond({...b,id:undefined,atom1:map.get(b.atom1),atom2:map.get(b.atom2)})));
+    const repeats=n[0]*n[1]*n[2];
+    if(repeats>1){
+      const opt=s.metadata.optimization;
+      if(s.metadata.groupConstraints?.enabled || (opt?.internalEnabled && opt.coordinates?.some(r=>r.enabled!==false)) || opt?.rigidGroups?.some(r=>r.enabled!==false))
+        throw Error('スーパーセルでは原子団・内部座標の拘束が別の周期像を指すことがあります。これらの拘束を外し、作成後に設定してください。');
+      if((s.metadata.multiplicity??1)!==1)throw Error('開殻単位の複製では全体のスピン状態を決められません。目的の多重度と構造を指定した入力を用意してください。');
     }
-    result.metadata.cell=cell(c.vectors.map((r,i)=>r.map(x=>x*n[i])),c.pbc);delete result.metadata.trajectory;delete result.metadata.frameIndex;result.metadata.suppressedBondKeys=[];result.selectedAtomIds.clear();result.selectedBondIds.clear();MV.Bonding.refreshInferredBonds(result);return result;
+    const c=s.metadata.cell, mic=prepareMinimumImage(c);
+    const result=M.cloneEditableState(s);
+    const copies=[], byId=new Map(s.atoms.map(atom=>[atom.id,atom]));
+    result.atoms=[];result.bonds=[];
+    for(let a=0;a<n[0];a++)for(let b=0;b<n[1];b++)for(let d=0;d<n[2];d++){
+      const tile=[a,b,d], offset=cartesian(tile,c), ids=new Map();
+      const original=copies.length===0;
+      for(const atom of s.atoms){
+        const next=M.createAtom({...atom,id:original?atom.id:undefined,x:atom.x+offset[0],y:atom.y+offset[1],z:atom.z+offset[2]});
+        ids.set(atom.id,next.id);result.atoms.push(next);
+      }
+      copies.push({tile,ids});
+    }
+    const target=(tile,shift)=>{
+      const [a,b,d]=tile.map((v,k)=>((v+shift[k])%n[k]+n[k])%n[k]);
+      return copies[(a*n[1]+b)*n[2]+d].ids;
+    };
+    // A bond drawn through a unit-cell face joins *different* tiles after replication.
+    function imageShifts(first,second,bond){
+      const a=byId.get(first), b=byId.get(second);
+      if(!a||!b)return [];
+      return MV.Bonding.imageShifts(mic,xyz(b).map((v,k)=>v-xyz(a)[k]),bond,a,b);
+    }
+    const occupied=new Set();
+    for(const bond of s.bonds.filter(b=>b.source!=='inferred')){
+      const shifts=imageShifts(bond.atom1,bond.atom2,bond);
+      let first=true;
+      for(const {tile,ids} of copies)for(const shift of shifts){
+        const atom1=ids.get(bond.atom1),atom2=target(tile,shift).get(bond.atom2),key=M.normalizeBondKey(atom1,atom2);
+        if(occupied.has(key))continue;
+        occupied.add(key);result.bonds.push(M.createBond({...bond,id:first?bond.id:undefined,atom1,atom2}));first=false;
+      }
+    }
+    const suppressed=new Set();
+    for(const key of s.metadata.suppressedBondKeys||[]){
+      const [first,second]=key.split('::'),shifts=imageShifts(first,second,{type:'covalent'});
+      for(const {tile,ids} of copies)for(const shift of shifts)
+        suppressed.add(M.normalizeBondKey(ids.get(first),target(tile,shift).get(second)));
+    }
+    const fixed=result.metadata.constraints;
+    if(fixed){
+      const base=fixed.fixedAtomIds;
+      if(base.some(id=>!byId.has(id)))throw Error('削除済みの固定原子があります。固定対象を修正してください。');
+      fixed.fixedAtomIds=copies.flatMap(({ids})=>base.map(id=>ids.get(id)));
+    }
+    const opt=result.metadata.optimization;
+    if(opt?.fixedComponents?.length){
+      const rows=opt.fixedComponents, used=new Set(rows.map(row=>row.id));
+      if(rows.length*copies.length>500)throw Error('複製後の方向固定が500件を超えます。反復数を減らしてください。');
+      if(rows.some(row=>!byId.has(row.atomId)))throw Error('削除済みの方向固定対象があります。拘束条件を修正してください。');
+      let sequence=0;
+      opt.fixedComponents=copies.flatMap(({ids},i)=>rows.map(row=>{
+        if(i===0)return row;
+        let id;
+        do{id='supercell-direction-'+(++sequence);}while(used.has(id));
+        used.add(id);return {...row,id,atomId:ids.get(row.atomId),axes:row.axes.slice()};
+      }));
+    }
+    result.metadata.cell=cell(c.vectors.map((r,i)=>r.map(x=>x*n[i])),c.pbc);
+    result.metadata.suppressedBondKeys=[...suppressed];
+    if(Number.isFinite(s.metadata.totalCharge))result.metadata.totalCharge=repeats*s.metadata.totalCharge;
+    for(const key of ['trajectory','frameIndex','externalCalculation','afirCalculation','modeDisplacement'])delete result.metadata[key];
+    result.selectedAtomIds.clear();result.selectedBondIds.clear();
+    MV.Bonding.refreshInferredBonds(result);
+    return result;
   }
   const number=x=>{const n=Number(String(x).replace(/[dD]/,'e'));if(!String(x).trim()||!Number.isFinite(n))throw Error('構造データに無効な数値があります。');return n;};
   function parseFrame(lines){
@@ -79,9 +239,25 @@
     const tv=lines.slice(2).filter(l=>/^TV\s/i.test(l.trim()));
     if(tv.length&&tv.length!==3)throw Error('単位格子は TV X Y Z を3行で指定してください。');
     lines=[lines[0],lines[1],...lines.slice(2).filter(l=>!/^TV\s/i.test(l.trim()))];
-    const comment=lines[1]||'', lattice=comment.match(/\bLattice="([^"]+)"/i),pbc=comment.match(/\bpbc="([^"]+)"/i),props=comment.match(/\bProperties=([^\s]+)/i);
-    let c=null;if(lattice){const v=lattice[1].trim().split(/\s+/).map(number);if(v.length!==9)throw Error('Latticeには9個の値が必要です。');const flags=pbc?pbc[1].trim().split(/\s+/).map(x=>{if(!/^(T|F|true|false|1|0)$/i.test(x))throw Error('pbcが不正です。');return /^(T|true|1)$/i.test(x);}):[true,true,true];c=cell([v.slice(0,3),v.slice(3,6),v.slice(6)],flags);}else if(pbc)throw Error('pbcにはLatticeが必要です。');
-    if(tv.length){const tc=cell(tv.map(l=>l.trim().split(/\s+/).slice(1).map(number)),c?.pbc);if(c&&c.vectors.some((r,i)=>r.some((v,j)=>Math.abs(v-tc.vectors[i][j])>1e-7)))throw Error('TVとLatticeの単位格子が一致しません。');c=tc;}
+    const comment=lines[1]||'', lattice=comment.match(/\bLattice="([^"]*)"/i),pbc=comment.match(/\bpbc="([^"]*)"/i),props=comment.match(/\bProperties=([^\s]+)/i);
+    let flags;
+    if(pbc){
+      const tokens=pbc[1].trim().split(/\s+/);
+      if(tokens.length!==3||tokens.some(x=>!/^(T|F|true|false|1|0)$/i.test(x)))throw Error('pbcは3方向の真偽値で指定してください。');
+      flags=tokens.map(x=>/^(T|true|1)$/i.test(x));
+    }
+    let c=null;
+    if(lattice){
+      const v=lattice[1].trim().split(/\s+/).map(number);
+      if(v.length!==9)throw Error('Latticeには9個の値が必要です。');
+      c=cell([v.slice(0,3),v.slice(3,6),v.slice(6)],flags);
+    }
+    if(tv.length){
+      const tc=cell(tv.map(l=>l.trim().split(/\s+/).slice(1).map(number)),flags);
+      if(c&&c.vectors.some((r,i)=>r.some((v,j)=>Math.abs(v-tc.vectors[i][j])>1e-7)))throw Error('TVとLatticeの単位格子が一致しません。');
+      c=tc;
+    }
+    if(!c&&flags?.some(Boolean))throw Error('周期方向がある場合はLatticeまたはTV格子が必要です。');
     const schema=(props?props[1]:'species:S:1:pos:R:3').split(':');let offset=0,fields=[];
     if(schema.length%3)throw Error('Propertiesが不正です。');for(let i=0;i<schema.length;i+=3){const size=Number(schema[i+2]);if(!Number.isInteger(size)||size<1||size>100)throw Error('Propertiesの列数が不正です。');fields.push({name:schema[i],type:schema[i+1],size,offset});offset+=size;}
     const species=fields.find(x=>x.name==='species'&&x.size===1),pos=fields.find(x=>x.name==='pos'&&x.size===3);if(!species||!pos)throw Error('Propertiesにはspeciesとposが必要です。');
@@ -145,22 +321,69 @@
     s.atoms.forEach(a=>{[a.x,a.y,a.z]=rotate(xyz(a));});
     const v=c.vectors.map(rotate);v[0][1]=v[0][2]=v[1][2]=0;s.metadata.cell=cell(v,c.pbc);
   }
+  // Import file flags once. Subsequent edits in the constraints panel take precedence.
+  function importSelective(s, basis){
+    const fixedAtomIds=[], fixedComponents=[];
+    for(const atom of s.atoms){
+      if(!atom.selective)continue;
+      const axes=atom.selective.map(flag=>flag.toUpperCase()==='F');
+      if(axes.every(Boolean))fixedAtomIds.push(atom.id);
+      else if(axes.some(Boolean))fixedComponents.push({id:'import-direction-'+atom.id,atomId:atom.id,
+        axes,enabled:true,...(basis==='fractional'?{basis}: {})});
+    }
+    if(fixedAtomIds.length)s.metadata.constraints={schema:'molecule-fixed-atoms/1',enabled:true,fixedAtomIds};
+    if(fixedComponents.length)s.metadata.optimization={...s.metadata.optimization,fixedComponents};
+    if(s.atoms.some(a=>a.selective))s.metadata.selectiveImported=true;
+    return s;
+  }
   function parsePOSCAR(text){
     const l=String(text).replace(/\r/g,'').trim().split('\n');if(l.length<8)throw Error('POSCARが短すぎます。');const scale=number(l[1]);if(!scale)throw Error('POSCARのスケールは0以外です。');const raw=l.slice(2,5).map(r=>r.trim().split(/\s+/).map(number));let c=cell(raw);const factor=scale>0?scale:Math.cbrt(-scale/Math.abs(dot(raw[0],cross(raw[1],raw[2]))));c=cell(raw.map(r=>r.map(x=>x*factor)));
     const names=l[5].trim().split(/\s+/),counts=l[6].trim().split(/\s+/).map(number);if(names.some(x=>!IO.ELEMENTS.includes(x))||names.length!==counts.length||counts.some(n=>!Number.isInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)>2000)throw Error('元素名のあるVASP 5形式のPOSCAR（2000原子以下）が必要です。');
     let index=7,selective=/^s/i.test(l[index].trim());if(selective)index++;const mode=l[index++].trim();if(!/^[dck]/i.test(mode))throw Error('DirectまたはCartesianを指定してください。');const atoms=[];
     names.forEach((element,i)=>{for(let j=0;j<counts[i];j++){const p=(l[index++]||'').trim().split(/\s+/);let v=p.slice(0,3).map(number);if(v.length!==3)throw Error('POSCAR座標が不足しています。');v=/^d/i.test(mode)?cartesian(v,c):v.map(x=>x*factor);const flags=selective?p.slice(3,6):null;if(selective&&(flags.length!==3||flags.some(x=>! /^[TF]$/i.test(x))))throw Error('Selective dynamicsの指定が不正です。');atoms.push(M.createAtom({element,x:v[0],y:v[1],z:v[2],selective:flags}));}});
     if(l.slice(index).some(x=>x.trim()))throw Error('速度・追加ブロックを含むPOSCARには未対応です。座標ブロックのみ読み込んでください。');
-    const s=M.createState({atoms,metadata:{title:l[0],cell:c,sourceFormat:'poscar'}});MV.Bonding.refreshInferredBonds(s);return s;
+    const s=M.createState({atoms,metadata:{title:l[0],cell:c,sourceFormat:'poscar'}});importSelective(s,'fractional');MV.Bonding.refreshInferredBonds(s);return s;
   }
-  function toPOSCAR(s){const c=s.metadata.cell;if(!c||!c.pbc.every(Boolean))throw Error('POSCARには3方向すべてが周期的なセルが必要です。');const elements=[...new Set(s.atoms.map(a=>a.element))],selective=s.atoms.some(a=>a.selective);return [s.metadata.title||'Structure','1.0',...c.vectors.map(r=>r.join(' ')),elements.join(' '),elements.map(e=>s.atoms.filter(a=>a.element===e).length).join(' '),...(selective?['Selective dynamics']:[]),'Direct',...elements.flatMap(e=>s.atoms.filter(a=>a.element===e).map(a=>fractional(xyz(a),c).map(x=>x.toFixed(12)).join(' ')+(selective?' '+(a.selective||['T','T','T']).join(' '):'')))].join('\n')+'\n';}
+  function toPOSCAR(s){
+    M.requireFullOccupancy(s.atoms);
+    const c=s.metadata.cell;
+    if(!c||!c.pbc.every(Boolean))throw Error('POSCARには3方向すべてが周期的なセルが必要です。');
+    const fixed=s.metadata.constraints, ids=new Set(fixed?.enabled?fixed.fixedAtomIds:[]);
+    const directions=new Map(s.metadata.optimization?.fixedComponents?.filter(row=>row.enabled!==false).map(row=>[row.atomId,row])||[]);
+    function flags(atom){
+      if(ids.has(atom.id))return ['F','F','F'];
+      const row=directions.get(atom.id);
+      if(!row){
+        if(!s.metadata.selectiveImported&&!s.metadata.constraints&&!s.metadata.optimization&&atom.selective)return atom.selective;
+        return ['T','T','T'];
+      }
+      if(row.basis==='fractional')return row.axes.map(f=>f?'F':'T');
+      // Free lattice rows must span exactly the allowed Cartesian subspace.
+      const free=c.vectors.map(v=>v.every((x,i)=>!row.axes[i]||Math.abs(x)<=1e-12*Math.hypot(...v)));
+      if(free.filter(Boolean).length!==row.axes.filter(x=>!x).length)throw Error('このCartesian方向固定は格子方向のSelective dynamicsで表現できません。プロジェクト形式で保存してください。');
+      return free.map(v=>v?'T':'F');
+    }
+    const elements=[...new Set(s.atoms.map(a=>a.element))];
+    const selective=s.atoms.some(a=>a.selective)||ids.size||directions.size;
+    const coords=elements.flatMap(e=>s.atoms.filter(a=>a.element===e).map(a=>{
+      const position=fractional(xyz(a),c).map(x=>x.toFixed(12)).join(' ');
+      return selective?position+' '+flags(a).join(' '):position;
+    }));
+    return [s.metadata.title||'Structure','1.0',...c.vectors.map(r=>r.join(' ')),elements.join(' '),
+      elements.map(e=>s.atoms.filter(a=>a.element===e).length).join(' '),...(selective?['Selective dynamics']:[]),
+      'Direct',...coords].join('\n')+'\n';
+  }
   const oldAuto=IO.parseAuto, oldProject=IO.parseProject,oldMol=IO.stateToMolText;
   IO.normalizeXYZInput=normalizeXYZInput;
   IO.parseXYZToState=parseXYZ;IO.stateToXYZText=toXYZ;
   IO.parseXYZAtoms=t=>{const s=parseXYZ(t);if(s.metadata.cell||s.metadata.trajectory)throw Error('原子団の追加は単一の非周期XYZを使用してください。');return {atoms:s.atoms,title:s.metadata.title};};
-  IO.parseProject=t=>{const s=oldProject(t);if(s.metadata.cell)s.metadata.cell=cell(s.metadata.cell.vectors,s.metadata.cell.pbc);if(s.metadata.trajectory){if(!Array.isArray(s.metadata.trajectory)||s.metadata.trajectory.length>200)throw Error('軌跡データが不正です。');s.metadata.trajectory=s.metadata.trajectory.map(f=>snapshot(IO.parseProject(JSON.stringify({format:'molecule-studio',version:1,...f,metadata:{...f.metadata,trajectory:undefined}}))));if(!Number.isInteger(s.metadata.frameIndex)||s.metadata.frameIndex<0||s.metadata.frameIndex>=s.metadata.trajectory.length)throw Error('フレーム番号が不正です。');}return s;};
+  IO.parseProject=t=>{const s=oldProject(t);
+    if(!s.metadata.selectiveImported&&!s.metadata.constraints&&!s.metadata.optimization&&['poscar','espresso'].includes(s.metadata.sourceFormat)){
+      importSelective(s,s.metadata.sourceFormat==='poscar'?'fractional':'cartesian');
+    }
+    if(s.metadata.cell)s.metadata.cell=cell(s.metadata.cell.vectors,s.metadata.cell.pbc);if(s.metadata.trajectory){if(!Array.isArray(s.metadata.trajectory)||s.metadata.trajectory.length>200)throw Error('軌跡データが不正です。');s.metadata.trajectory=s.metadata.trajectory.map(f=>snapshot(IO.parseProject(JSON.stringify({format:'molecule-studio',version:1,...f,metadata:{...f.metadata,trajectory:undefined}}))));if(!Number.isInteger(s.metadata.frameIndex)||s.metadata.frameIndex<0||s.metadata.frameIndex>=s.metadata.trajectory.length)throw Error('フレーム番号が不正です。');}return s;};
   IO.parseAuto=t=>String(t).trim().startsWith('{')?IO.parseProject(t):/V[23]000/.test(t)?oldAuto(t):/^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(String(t).split('\n')[1]||'')&&!/^\d+\s*$/.test(String(t).split('\n')[0])?parsePOSCAR(t):parseXYZ(t);
   IO.stateToMolText=(s,version)=>{if(s.metadata.cell)throw Error('MOLは周期セルを保持できません。拡張XYZ・POSCAR・プロジェクトで保存してください。');return oldMol(s,version);};
   IO.stateToSDFText=s=>IO.stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n';
-  MV.Periodic={cell,fractional,cartesian,minimumImage,prepareMinimumImage,wrap,supercell,parsePOSCAR,toPOSCAR,snapshot,xyz,editorText,lowerTriangular};
+  MV.Periodic={cell,sameCell,importSelective,coordinateValue,fractional,cartesian,minimumImage,prepareMinimumImage,wrap,supercell,parsePOSCAR,toPOSCAR,snapshot,xyz,editorText,lowerTriangular};
 })(window);

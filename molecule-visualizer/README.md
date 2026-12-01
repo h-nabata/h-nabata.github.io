@@ -2,6 +2,8 @@
 
 分子と周期構造の編集ワークスペース。GitHub Pages上で動作し、構造データの変換と3D生成はブラウザ内で実行します。
 
+[1.23.0の操作ガイド](./docs/audit-20261201/user-guide.md) ・ [機能別監査と再現手順](./docs/audit-20261201/README.md) ・ [物質別の計算例とバックエンド対応表](./docs/audit-20261201/materials.md)
+
 ## 主な操作
 
 - 「分子動力学（MD）」で現在の構造をNVE・NVT・NPTで時間発展させ、軌跡とエネルギー・温度を確認できます。3種類の熱浴を選択でき、周期系のNPTでは体積・圧力も記録します。接続中の電子状態計算・学習済みモデルと、RDKitのMMFF94・MMFF94s・UFFに対応します。[設定・入力例](./MD.md)
@@ -9,7 +11,7 @@
 - bridge.py **1.16.0**でCPU配分を計算内容に合わせて調整します。画面では原子・結合表の行再利用、構造比較の必要時生成、円錐角の厳密な再利用を追加しました。長い結果を受信する際の負担と、選択・回転操作中のCPU・メモリ消費を減らします。[測定条件と検証](./AFIR-VALIDATION.md)を参照してください。バックエンド側の改善にはbridge.pyの更新・再起動・再接続が必要です。
 - bridge.py **1.15.0**で、[llmlip.rs（CPU・β版）](./local-engine/README.md#llmlip-cpu)を追加しました。変換済みのローカルモデルを選び、PyTorch・CUDAなしでエネルギー・力を計算し、既存のMIN・AFIR・CI-NEB・LUP・TS・IRC・振動解析へ渡します。モデルごとの対応範囲を確認し、未対応機能は無効化します。
 
-- bridge.py **1.12.0**で、TV固定・相似伸縮・格子角固定・a/b/cのみ・ab同率・cベクトルのみ・全ひずみのセルMINを選択できます。可変セルは3方向周期のtblite、FIRE/L-BFGS用です。外圧・応力閾値を指定でき、軌跡にフレームごとのセルを保存します。
+- bridge.py **1.12.0**で、TV固定・相似伸縮・格子角固定・a/b/cのみ・ab同率・cベクトルのみ・全ひずみのセルMINを選択できます。可変セルは3方向周期のFIRE/L-BFGS用です。1.23.0ではtblite、UMAのomat・omc、応力対応のllmlip.rsモデルを選べます。外圧・応力閾値を指定でき、軌跡にフレームごとのセルを保存します。
 - 「拘束一覧」から選択順の2/3/4原子を距離/角度/二面角の固定・スキャンへ指定できます。XYZ成分ごとの原子固定、剛体原子団、重心間距離のみの固定も追加しています。現在値・目標値と有効状態を一覧・描画で確認できます。
 - 段階MIN（FIRE→L-BFGS・停滞回復）、内部状態を保存した途中再開、適応/往復スキャン、2次元ヒートマップ、名前付き条件に対応します。
 - 計算パネルの「計算手順をまとめて実行」でMIN→振動、経路→TS→振動→IRC、配座生成→MIN→重複除去を実行できます。未収束・失敗・中止・振動条件の不一致で後続計算を止めます。PCではパネルを開いたまま分子選択が可能です。[数値処理と対応範囲](./AFIR.md#最適化計算手順の拡張bridgepy-1120)を参照してください。
@@ -59,7 +61,7 @@ Ctrl+E・Ctrl+Rは長押しで反復しません。E・W単独の既存ショー
 
 格子ベクトルを行として格納（Å）。a/b/c方向の周期境界、任意の非特異な斜交セルに対応。拡張XYZの`Lattice`、`pbc`、`Properties`を読み書きし、追加列も保持します。追加列の値（force等）は座標編集に追随して再計算しません。
 
-POSCARは元素名を含むVASP 5形式、Direct/Cartesian、正スケール/負の体積指定、Selective dynamicsを保持。速度・追加ブロックは情報損失を防ぐため拒否します。Selective dynamicsは保存する制約情報で、画面操作を拘束する機能ではありません。CIFの空間群展開は未実装です。
+POSCARは元素名を含むVASP 5形式、Direct/Cartesian、正スケール/負の体積指定、Selective dynamicsを保持。速度・追加ブロックは情報損失を防ぐため拒否します。F F Fの原子を「原子固定」、一部の軸だけがFの原子を格子方向の拘束として読み込み、「拘束一覧」で表示・解除できます。固定セルMINと緩和スキャンは斜交セルの格子方向にも対応します。POSCARの書き出しには有効な原子・方向固定を反映します。CIFはファイル内に明示された対称操作で単位胞へ展開します。空間群名だけを持つ非P1入力には、対称操作付き、または展開済みのCIFを用意してください。
 
 セル編集はCartesian保持または分率座標保持を選択。折り返し、実原子を複製するスーパーセル生成が可能。セル線と軸、境界をまたぐ結合を表示。結合推定は原子対あたり最小像1本で、周期像自身との結合や同じ原子対の複数近接像は対象外です。通常の測定・幾何編集は表示座標を使用し、2原子の最小像距離は別欄に表示します。
 
@@ -166,7 +168,7 @@ Atom letters refer to selection order, not sorted atom numbers. Distances are Å
 |---|---|
 | Distance (2 atoms) | A–B |
 | Angle (3 atoms) | A–B–C, vertex B |
-| Dihedral (4 atoms) | Signed A–B–C–D, −180…180° |
+| Dihedral (4 atoms) | Signed A–B–C–D in the ASE convention, −180…180° |
 | Plane distance (4 atoms) | Absolute perpendicular distance from D to the infinite plane ABC |
 | Cone angle (4 atoms) | A is the apex; the full angle of the smallest circular cone enclosing the B/C/D vdW spheres. Bondi radii are shown and can be edited; disabling vdW uses atom centers. Missing radii require manual entry. This **four-atom ligand cone approximation** is not the original Tolman protocol: it does not evaluate the whole ligand, normalize M–P to 2.28 Å, optimize the ligand or perform Tolman's asymmetric-ligand averaging. Choose the three atoms delimiting the ligand's exterior. |
 | Plane gap (6 atoms) | Infinite planes ABC and DEF. Parallel planes: perpendicular distance. Nonparallel planes intersect, so the mathematical minimum distance is **0**, with an intersection note and interplane angle. This is not a centroid separation or a finite-triangle distance. |

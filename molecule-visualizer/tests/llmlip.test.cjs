@@ -28,3 +28,15 @@ test('saved result provenance prevents swapping model, head, precision or CPU th
  for(const change of [{model:'other'},{head:'omol'},{threads:8},{dtype:'float32'},{device:'cuda'},{modelSHA256:''}])assert.throws(()=>api.validateResult({...r,provenance:{llmlip:{...r.provenance.llmlip,...change}}},data));
  assert.throws(()=>api.validate(data,{engine:'uma'}));
 });
+
+test('UMA cell derivatives require a stress-supervised head in the browser',()=>{
+ const uma={...model,id:'uma',architecture:'uma-v1',heads:['omol','omat','omc','oc20'],stress:true};
+ const server={...info,cellOptimization:true,llmlip:{...info.llmlip,models:[uma]}};
+ const base={...data,mode:'optimize',cell:{pbc:[true,true,true]},cellOptimization:{mode:'isotropic'}};
+ for(const head of ['omat','omc','oc20']){
+   const input={...base,llmlip:{...data.llmlip,model:'uma',head}};
+   if(head==='oc20')assert.throws(()=>api.validate(input,server),/応力/);
+   else assert.doesNotThrow(()=>api.validate(input,server));
+ }
+ assert.equal(api.supportsStress({...uma,stressHeads:['omat']},'omc'),false);
+});

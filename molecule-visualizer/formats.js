@@ -67,14 +67,16 @@
       if(!ops.length&&((sg&&sg.replace(/\s/g,'').toUpperCase()!=='P1')||(sgNum&&number(sgNum)!==1)))throw Error('このCIFには対称操作がありません。単位胞へ展開済みのP1形式、または対称操作付きCIFで入力してください。');
       if(ops.length>192)throw Error('対称操作は192個までです。');if(ops.length&&!c&&ops.some(x=>x.replace(/\s/g,'')!=='x,y,z'))throw Error('CIFの対称操作には格子定数が必要です。');
       const transforms=(ops.length?ops:['x,y,z']).map(symmetry),atoms=[],seen=new Set(),warnings=[];let partial=false;
+      const unknownOccupancy=loop.rows.some(row=>['.','?'].includes(row._atom_site_occupancy));
       for(const row of loop.rows){
-        const raw=row._atom_site_type_symbol||row._atom_site_label?.match(/^[A-Za-z]+/)?.[0],e=element(raw),occ=row._atom_site_occupancy==null||['.','?'].includes(row._atom_site_occupancy)?1:number(row._atom_site_occupancy);
+        const raw=row._atom_site_type_symbol||row._atom_site_label?.match(/^[A-Za-z]+/)?.[0],e=element(raw),occ=row._atom_site_occupancy==null?1:['.','?'].includes(row._atom_site_occupancy)?row._atom_site_occupancy:number(row._atom_site_occupancy);
         if(occ<0||occ>1)throw Error('CIF占有率は0〜1にしてください。');if(occ===0)continue;if(occ<1)partial=true;
         const pos=['x','y','z'].map(k=>number(row['_atom_site_'+(fractional?'fract_':'cartn_')+k])),f=fractional?pos:c?P.fractional(pos,c):pos;
         for(const transform of transforms){const v=c?transform(f).map(x=>((x%1)+1)%1):pos,key=(['D','T'].includes(raw)?raw:e)+':'+occ+':'+v.map(x=>c?Math.round(x*1e6)%1000000:Math.round(x*1e6)).join(',');if(seen.has(key))continue;seen.add(key);
-          const cart=c?P.cartesian(v,c):v;atoms.push(atom(raw,cart,{xyzExtras:{occupancy:{type:'R',values:[String(occ)]}}}));if(atoms.length>2000)throw Error('対称展開後の原子数が2000を超えます。');
+          const cart=c?P.cartesian(v,c):v;atoms.push(atom(raw,cart,{xyzExtras:{occupancy:{type:unknownOccupancy?'S':'R',values:[String(occ)]}}}));if(atoms.length>2000)throw Error('対称展開後の原子数が2000を超えます。');
         }
       }
+      if(unknownOccupancy)warnings.push('占有率が未確定のサイトがあります。計算前に占有を整理してください。');
       if(partial)warnings.push('部分占有サイトを全て表示しています。計算前に占有・disorderを整理してください。');
       const s=make(atoms,b.name||'CIF','cif',c);s.metadata.importWarnings=warnings;return s;
     });return frames(states);
