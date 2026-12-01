@@ -62,8 +62,8 @@ async function checkTask(browser, {task, port, file, count, expectedEnergy}) {
     await page.waitForFunction(() => document.getElementById('engineConnected').textContent.includes('接続済み'));
     assert.match(await page.locator('#engineUMASummary').textContent(), new RegExp(`task: ${task}`));
     await openCalculationPane(page, 'setup');
-    assert.equal(await page.locator('#engineMode option[value=ts]').evaluate(el => el.disabled), true, await page.locator('#engineMode option[value=ts]').evaluate(el=>el.outerHTML));
-    assert.equal(await page.locator('#engineMode option[value=dsafir]').evaluate(el => el.disabled), true);
+    assert.equal(await page.locator('#engineMode option[value=ts]').evaluate(el => el.disabled), false, await page.locator('#engineMode option[value=ts]').evaluate(el=>el.outerHTML));
+    assert.equal(await page.locator('#engineMode option[value=dsafir]').evaluate(el => el.disabled), false);
     await page.selectOption('#engineMode', 'evaluate');
     await page.uncheck('#engineLive');
     const sp = await runAndDownload(page, task, token);

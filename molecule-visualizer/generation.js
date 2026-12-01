@@ -57,7 +57,10 @@
     if(!P.sameCell(a.metadata.cell,b.metadata.cell))throw Error('周期系の経路生成には同じ格子ベクトル・周期方向を持つ2構造が必要です。');
     const cell=a.metadata.cell,nearest=cell?.pbc.some(Boolean)?P.prepareMinimumImage(cell):null;
     const delta=(x,y)=>nearest?nearest(sub(x,y)).vector:sub(x,y);
-    const start=a.atoms.map(xyz),end=b.atoms.map(xyz),fixed=new Set(options.fixedAtoms||[]);
+    const start=a.atoms.map(xyz),end=b.atoms.map(xyz);
+    const lockSets=[options.fixedAtoms||[],MV.Constraints?.indices(a)||[],MV.Constraints?.indices(b)||[]].filter(ids=>ids.length);
+    const fixed=new Set(lockSets[0]||[]);
+    if(lockSets.some(ids=>ids.length!==fixed.size||ids.some(i=>!fixed.has(i))))throw Error('両端の構造と現在の設定で固定原子の番号が異なります。使用する固定条件をそろえてください。');
     if([...fixed].some(i=>!Number.isInteger(i)||i<0||i>=start.length)||fixed.size===start.length)throw Error('固定原子の番号と可動原子数を確認してください。');
     if(options.minimumImage&&cell)for(let i=0;i<end.length;i++)end[i]=add(start[i],delta(end[i],start[i]));
     for(const i of fixed){
@@ -95,6 +98,7 @@
     const states=images.map((p,k)=>{
       const next=coordinates(k===n-1?b:a,p,`Path ${k+1}/${n} · ${k/(n-1)}`);
       if(fixed.size)MV.Constraints.attach(next,[...fixed]);
+      if(cell)next.metadata.cell=P.cell(cell.vectors,cell.pbc);
       if(k>0&&k<n-1){next.bonds=[];next.metadata.manualBondIds=[];next.metadata.suppressedBondKeys=[];B.refreshInferredBonds(next);}return next;
     });
     let closest=Infinity;for(const image of images)for(let i=0;i<image.length;i++)for(let j=i+1;j<image.length;j++)closest=Math.min(closest,norm(delta(image[i],image[j])));

@@ -4,13 +4,15 @@ function setup(kind='reaction',options={}){
  const $=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
  const values={workflowRecipe:kind,engineTSMethod:'sella-prfo',engineTrust:'.04',engineVibrationDelta:'.01',engineVibrationNfree:'2',engineVibrationThreshold:'50',ircStepSize:'.1',workflowCount:'2',workflowSeed:'1',workflowRmsd:'.1'};for(const [id,value] of Object.entries(values))$(id).value=value;
  const clone=x=>JSON.parse(JSON.stringify(x)),p=[[0,0,0],[1,0,0]],original={atoms:p.map((v,i)=>({id:'a'+i,element:'H',x:v[0],y:0,z:0})),metadata:{}},data={mode:kind==='minimum'||kind==='conformers'?'optimize':kind==='string'?'lup':'cineb',symbols:['H','H'],atomIds:['a0','a1'],cell:null,images:['minimum','conformers'].includes(kind)?[p]:[p,p.map(v=>v.map(x=>x+.1)),p.map(v=>v.map(x=>x+.2))],charge:0,multiplicity:1,maxSteps:20,fmax:.01,maxMove:.04,optimizer:'fire',climbAfter:3,spring:.1};
+ if(options.periodic)Object.assign(data,{cell:{vectors:[[5,0,0],[0,5,0],[0,0,5]],pbc:[true,true,true]},fixedAtoms:[0],umaTask:'omat'});
  if(options.modelF)data.modelF=clone(options.modelF);
  if(options.llmlip)data.llmlip=clone(options.llmlip);
  if(options.pathSymmetry)data.pathSymmetry=clone(options.pathSymmetry);
- const jobs=[],shown=[],connection={info:{modes:['optimize','vibrations','cineb','lup','ts','irc'],sellaVersion:'test',vibrations:true,vibrationProjection:true}};
+ const jobs=[],shown=[],connection={info:{modes:['optimize','vibrations','cineb','lup','ts','irc'],sellaVersion:'test',vibrations:true,vibrationProjection:true,periodicGammaPoint:true}};
  const M={Model:{createState:clone},Periodic:{snapshot:clone},App:{getState:()=>original},OptimizationUI:{sync(){}},StructureAnalysis:require('../structure-analysis.js'),EngineUI:{isBusy:()=>false,getConnection:()=>connection,input:()=>({data,original}),showSettings(){},showResult:(r,j)=>shown.push(j),validateResult:r=>{assert.ok(r.images.length);},request:async(_c,url,body)=>{if(url==='/api/jobs'){jobs.push(clone(body));return{id:jobs.length.toString(16).padStart(32,'0')};}return {};},pollJob:async j=>{
   if(options.onPoll)await options.onPoll(j,$,M);
   const r={images:clone(j.data.images),energies:j.data.images.map((_,i)=>i===1?10:0),converged:options.converged!==false,reason:'test'};if(j.data.mode==='vibrations')r.vibrations={status:'completed',significantImaginaryCount:options.rawImaginary??options.imaginary??(kind==='minimum'?0:1),projected:{significantImaginaryCount:options.imaginary??(kind==='minimum'?0:1)}};
+  if(options.periodic&&r.vibrations){r.vibrations.spectrum='gamma';delete r.vibrations.projected;}
   return{status:'completed',result:r};}}};
  const ctx=vm.createContext({window:{MoleculeVisualizer:M},document:{getElementById:$,createElement:()=>new Element()},setTimeout,clearTimeout,console,Worker:class{postMessage(){queueMicrotask(()=>this.onmessage({data:{result:{state:{...original,metadata:{trajectory:[original,clone(original)]}},message:'public fixture'}}}));}terminate(){}}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../workflow-ui.js'),'utf8'),ctx);return{M,jobs,shown,$};
@@ -46,6 +48,21 @@ test('workflow evaluates internal curvature and retains the selected llmlip pote
  assert.deepEqual(valid.jobs.map(j=>j.mode),['cineb','ts','vibrations','irc']);
  valid.jobs.forEach(j=>assert.deepEqual(j.llmlip,llmlip));
  const invalid=setup('reaction',{rawImaginary:1,imaginary:0});
+ await invalid.M.WorkflowUI.run();
+ assert.deepEqual(invalid.jobs.map(j=>j.mode),['cineb','ts','vibrations']);
+});
+
+test('a periodic recipe retains its material task and frozen atoms through the verified Gamma mode and IRC',async()=>{
+ const recipe=setup('reaction',{periodic:true});
+ recipe.$('gammaThermoEnabled').checked=true;
+ recipe.$('gammaTemperature').value='300';
+ recipe.$('gammaCutoff').value='10';
+ await recipe.M.WorkflowUI.run();
+ assert.deepEqual(recipe.jobs.map(j=>j.mode),['cineb','ts','vibrations','irc']);
+ for(const j of recipe.jobs){assert.equal(j.umaTask,'omat');assert.deepEqual(j.fixedAtoms,[0]);}
+ assert.deepEqual(recipe.jobs[2].vibrations.harmonicThermo,{temperatureK:300,cutoffCM:10});
+ assert.equal(recipe.jobs[3].irc.imaginaryThreshold,50);
+ const invalid=setup('reaction',{periodic:true,rawImaginary:2});
  await invalid.M.WorkflowUI.run();
  assert.deepEqual(invalid.jobs.map(j=>j.mode),['cineb','ts','vibrations']);
 });

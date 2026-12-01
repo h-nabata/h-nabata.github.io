@@ -1,7 +1,7 @@
 /* Periodic geometry and structural formats. Cell vectors are rows, in Å. */
 (function(global){
   'use strict';
-  const MV=global.MoleculeVisualizer, IO=MV.IO, M=MV.Model;
+  const MV=global.MoleculeVisualizer, IO=MV?.IO, M=MV?.Model;
   const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const xyz=a=>[a.x,a.y,a.z];
@@ -16,6 +16,24 @@
     if(!a||!b)return !a&&!b;
     return a.pbc.every((flag,i)=>flag===b.pbc[i]) &&
       a.vectors.every((row,i)=>row.every((x,j)=>Math.abs(x-b.vectors[i][j])<=1e-8));
+  }
+  // Keep fractional image shifts separate from Cartesian coordinates. Already
+  // continuous trajectories then retain their coordinates exactly.
+  function continuousImages(images,c){
+    if(!c?.pbc.some(Boolean)||images.length<2)return images;
+    const closest=prepareMinimumImage(c), result=[images[0]];
+    for(const frame of images.slice(1)){
+      const previous=result[result.length-1];
+      result.push(frame.map((position,i)=>{
+        const step=position.map((value,j)=>value-previous[i][j]);
+        const {shift,distance}=closest(step);
+        if(Math.hypot(...step)<=distance+1e-12)return position;
+        if(shift.every(n=>n===0))return position;
+        const translation=cartesian(shift,c);
+        return position.map((value,j)=>value+translation[j]);
+      }));
+    }
+    return result;
   }
   function reciprocal(c){const v=c.vectors,d=dot(v[0],cross(v[1],v[2]));return [cross(v[1],v[2]),cross(v[2],v[0]),cross(v[0],v[1])].map(r=>r.map(x=>x/d));}
   function fractional(p,c){return reciprocal(c).map(r=>dot(r,p));}
@@ -263,7 +281,7 @@
     const species=fields.find(x=>x.name==='species'&&x.size===1),pos=fields.find(x=>x.name==='pos'&&x.size===3);if(!species||!pos)throw Error('Propertiesにはspeciesとposが必要です。');
     const atoms=lines.slice(2).map(line=>{const p=line.trim().split(/\s+/);if(p.length!==offset)throw Error('XYZの列数がPropertiesと一致しません。');if(!IO.ELEMENTS.includes(p[species.offset]))throw Error('無効な元素記号です。');const v=p.slice(pos.offset,pos.offset+3).map(number);return M.createAtom({element:p[species.offset],x:v[0],y:v[1],z:v[2],xyzExtras:Object.fromEntries(fields.filter(f=>f!==species&&f!==pos).map(f=>[f.name,{type:f.type,values:p.slice(f.offset,f.offset+f.size)}]))});});
     const title=comment.replace(/\b(Lattice|pbc)="[^"]*"/gi,'').replace(/\bProperties=\S+/i,'').trim();
-    const s=M.createState({atoms,metadata:{title,sourceFormat:'xyz',cell:c}});MV.Bonding.refreshInferredBonds(s);return s;
+    const s=M.createState({atoms,metadata:{title,sourceFormat:'xyz',cell:c}});MV.Bonding.refreshInferredBonds(s);return readMoveMasks(s);
   }
   function snapshot(s){const {trajectory,frameIndex,measurements,...rest}=s.metadata;const metadata=JSON.parse(JSON.stringify(rest));return {atoms:JSON.parse(JSON.stringify(s.atoms)),bonds:JSON.parse(JSON.stringify(s.bonds)),metadata};}
   // Normalize Unicode whitespace without collapsing the XYZ comment line.
@@ -298,18 +316,62 @@
     if(frames.length){first.metadata.trajectory=frames;first.metadata.frameIndex=0;}
     return first;
   }
-  function toXYZ(s){
-    const c=s.metadata.cell, extras=s.atoms[0]?.xyzExtras||{},keys=Object.keys(extras);
+  function readMoveMasks(s) {
+    const whole=[],directions=[];
+    function locked(field,lengths) {
+      if(!field)return [];
+      if(field.type!=='L'||!lengths.includes(field.values.length))throw Error('XYZの移動可否列の型または長さが不正です。');
+      return field.values.map(raw=>{
+        if(!/^(t|f|true|false|0|1)$/i.test(raw))throw Error('XYZの移動可否はTまたはFで指定してください。');
+        return /^(f|false|0)$/i.test(raw);
+      });
+    }
+    for(const atom of s.atoms){
+      const cart=locked(atom.xyzExtras?.move_mask,[1,3]),frac=locked(atom.xyzExtras?.mv_fractional_move,[3]);
+      if(cart.length&&cart.every(Boolean)||frac.length&&frac.every(Boolean))whole.push(atom.id);
+      else if(cart.some(Boolean)||frac.some(Boolean)){
+        const fractional=frac.some(Boolean);
+        if(fractional&&(!s.metadata.cell||cart.some(Boolean)))throw Error('分率座標の移動可否にはセルと一意に定まる基底が必要です。');
+        directions.push({id:'import-direction-'+atom.id,atomId:atom.id,basis:fractional?'fractional':'cartesian',axes:fractional?frac:cart,enabled:true});
+      }
+      if(atom.xyzExtras){delete atom.xyzExtras.move_mask;delete atom.xyzExtras.mv_fractional_move;}
+    }
+    if(whole.length&&!s.metadata.constraints)s.metadata.constraints={schema:'molecule-fixed-atoms/1',enabled:true,fixedAtomIds:whole};
+    if(directions.length&&!s.metadata.optimization?.fixedComponents)s.metadata.optimization={...s.metadata.optimization,fixedComponents:directions};
+    return s;
+  }
+  function moveMaskColumns(s){
+    const c=s.metadata.constraints,fixed=new Set(c?.enabled?c.fixedAtomIds:[]);
+    const components=new Map((s.metadata.optimization?.fixedComponents||[]).filter(x=>x.enabled!==false&&!fixed.has(x.atomId)).map(x=>[x.atomId,x]));
+    const columns=[];
+    for(const basis of ['cartesian','fractional']){
+      const partial=[...components.values()].some(x=>(x.basis||'cartesian')===basis);
+      if(!partial&&!(basis==='cartesian'&&fixed.size))continue;
+      const name=basis==='cartesian'?'move_mask':'mv_fractional_move',size=partial?3:1;
+      columns.push({name,type:'L',size,values(atom){
+        const row=components.get(atom.id);
+        if(basis==='cartesian'&&fixed.has(atom.id))return Array(size).fill('F');
+        if(row&&(row.basis||'cartesian')===basis)return row.axes.map(lock=>lock?'F':'T');
+        return Array(size).fill('T');
+      }});
+    }
+    return columns;
+  }
+  function toXYZ(s,includeMasks=true){
+    const c=s.metadata.cell,extras=s.atoms[0]?.xyzExtras||{},keys=Object.keys(extras);
     if(s.atoms.some(a=>JSON.stringify(Object.keys(a.xyzExtras||{}))!==JSON.stringify(keys)))throw Error('拡張XYZの追加列が原子間で一致しません。プロジェクト形式で保存してください。');
+    const columns=keys.map(name=>({name,type:extras[name].type,size:extras[name].values.length,values:a=>a.xyzExtras[name].values}));
+    if(includeMasks)columns.push(...moveMaskColumns(s));
     let title=String(s.metadata.title||'').replace(/[\r\n]/g,' ');
-    if(c)title+=` Lattice="${c.vectors.flat().map(x=>x.toFixed(10)).join(' ')}" pbc="${c.pbc.map(x=>x?'T':'F').join(' ')}"`;
-    if(c||keys.length)title+=' Properties=species:S:1:pos:R:3'+keys.map(k=>`:${k}:${extras[k].type}:${extras[k].values.length}`).join('');
-    return [s.atoms.length,title.trim(),...s.atoms.map(a=>`${a.element} ${xyz(a).map(x=>x.toFixed(10)).join(' ')}${keys.length?' '+keys.flatMap(k=>a.xyzExtras[k].values).join(' '):''}`)].join('\n')+'\n';
+    if(c)title+=` Lattice="${c.vectors.flat().map(String).join(' ')}" pbc="${c.pbc.map(x=>x?'T':'F').join(' ')}"`;
+    if(c||columns.length)title+=' Properties=species:S:1:pos:R:3'+columns.map(x=>`:${x.name}:${x.type}:${x.size}`).join('');
+    const rows=s.atoms.map(a=>[a.element,...xyz(a).map(x=>x.toFixed(10)),...columns.flatMap(col=>col.values(a))].join(' '));
+    return [s.atoms.length,title.trim(),...rows].join('\n')+'\n';
   }
   // GRRM-style editor: TV rows are cell vectors, never atoms.
   function editorText(s,header=true){
     const copy=M.cloneEditableState(s),c=copy.metadata.cell;copy.metadata.cell=null;
-    const lines=toXYZ(copy).split('\n').slice(0,-1);
+    const lines=toXYZ(copy,false).split('\n').slice(0,-1);
     if(c)lines.push(...c.vectors.map(r=>'TV '+r.map(x=>x.toFixed(10)).join(' ')));
     return (header?lines:lines.slice(2)).join('\n')+'\n';
   }
@@ -329,7 +391,7 @@
       const axes=atom.selective.map(flag=>flag.toUpperCase()==='F');
       if(axes.every(Boolean))fixedAtomIds.push(atom.id);
       else if(axes.some(Boolean))fixedComponents.push({id:'import-direction-'+atom.id,atomId:atom.id,
-        axes,enabled:true,...(basis==='fractional'?{basis}: {})});
+        axes,enabled:true,basis});
     }
     if(fixedAtomIds.length)s.metadata.constraints={schema:'molecule-fixed-atoms/1',enabled:true,fixedAtomIds};
     if(fixedComponents.length)s.metadata.optimization={...s.metadata.optimization,fixedComponents};
@@ -373,6 +435,10 @@
       elements.map(e=>s.atoms.filter(a=>a.element===e).length).join(' '),...(selective?['Selective dynamics']:[]),
       'Direct',...coords].join('\n')+'\n';
   }
+  if(typeof module==='object'&&module.exports){
+    module.exports={cell,prepareMinimumImage,minimumImage};
+    return;
+  }
   const oldAuto=IO.parseAuto, oldProject=IO.parseProject,oldMol=IO.stateToMolText;
   IO.normalizeXYZInput=normalizeXYZInput;
   IO.parseXYZToState=parseXYZ;IO.stateToXYZText=toXYZ;
@@ -381,9 +447,11 @@
     if(!s.metadata.selectiveImported&&!s.metadata.constraints&&!s.metadata.optimization&&['poscar','espresso'].includes(s.metadata.sourceFormat)){
       importSelective(s,s.metadata.sourceFormat==='poscar'?'fractional':'cartesian');
     }
-    if(s.metadata.cell)s.metadata.cell=cell(s.metadata.cell.vectors,s.metadata.cell.pbc);if(s.metadata.trajectory){if(!Array.isArray(s.metadata.trajectory)||s.metadata.trajectory.length>200)throw Error('軌跡データが不正です。');s.metadata.trajectory=s.metadata.trajectory.map(f=>snapshot(IO.parseProject(JSON.stringify({format:'molecule-studio',version:1,...f,metadata:{...f.metadata,trajectory:undefined}}))));if(!Number.isInteger(s.metadata.frameIndex)||s.metadata.frameIndex<0||s.metadata.frameIndex>=s.metadata.trajectory.length)throw Error('フレーム番号が不正です。');}return s;};
+    if(s.metadata.cell)s.metadata.cell=cell(s.metadata.cell.vectors,s.metadata.cell.pbc);
+    if(s.atoms.some(a=>a.xyzExtras?.move_mask||a.xyzExtras?.mv_fractional_move))readMoveMasks(s);
+    if(s.metadata.trajectory){if(!Array.isArray(s.metadata.trajectory)||s.metadata.trajectory.length>200)throw Error('軌跡データが不正です。');s.metadata.trajectory=s.metadata.trajectory.map(f=>snapshot(IO.parseProject(JSON.stringify({format:'molecule-studio',version:1,...f,metadata:{...f.metadata,trajectory:undefined}}))));if(!Number.isInteger(s.metadata.frameIndex)||s.metadata.frameIndex<0||s.metadata.frameIndex>=s.metadata.trajectory.length)throw Error('フレーム番号が不正です。');}return s;};
   IO.parseAuto=t=>String(t).trim().startsWith('{')?IO.parseProject(t):/V[23]000/.test(t)?oldAuto(t):/^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(String(t).split('\n')[1]||'')&&!/^\d+\s*$/.test(String(t).split('\n')[0])?parsePOSCAR(t):parseXYZ(t);
   IO.stateToMolText=(s,version)=>{if(s.metadata.cell)throw Error('MOLは周期セルを保持できません。拡張XYZ・POSCAR・プロジェクトで保存してください。');return oldMol(s,version);};
   IO.stateToSDFText=s=>IO.stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n';
-  MV.Periodic={cell,sameCell,importSelective,coordinateValue,fractional,cartesian,minimumImage,prepareMinimumImage,wrap,supercell,parsePOSCAR,toPOSCAR,snapshot,xyz,editorText,lowerTriangular};
-})(window);
+  MV.Periodic={cell,sameCell,continuousImages,importSelective,coordinateValue,fractional,cartesian,minimumImage,prepareMinimumImage,wrap,supercell,parsePOSCAR,toPOSCAR,snapshot,xyz,editorText,lowerTriangular};
+})(typeof window!=='undefined'?window:globalThis);

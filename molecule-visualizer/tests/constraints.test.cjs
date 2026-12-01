@@ -18,3 +18,23 @@ test('result acceptance rejects moved fixed atoms, omitted constraints and corru
  C.validateResult(r,data);
  for(const mutate of [r=>r.fixedAtoms=[],r=>r.images[0][0][0]=1e-15,r=>r.trajectory.images[0][0][2]=.01]){const bad=structuredClone(r);mutate(bad);assert.throws(()=>C.validateResult(bad,data));}
 });
+test('independently loaded frames preserve imported fixed atom masks and reject conflicting common masks',()=>{
+ const empty=state(),first=state(),last=state();C.attach(first,[1]);C.attach(last,[1]);
+ const job={mode:'neb',symbols:['O','H','H']},info={fixedAtoms:true,fixedAtomModes:['neb']};
+ assert.deepEqual(C.forFrames(empty,[first,last],job,info),[1]);
+ C.attach(last,[2]);assert.throws(()=>C.forFrames(empty,[first,last],job,info),/異なります/);
+ assert.deepEqual(C.forFrames(empty,[first,last],{...job,mode:'evaluate'},info),[]);
+});
+
+test('equivalent anchored images in an oblique slab are normalized only along periodic directions',()=>{
+ const s=state();C.attach(s,[0]);
+ const info={fixedAtoms:true,fixedAtomModes:['neb','dsafir']};
+ const cell={vectors:[[5,0,0],[4.75,.8,0],[1,.3,19]],pbc:[true,true,false]};
+ for(const mode of info.fixedAtomModes){
+   const base=[[0,0,0],[0,1,0],[0,-1,0]],last=structuredClone(base);
+   last[0]=[125-4.75,-.8,0];last[1][0]=.2;
+   const data={symbols:['O','H','H'],mode,cell,images:[base,last]};
+   C.forJob(s,data,info);assert.deepEqual(last[0],base[0]);
+   last[0]=[1,.3,19];assert.throws(()=>C.forJob(s,data,info),/固定原子/);
+ }
+});

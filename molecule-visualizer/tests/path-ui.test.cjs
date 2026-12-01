@@ -507,6 +507,27 @@ test('known atom identities prevent an undetected exchange of two hydrogens in t
   mid.forEach((a,i)=>a.id='independent-'+i);
   assert.equal(M.EngineUI.input().data.images.length,3);
 });
+test('node insertion preserves equivalent fixed sites independently of the chosen mobile winding',async()=>{
+  const {M}=await boot();
+  const frames=M.EngineUI.frames(M.App.getState(),'all');
+  const cell={vectors:[[10,0,0],[0,10,0],[0,0,20]],pbc:[true,true,false]};
+  frames.forEach((frame,i)=>{
+    frame.metadata.cell=cell;
+    frame.atoms[0].x=i===0?0:10;
+    frame.atoms[1].x=[2,9,8][i];
+  });
+  M.Constraints.attach(frames[1],[0]);
+  const before=JSON.stringify(frames);
+  for(const [nearest,x] of [[false,5.5],[true,.5]]){
+    const out=M.PathRefinement.refine(frames,0,1,1,nearest);
+    assert.ok(out.every(frame=>frame.atoms[0].x===0));
+    assert.ok(out.every(frame=>M.Constraints.indices(frame).join(',')==='0'));
+    assert.equal(out[1].atoms[1].x,x);
+    assert.equal(JSON.stringify(frames),before);
+  }
+  frames[1].atoms[0].x+=.01;
+  assert.throws(()=>M.PathRefinement.refine(frames,0,1,1),/固定原子/);
+});
 test('plain String form omits climbing, saves the variant and guards old bridges',async()=>{
   const {M,nodes,select,info}=await boot();select('lup');
   nodes.get('stringVariant').value='plain';M.EngineUI.settings();

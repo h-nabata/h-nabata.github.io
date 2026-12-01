@@ -60,6 +60,28 @@ const {clickWorkspaceCommand, openInspector, openDetails} = require('./workspace
     await page.reload();
     await page.waitForSelector('canvas');
     assert.deepEqual(await indices(),[...original,...original.map(i=>i+8)]);
+    // Pasted extXYZ uses the active file-order atoms just as a full-file import does.
+    await openInspector(page,'coordinates');
+    const document=await page.evaluate(()=>{
+      const s=MoleculeVisualizer.App.getState();
+      return {ids:s.atoms.map(a=>a.id), rows:s.atoms.map(a=>[a.element,a.x,a.y,a.z].join(' ')),
+        lattice:s.metadata.cell.vectors.flat().join(' ')};
+    });
+    const paste=async(masks)=>{
+      const fields=masks?' Properties=species:S:1:pos:R:3:move_mask:L:3':'';
+      const lines=document.rows.map((r,i)=>masks?r+' '+masks(i):r);
+      await page.fill('#dataText',[lines.length,'Lattice="'+document.lattice+'" pbc="T T F"'+fields,...lines].join('\n'));
+      await page.click('#dataApply');
+    };
+    await paste(i=>i===0?'F F F':i===1?'T F T':'T T T');
+    assert.deepEqual(await indices(),[0]);
+    const directions=()=>page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.optimization.fixedComponents);
+    assert.equal((await directions())[0].atomId,document.ids[1]);
+    assert.deepEqual((await directions())[0].axes,[false,true,false]);
+    await paste(null);
+    assert.deepEqual(await indices(),[0]);assert.equal((await directions()).length,1);
+    await paste(()=>'T T T');
+    assert.deepEqual(await indices(),[]);assert.deepEqual(await directions(),[]);
     assert.deepEqual(errors,[]);
     console.log('NaCl slab, failed input recovery, rectangle fixation, supercell, Undo/Redo and reload passed.');
   } finally { await browser.close(); }

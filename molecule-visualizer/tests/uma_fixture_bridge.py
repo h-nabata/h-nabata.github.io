@@ -14,7 +14,7 @@ def packages(config):
     def calculator(unit, task_name):
         if task_name == 'omol':
             return FakeCalculator(unit, task_name)
-        if task_name in ('omat', 'omc', 'oc20') and task_name == config['umaTask']:
+        if task_name in ('omat', 'omc', 'oc20'):
             return EMT()
         raise ValueError('Unsupported test fixture task')
 
@@ -27,7 +27,7 @@ production_provenance = b.provenance
 
 def fixture_provenance(config, data=None):
     record = production_provenance(config, data)
-    record['testFixture'] = {'potential':'ASE EMT' if config.get('umaTask') in ('omat','omc','oc20') else 'harmonic',
+    record['testFixture'] = {'potential':'ASE EMT' if record['uma']['task'] in ('omat','omc','oc20') else 'harmonic',
                              'realUMAWeights':False}
     return record
 

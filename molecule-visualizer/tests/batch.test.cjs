@@ -40,3 +40,14 @@ test('cancel prevents remaining jobs and unknown transport failures never advanc
  await assert.rejects(()=>B.run(next,async()=>{calls++;throw Error('connection lost');},()=>false,()=>{}),/connection lost/);
  assert.equal(calls,1);assert.equal(next[0].status,'unknown');assert.equal(next[1].status,'waiting');
 });
+test('batch preserves whole-atom and fractional constraints when frame-local IDs differ',()=>{
+ const first=IO.parseXYZToState(water), second=IO.parseXYZToState(other);
+ second.atoms.forEach((atom,i)=>{atom.id='input-'+i;});
+ second.bonds=[];
+ second.metadata.constraints={enabled:true,fixedAtomIds:['input-0']};
+ second.metadata.optimization={fixedComponents:[{atomId:'input-2',basis:'fractional',axes:[true,false,true]}]};
+ const frame=B.normalize([first,second])[1];
+ assert.deepEqual(plain(frame.metadata.constraints.fixedAtomIds),[first.atoms[0].id]);
+ assert.deepEqual(plain(frame.metadata.optimization.fixedComponents),[{atomId:first.atoms[2].id,basis:'fractional',axes:[true,false,true]}]);
+ assert.equal(second.metadata.optimization.fixedComponents[0].atomId,'input-2');
+});

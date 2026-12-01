@@ -12,6 +12,9 @@
       if(!MV.Periodic.sameCell(f.metadata.cell,cell))throw Error(`構造${i+1}: 全構造で同じセル・周期方向を使用してください。`);
       const s=MV.Model.createState(MV.Periodic.snapshot(f)),ids=new Map(s.atoms.map((a,k)=>[a.id,first.atoms[k].id]));
       s.atoms.forEach((a,k)=>{a.id=first.atoms[k].id;});s.bonds.forEach(b=>{b.atom1=ids.get(b.atom1);b.atom2=ids.get(b.atom2);});
+      const fixed=s.metadata.constraints?.fixedAtomIds;
+      if(fixed)s.metadata.constraints.fixedAtomIds=fixed.map(id=>ids.get(id)??id);
+      for(const row of s.metadata.optimization?.fixedComponents||[])row.atomId=ids.get(row.atomId)??row.atomId;
       s.metadata.title=s.metadata.title||`構造 ${i+1}`;
       return MV.Periodic.snapshot(s);
     });

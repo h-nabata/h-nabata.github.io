@@ -32,15 +32,16 @@ async function run(){
     await page.fill('#engineToken', token);
     await page.click('#engineConnect');
     await page.waitForFunction(()=>document.getElementById('engineConnected').textContent.includes('接続済み'));
-    for(const mode of ['neb','cineb','lup']){
+    for(const [mode,plain] of [['neb',false],['cineb',false],['lup',false],['lup',true]]){
       await openCalculationPane(page, 'setup');
       await page.selectOption('#engineMode', mode);
+      if(plain)await page.selectOption('#stringVariant','plain');
       if(mode!=='neb') await page.selectOption('#engineEndpointMode', 'relax');
       await page.uncheck('#engineLive');
       await openDetails(page, '#engineNumericOptions');
       await page.selectOption('#enginePathOptimizer','band-lbfgs');
       await page.fill('#engineSteps','3');
-      if(mode!=='neb') await page.fill('#engineClimb','1');
+      if(mode!=='neb'&&!plain) await page.fill('#engineClimb','1');
       await page.fill('#engineMove','.013');
       assert.equal(await page.locator('#engineMirror').isChecked(),false);
       const submission = page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/jobs'));
@@ -50,6 +51,7 @@ async function run(){
       const data = receipt.request().postDataJSON();
       assert.equal(data.optimizer,'band-lbfgs');
       assert.equal(data.maxMove,.013);
+      if(plain){assert.equal(data.lup.climbing,false);assert.equal(data.climbAfter,undefined);}
       assert.equal(data.pathSymmetry,undefined);
       assert.deepEqual(data.images,xyz);
       await page.waitForSelector('#engineResult:not([hidden])');
@@ -58,6 +60,7 @@ async function run(){
       const report = JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
       const r = report.result;
       assert.equal(r.mode,mode);
+      if(plain){assert.equal(r.pathMethod,'string');assert.equal(r.climbingImage,null);}
       assert.equal(r.optimizer,'band-lbfgs');
       assert.equal(r.engine,'gxtb');
       assert.equal(r.reason,'step_limit');
@@ -71,7 +74,7 @@ async function run(){
         assert.notDeepEqual(r.images[0],xyz[0]);
         assert.notDeepEqual(r.images.at(-1),xyz.at(-1));
       }
-      console.log(mode, r.steps, r.evaluations, r.effectiveFmax);
+      console.log(plain?'string':mode, r.steps, r.evaluations, r.effectiveFmax);
     }
     assert.deepEqual(errors, []);
   } finally {

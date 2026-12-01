@@ -52,6 +52,21 @@ def residual(frames):
 
 
 class MirrorPaths(unittest.TestCase):
+    def test_frozen_mirror_pair_and_mobile_plane_atom(self):
+        for mode in ('cineb', 'lup'):
+            entry = request(mode, np.linspace(-1., 1., 7), fixedAtoms=[0, 1])
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(ValueError, '鏡映操作で不変'):
+                    b.validate({**entry, 'fixedAtoms': [0]}, 'tblite')
+                result = b.relax(b.validate(entry, 'tblite'), surface(field=.18))
+                self.assertTrue(result['converged'], result['reason'])
+                self.assertEqual(result['fixedAtoms'], [0, 1])
+                np.testing.assert_array_equal(np.asarray(result['images'])[:, :2],
+                                              np.asarray(entry['images'])[:, :2])
+                self.assertLess(residual(result['images']), 2e-12)
+                self.assertLessEqual(result['diagnostics']['climbingAllowedFmax'], entry['fmax'])
+                self.assertGreater(result['diagnostics']['climbingPhysicalFmax'], .17)
+
     def test_initial_projection_limit_is_explicit_and_retains_the_original_correction(self):
         seed = request('cineb', [-1., -.5, 0., .5, 1.], odd=.42, livePreview=True)
         with self.assertRaisesRegex(ValueError, r'最大0\.4.*上限は0\.05 Å'):

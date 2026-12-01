@@ -17,6 +17,7 @@ function fixture(info=modern()){
   const nodes = new Map();
   const createElement=()=>({children:[],append(node){this.children.push(node);},replaceChildren(){this.children=[];}});
   const $ = id => nodes.get(id);
+  nodes.set('engineUMATask',{value:'omol'});
   for (const tag of html.matchAll(/<[a-z][^>]*\bid="(md\w+|engineMode|engineApply|engineConvergenceHelp|engineEnergyDetails)"[^>]*>/gi)) {
     const label = {}, listeners = {}, id=tag[1];
     let value=tag[0].match(/\bvalue="([^"]*)"/)?.[1]||'';
@@ -99,6 +100,19 @@ test('atom fixation retains all mobile translations and excludes pressure coupli
   select('mdEnsemble','nvt');select('mdVelocitySource','explicit');
   $('mdVelocities').value='1 0 0\n0 1 0';assert.throws(request,/固定原子/);
   $('mdVelocities').value='0 0 0\n0 1 0';assert.equal(request().md.initialVelocitiesAngstromPerFs[1][1],1);
+});
+
+test('UMA pressure follows the selected task and older fixed-task bridges',()=>{
+  const info={...modern(),engine:'uma',uma:{task:'omol',tasks:['omol','omat','omc','oc20'],stressTasks:['omat','omc']}};
+  const {$,ui,request,select,connect}=fixture(info);
+  select('mdEnsemble','npt');
+  for(const task of info.uma.tasks){
+    $('engineUMATask').value=task;ui.sync();
+    if(info.uma.stressTasks.includes(task))assert.equal(request().md.barostat,'mc-isotropic');
+    else assert.throws(request,/OMat/);
+  }
+  connect({...info,uma:{task:'omat'}});
+  assert.equal(request().md.barostat,'mc-isotropic');
 });
 
 test('isotropic NPT results retain actual per-sample dimensions and reject partial or incompatible data',()=>{

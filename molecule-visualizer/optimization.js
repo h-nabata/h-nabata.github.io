@@ -5,11 +5,32 @@
   const clone=x=>JSON.parse(JSON.stringify(x));
   function config(s){const c={...defaults(),...s.metadata?.optimization};for(const k of ['coordinates','fixedComponents','rigidGroups'])if(!Array.isArray(c[k])||c[k].length>500)throw Error('最適化の拘束設定が不正です。');return c;}
   function indices(s,ids){if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error('拘束の原子指定が不正です。');return ids.map(id=>{const i=s.atoms.findIndex(a=>a.id===id);if(i<0)throw Error('拘束対象の原子が削除されています。拘束一覧を確認してください。');return i;});}
-  function forJob(s,data,info){const c=config(s),fixed=c.fixedComponents.filter(x=>x.enabled!==false),rigid=c.rigidGroups.filter(x=>x.enabled!==false);
-    if(data.mode==='evaluate'||(!fixed.length&&!rigid.length))return;
+  function directionInputs(state){
+    const rows=config(state).fixedComponents.filter(x=>x.enabled!==false);
+    return rows.map(x=>{
+      if(!Array.isArray(x.axes)||x.axes.length!==3||!x.axes.every(v=>typeof v==='boolean')||!x.axes.some(Boolean))throw Error('固定する方向を指定してください。');
+      if(x.basis&&!['fractional','cartesian'].includes(x.basis))throw Error('方向固定の座標系が不正です。');
+      return {atom:indices(state,[x.atomId])[0],axes:x.axes.slice(),...(x.basis==='fractional'?{basis:x.basis}:{})};
+    }).sort((a,b)=>a.atom-b.atom);
+  }
+  function forJob(s,data,info,frames=[]){
+    if(data.mode==='evaluate')return;
+    const whole=new Set(data.fixedAtoms||[]);
+    const sets=[s,...frames].map(state=>({state,rows:directionInputs(state).filter(x=>!whole.has(x.atom))})).filter(x=>x.rows.length);
+    const fixed=sets[0]?.rows||[],rigid=config(s).rigidGroups.filter(x=>x.enabled!==false);
+    if(!fixed.length&&!rigid.length)return;
     if(!['optimize','afir','scan'].includes(data.mode)||data.vibrations)throw Error('方向固定・剛体拘束はMIN・AFIR-MIN・スキャン専用です。');
-    if(!info?.advancedOptimization)throw Error('方向固定・剛体拘束にはbridge.py 1.12.0以降が必要です。');
-    data.fixedComponents=fixed.map(x=>{if(!Array.isArray(x.axes)||x.axes.length!==3||!x.axes.every(v=>typeof v==='boolean')||!x.axes.some(Boolean))throw Error('固定するXYZ方向を指定してください。');if(x.basis!==undefined&&x.basis!=='fractional')throw Error('方向固定の座標系が不正です。');if(x.basis==='fractional'&&!info.fractionalConstraints)throw Error('格子方向の固定に対応したbridge.pyに更新してください。');return {atom:indices(s,[x.atomId])[0],axes:x.axes.slice(),...(x.basis==='fractional'?{basis:x.basis}:{})};});
+    if(info!==null&&!info?.advancedOptimization)throw Error('方向固定・剛体拘束にはbridge.py 1.12.0以降が必要です。');
+    if(fixed.some(x=>x.basis==='fractional')&&(!data.cell||(info!==null&&!(info?.fractionalFixedComponents||info?.fractionalConstraints))))throw Error('分率座標の方向固定には固定セルと対応するbridge.pyが必要です。');
+    if(sets.some(x=>JSON.stringify(x.rows)!==JSON.stringify(fixed)))throw Error('入力構造の間で方向固定が異なります。共通の拘束を指定してください。');
+    const sources=sets.map(x=>x.state);
+    if(rigid.length)sources.push(s);
+    if(data.symbols&&sources.some(state=>JSON.stringify(state.atoms.map(a=>a.element))!==JSON.stringify(data.symbols)))throw Error('方向固定・剛体拘束には共通の原子数・元素順序が必要です。');
+    data.fixedComponents=fixed;
+    if(rigid.length&&data.cell?.pbc.some(Boolean)){
+      if(info!==null&&info?.periodicGroupImages!=='input-cartesian')throw Error('周期系の剛体原子団に対応するbridge.pyに更新して再接続してください。');
+      data.rigidGroupImages='input-cartesian';
+    }
     data.rigidGroups=rigid.map(x=>indices(s,x.atomIds));
   }
   function attach(s,data){const c=defaults();c.coordinates=(data.internalConstraints||[]).map((x,i)=>({id:'restored-coordinate-'+i,type:x.type,value:x.value,atomIds:x.atoms.map(k=>s.atoms[k].id),enabled:true}));c.internalEnabled=!!c.coordinates.length;c.fixedComponents=(data.fixedComponents||[]).map((x,i)=>({id:'restored-direction-'+i,atomId:s.atoms[x.atom].id,axes:x.axes.slice(),enabled:true,...(x.basis==='fractional'?{basis:x.basis}:{})}));c.rigidGroups=(data.rigidGroups||[]).map((x,i)=>({id:'restored-rigid-'+i,atomIds:x.map(k=>s.atoms[k].id),enabled:true}));s.metadata.optimization=c;return s;}
@@ -18,7 +39,7 @@
     const delta=p[c.atom].map((v,k)=>v-data.images[0][c.atom][k]);
     const vectors=data.cell?.vectors;
     const displacement=c.basis==='fractional'?vectors.map((_,k)=>det(vectors.map((v,j)=>k===j?delta:v))/det(vectors)):delta;
-    if(c.axes.some((fixed,k)=>fixed&&Math.abs(displacement[k])>1e-9))throw Error('方向固定が保たれていない結果です。');
+    if(c.axes.some((fixed,k)=>fixed&&(!Number.isFinite(displacement[k])||Math.abs(displacement[k])>1e-9)))throw Error('方向固定が保たれていない結果です。');
   }for(const group of data.rigidGroups||[])for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const distance=(a,b)=>Math.hypot(...a.map((v,k)=>v-b[k]));if(Math.abs(distance(p[group[i]],p[group[j]])-distance(data.images[0][group[i]],data.images[0][group[j]]))>1e-6)throw Error('剛体原子団の形状が保たれていません。');}}}
   const det=a=>a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1])-a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])+a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0]);
   const near=(a,b,tol=1e-8)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>Array.isArray(x)?near(x,b[i],tol):Number.isFinite(x)&&Math.abs(x-b[i])<=tol);
@@ -36,7 +57,7 @@
     if(mode==='ab'&&(!near([scales[0]],[scales[1]])||Math.abs(scales[2]-1)>1e-8))throw Error('ab面の相似伸縮条件が不正です。');
     if(['a','b','c'].includes(mode)&&scales.some((v,i)=>i!=='abc'.indexOf(mode)&&Math.abs(v-1)>1e-8))throw Error('固定した格子ベクトルが変化しています。');
   }
-  function validateResult(r,data){checkPositions(r.images,data);if(r.trajectory)checkPositions(r.trajectory.images,data);checkCell(r.cell,data);
+  function validateResult(r,data){if(data.rigidGroupImages&&r.rigidGroupImages!==data.rigidGroupImages)throw Error('結果の剛体拘束の周期像条件が入力と一致しません。');checkPositions(r.images,data);if(r.trajectory)checkPositions(r.trajectory.images,data);checkCell(r.cell,data);
     if(data.cellOptimization?.mode&&data.cellOptimization.mode!=='fixed'){
       if(JSON.stringify(r.cellOptimization)!==JSON.stringify(data.cellOptimization)||!Array.isArray(r.trajectory?.cells)||r.trajectory.cells.length!==r.trajectory.images.length)throw Error('セル最適化の条件・格子履歴が一致しません。');
       r.trajectory.cells.forEach(c=>checkCell(c,data));if(!near(r.cell.vectors,r.trajectory.cells.at(-1).vectors))throw Error('最終セルと履歴が一致しません。');

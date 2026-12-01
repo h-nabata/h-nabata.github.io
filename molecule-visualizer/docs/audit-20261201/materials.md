@@ -57,7 +57,9 @@
 | 直接接続のUMA、omol | 非周期分子・有限鎖。電荷・多重度を指定 | 非対応 | 入力契約を検査。正式な重みでの実行は未検証 |
 | 直接接続のUMA、omat | 3方向周期の無機材料。金属・イオン結晶が候補。欠陥・ガラス・界面は追加の精度検証が必要 | 3方向周期のセルMIN・圧力測定・等方NPT | ASEに置換した接続試験。UMAによる材料予測値は未測定 |
 | 直接接続のUMA、omc | 3方向周期の分子結晶。永久鎖を持つ結晶や液体に対する精度は別途検証が必要 | 3方向周期のセルMIN・圧力測定・等方NPT | タスク選択・接続条件を検査。重みを使った検証は未実施 |
-| 直接接続のUMA、oc20 | 触媒表面・吸着種用。ブリッジでは真空付き3方向周期スラブ。OC20の学習対象には酸化物・陽に扱う溶媒が含まれない | 固定セル | MgO／水をoc20の検証例にはしていない。重みを使った検証は未実施 |
+| 直接接続のUMA、oc20 | 触媒表面・吸着種用。面内2方向周期または真空付き3方向周期スラブ。OC20の学習対象には酸化物・陽に扱う溶媒が含まれない | 固定セル | MgO／水をoc20の検証例にはしていない。重みを使った検証は未実施 |
+| 直接接続のUMA、oc22・oc25 | 酸化物の触媒表面（oc22）、触媒・溶媒界面（oc25）。UMA-S 1.2系で面内2方向周期または真空付き3方向周期 | 固定セル | モデル版・タスク・周期軸の入力検査。学習済み重みは未検証 |
+| 直接接続のUMA、odac | MOFへのCO₂・水の吸着。3方向周期セル | 固定セル | 入力検査。学習済み重みは未検証 |
 | llmlip.rs、MACE-MP-0b3 | 変換済みモデルが支持する元素と境界条件。MPTrj由来の材料用モデル | 選択したモデルが応力を返す場合に3方向周期のセルMIN・圧力測定・等方NPT | 実際の重みでCu、NaCl、水／MgO、シリカガラスを評価。Cuの[可変セルMINと短時間NPT](md-cell.md)も実行 |
 | llmlip.rs、その他のモデル | 元素・電荷・スピン・境界条件・数値精度が個々の重み・head・実装で異なる | モデルの応力実装および3方向周期が必要 | MACEの試験値を他のモデルには外挿できない |
 | LAMMPS、ASE EMT/LJ | Cu、液体Ar、シリカ、非晶性PEの比較・構造作製に使用 | 本表ではアプリ外の参照計算 | 個別の定量結果を本文に記した |
@@ -115,3 +117,10 @@ python molecule-visualizer/scripts/compare_mace_materials.py \
   --source-checkpoint /path/to/mace-mp-0b3-medium.model \
   --converted-model /path/to/mace-mp0b.e3rs
 ```
+
+
+### UMAの周期系で追加した試験
+
+FAIR Chemistry 2.26.0とPyTorch 2.13のCPU版で、UMAの小規模なネットワークに固定乱数種で初期化した重みを読み込んだ。Siバルク（8原子、omat）でNVE初期圧力とエネルギーの体積差分が0.001 eV/Å³以内で一致した。O/Cu(111)（13原子、oc20）では面内の格子並進によるエネルギー・力の差がそれぞれ0.0001 eV、0.0001 eV/Å以内であり、非周期軸方向の移動ではエネルギーが変化した。固定した下側2層がCI-NEBの全イメージで動かないことも検査した。Chromiumからそれぞれの構造を読み込み、タスクを明示的に選択し、実行結果にタスク名と重みのSHA-256が記録されるまでを確認した。これらは入出力・微分・周期処理の試験である。学習済みUMA-Sによる結晶の構造、吸着エネルギー、拡散障壁の精度は未検証である。
+
+初期構造は[変位を加えたSi](../../examples/materials/uma-silicon.xyz)と[O/Cu(111)のfcc・hcp吸着点](../../examples/materials/uma-oxygen-cu111.xyz)に収録した。承認済み重みを用意した環境では `python molecule-visualizer/tests/benchmark_uma_periodic.py --model uma-s-1p2p1 --checkpoint /path/to/uma-s-1p2p1.pt --json uma-report.json` で、モデル配布元のチェックサム、力・応力の有限差分、構造緩和、固定層を含むCI-NEBを検査できる。[モデルの版とタスク](https://facebookresearch.github.io/fairchem/uma-changelog/)・[公式チェックポイント](https://huggingface.co/facebook/UMA)
