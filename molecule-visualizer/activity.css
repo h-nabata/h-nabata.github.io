@@ -3,11 +3,12 @@
   grid-template-columns: minmax(15rem, 1.65fr) minmax(7rem, .74fr) minmax(9rem, 1.06fr) minmax(9rem, 1fr);
   align-items: start;
   margin: 0 0 .875rem;
-  padding: .75rem 0;
+  padding: .55rem 0;
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: .65rem;
+  border-top: 0;
+  border-radius: 0 0 var(--mv-radius, .65rem) var(--mv-radius, .65rem);
 }
 .mv-activity > div { min-width: 0; padding: 0 1rem; }
 .mv-activity > div + div { border-inline-start: 1px solid var(--border); }
@@ -38,13 +39,31 @@
 #activityConnection[data-state="connected"] { color: #09645e; }
 .mv-app #engineActivityStatus { margin: 0; max-height: 2.9em; overflow: auto; color: #24585a; font-size: .86rem; line-height: 1.45; font-weight: 600; }
 #engineDialog:not(:modal) #engineActivityStatus { display: none; }
-@media (max-width: 860px) {
-  .mv-app .mv-activity { grid-template-columns: repeat(3,minmax(0,1fr)); row-gap: .65rem; }
-  .mv-activity .mv-activity-primary { grid-column: 1 / -1; border-block-end: 1px solid var(--border); padding-bottom: .65rem; }
-  .mv-activity .mv-activity-primary + div { border: 0; }
+@media (max-width: 870px) {
+  .mv-app .mv-activity { grid-template-columns: minmax(13rem, 1.25fr) minmax(8rem, 1fr) minmax(6rem, .7fr); }
+  .mv-activity .mv-activity-editor { display: none; }
 }
-@media (max-width: 450px) {
+@media (max-width: 565px) {
+  .mv-app .mv-activity {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    align-items: baseline;
+    margin-block-end: .625rem;
+    padding-block: .45rem;
+  }
   .mv-activity > div { padding-inline: .55rem; }
-  .mv-activity dt { font-size: .75rem; }
-  .mv-activity dd { font-size: .86rem; }
+  .mv-activity .mv-activity-primary dt,
+  .mv-activity .mv-activity-method {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mv-activity .mv-activity-primary strong { font-size: .8125rem; }
+  .mv-activity > div:last-child { max-width: 43vw; }
+  .mv-activity > div:last-child dt { padding-inline-end: .25em; }
+  .mv-activity > div:last-child dt,
+  .mv-activity > div:last-child dd { display: inline; font-size: .75rem; }
 }

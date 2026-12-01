@@ -22,6 +22,31 @@ test('TV editor round trip with both header counts, Unicode whitespace, and tria
  P.lowerTriangular(s);const v=s.metadata.cell.vectors;close(v[0][1],0);close(v[0][2],0);close(v[1][2],0);P.fractional(P.xyz(s.atoms[0]),s.metadata.cell).forEach((x,i)=>close(x,before[i]));close(Math.hypot(...P.xyz(s.atoms[0]).map((x,i)=>x-P.xyz(s.atoms[1])[i])),d);
 });
 
+test('XYZ editor aligns atom and TV decimals and preserves numeric precision',()=>{
+ const input='3\nSlab Lattice="7.5 0 0 1.2 6.23456789012345 0 .000000000000123 0 12.1" pbc="T T F" Properties=species:S:1:pos:R:3:tag:I:1\n'
+   +'Cl -123.45678901234567 1.2e-20 2.34 1\nO 3.25 -1.23456789 0 2\nH 0 14.125 -0.05 3\n';
+ const state=IO.parseXYZToState(input), formatted=P.editorText(state);
+ const rows=formatted.trimEnd().split('\n').slice(2);
+ assert.equal(rows.length,6);
+ const decimalColumns=row=>[...row.matchAll(/-?\d+\.\d+(?:e[+-]?\d+)?/g)]
+   .map(token=>token.index+token[0].indexOf('.'));
+ for(const row of rows)assert.deepEqual(decimalColumns(row),decimalColumns(rows[0]));
+ assert.match(formatted,/1\.200000e-20/);
+ assert.match(formatted,/\b2\.340000\b/);
+ const copy=IO.parseXYZToState(formatted);
+ assert.deepEqual(copy.atoms.map(P.xyz),state.atoms.map(P.xyz));
+ assert.deepEqual(copy.metadata.cell,state.metadata.cell);
+ assert.equal(copy.atoms[0].xyzExtras.tag.values[0],'1');
+ assert.match(IO.stateToXYZText(state),/^O 3\.2500000000 -1\.2345678900 0\.0000000000 2$/m);
+
+ const coordinatesOnly=P.editorText(state,false);
+ const headerless=IO.parseXYZToState(coordinatesOnly);
+ assert.deepEqual(headerless.atoms.map(P.xyz),state.atoms.map(P.xyz));
+ assert.deepEqual(headerless.metadata.cell.vectors,state.metadata.cell.vectors);
+ assert.equal(headerless.atoms[0].xyzExtras.tag,undefined);
+ assert.equal(state.atoms[0].xyzExtras.tag.values[0],'1');
+});
+
 test('short polymer repeats expose both bonded images, with skew and partial periodicity',()=>{
   const vectors=[[7.4,0,0],[.4,4.9,0],[.2,0,2.534]];
   const delta=[.74,.58,1.267];

@@ -357,23 +357,56 @@
     }
     return columns;
   }
-  function toXYZ(s,includeMasks=true){
-    const c=s.metadata.cell,extras=s.atoms[0]?.xyzExtras||{},keys=Object.keys(extras);
+  function xyzExtraColumns(s){
+    const extras=s.atoms[0]?.xyzExtras||{},keys=Object.keys(extras);
     if(s.atoms.some(a=>JSON.stringify(Object.keys(a.xyzExtras||{}))!==JSON.stringify(keys)))throw Error('拡張XYZの追加列が原子間で一致しません。プロジェクト形式で保存してください。');
-    const columns=keys.map(name=>({name,type:extras[name].type,size:extras[name].values.length,values:a=>a.xyzExtras[name].values}));
-    if(includeMasks)columns.push(...moveMaskColumns(s));
+    return keys.map(name=>({name,type:extras[name].type,size:extras[name].values.length,values:a=>a.xyzExtras[name].values}));
+  }
+  function xyzComment(s,columns,extendedCell){
+    const c=s.metadata.cell;
     let title=String(s.metadata.title||'').replace(/[\r\n]/g,' ');
-    if(c)title+=` Lattice="${c.vectors.flat().map(String).join(' ')}" pbc="${c.pbc.map(x=>x?'T':'F').join(' ')}"`;
-    if(c||columns.length)title+=' Properties=species:S:1:pos:R:3'+columns.map(x=>`:${x.name}:${x.type}:${x.size}`).join('');
+    if(c&&extendedCell)title+=` Lattice="${c.vectors.flat().map(String).join(' ')}"`;
+    if(c&&(extendedCell||c.pbc.some(x=>!x)))title+=` pbc="${c.pbc.map(x=>x?'T':'F').join(' ')}"`;
+    if((c&&extendedCell)||columns.length)title+=' Properties=species:S:1:pos:R:3'+columns.map(x=>`:${x.name}:${x.type}:${x.size}`).join('');
+    return title.trim();
+  }
+  function toXYZ(s,includeMasks=true){
+    const columns=xyzExtraColumns(s);
+    if(includeMasks)columns.push(...moveMaskColumns(s));
     const rows=s.atoms.map(a=>[a.element,...xyz(a).map(x=>x.toFixed(10)),...columns.flatMap(col=>col.values(a))].join(' '));
-    return [s.atoms.length,title.trim(),...rows].join('\n')+'\n';
+    return [s.atoms.length,xyzComment(s,columns,true),...rows].join('\n')+'\n';
+  }
+  function editorCoordinate(value){
+    const [mantissa,exponent]=String(value).split('e');
+    const [integer,fraction='']=mantissa.split('.');
+    // Keep the shortest round-trip representation, adding zeroes for readable columns.
+    return [integer,'.'+fraction.padEnd(6,'0')+(exponent?'e'+exponent:'')];
   }
   // GRRM-style editor: TV rows are cell vectors, never atoms.
   function editorText(s,header=true){
-    const copy=M.cloneEditableState(s),c=copy.metadata.cell;copy.metadata.cell=null;
-    const lines=toXYZ(copy,false).split('\n').slice(0,-1);
-    if(c)lines.push(...c.vectors.map(r=>'TV '+r.map(x=>x.toFixed(10)).join(' ')));
-    return (header?lines:lines.slice(2)).join('\n')+'\n';
+    // Without a comment line an extra-column schema cannot be specified.
+    const columns=header?xyzExtraColumns(s):[];
+    const rows=s.atoms.map(atom=>({symbol:atom.element,values:xyz(atom).map(editorCoordinate),
+      extras:columns.flatMap(column=>column.values(atom))}));
+    if(s.metadata.cell)for(const vector of s.metadata.cell.vectors)
+      rows.push({symbol:'TV',values:vector.map(editorCoordinate),extras:[]});
+
+    let symbolWidth=0;
+    const integerWidths=[0,0,0], fractionWidths=[0,0,0];
+    for(const {symbol,values} of rows){
+      symbolWidth=Math.max(symbolWidth,symbol.length);
+      values.forEach(([integer,fraction],axis)=>{
+        integerWidths[axis]=Math.max(integerWidths[axis],integer.length);
+        fractionWidths[axis]=Math.max(fractionWidths[axis],fraction.length);
+      });
+    }
+    const lines=header?[String(s.atoms.length),xyzComment(s,columns,false)]:[];
+    for(const {symbol,values,extras} of rows){
+      const coordinates=values.map(([integer,fraction],axis)=>
+        integer.padStart(integerWidths[axis])+fraction.padEnd(fractionWidths[axis]));
+      lines.push([symbol.padEnd(symbolWidth),...coordinates,...extras].join(' ').trimEnd());
+    }
+    return lines.join('\n')+'\n';
   }
   function lowerTriangular(s){
     const c=s.metadata.cell;if(!c)throw Error('まずTVを3行、または単位格子ダイアログで格子を指定してください。');

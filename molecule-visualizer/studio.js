@@ -74,7 +74,7 @@
       if(!$('chemDialog').open)throw Error('3D生成を中止しました。');
       const result=await convert(input,fromSmiles?'smi':'mol','mol',true);
       // Import generated coordinates together with isotopes, stereo, radicals and mappings.
-      const next=IO.parseMolToState(result);next.metadata.title=fromSmiles?'SMILES → 3D':'Ketcher → 3D';next.metadata.sourceFormat=fromSmiles?'smiles':'ketcher';
+      const next=IO.parseMolToState(result);next.viewSettings={...state().viewSettings};next.metadata.title=fromSmiles?'SMILES → 3D':'Ketcher → 3D';next.metadata.sourceFormat=fromSmiles?'smiles':'ketcher';
       if(fromSmiles)next.metadata.sourceSmiles=smiles;
       $('chemDialog').close();app().change('SMILES / Ketcher 3D',()=>next,true);
       // Keep an unapplied draft available without hiding the newly generated coordinates.
@@ -86,9 +86,9 @@
   function init(){
     ready=true;
     // Camera, display and sizing controls may be used throughout playback.
-    // The two geometry actions in the view menu still pause on the displayed frame.
-    const viewControl=target=>target.closest('#viewportTools, #viewerResizeHandle, #btnFullScreen')&&
-      !target.closest('#btnCenterOrigin, #btnDataDock');
+    // Moving atoms or leaving the viewer for coordinate editing still pauses playback.
+    const viewControl=target=>target.closest('.mv-viewport-bar, #viewportTools, #viewerResizeHandle, #btnFullScreen')&&
+      !target.closest('#btnCenterOrigin');
     document.querySelector('.mv-app').addEventListener('pointerdown',e=>{
       if(!timer||viewControl(e.target)||e.target.closest('.mv-trajectory'))return;
       // The canvas has already classified this gesture before it bubbles here.
@@ -120,7 +120,13 @@
     $('frameRange').addEventListener('input',()=>{stop();frame(Number($('frameRange').value));});
     bind('framePlay',()=>timer?stop():play());
     bind('rotateSelection',rotateSelection);
-    bind('btnFullScreen',async()=>{const el=document.querySelector('.mv-app');if(document.fullscreenElement)await document.exitFullscreen();else await el.requestFullscreen();});
+    const studio=document.querySelector('.mv-app'), fullscreenButton=$('btnFullScreen');
+    bind('btnFullScreen',async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await studio.requestFullscreen();});
+    document.addEventListener('fullscreenchange',()=>{
+      const active=document.fullscreenElement===studio;
+      fullscreenButton.setAttribute('aria-pressed',String(active));
+      fullscreenButton.title=active?'全画面表示を終了':'全画面';
+    });
 
     bind('btnKetcher',openChem);
     bind('chemReadSmiles',async()=>{await(await ketcher()).setMolecule($('smilesText').value.trim());message('SMILESを描画しました。');});

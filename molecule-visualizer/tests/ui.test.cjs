@@ -91,6 +91,57 @@ test('display preferences tolerate malformed, partial and blocked browser storag
  nodes.get('xyzHeader').checked=false;nodes.get('xyzHeader').fire('change');
  assert.equal(nodes.get('engineLive').checked,false);assert.match(nodes.get('dataText').value,/^O /);
 });
+test('element and number labels are independent, persist in projects, and survive coordinate-only imports',()=>{
+ const {MV,nodes,win,storage}=boot(),app=MV.App,r=app.renderer();
+ const elements=nodes.get('btnToggleElement'),numbers=nodes.get('btnToggleIndex');
+ const draws=[];
+ r.ctx.fillText=text=>draws.push(text);
+ const drawnBy=button=>{draws.length=0;button.click();return draws.slice().sort();};
+ assert.equal(elements.attrs['aria-pressed'],'false');
+ assert.equal(numbers.attrs['aria-pressed'],'false');
+ assert.deepEqual(drawnBy(elements),['H','H','O']);
+ assert.deepEqual(drawnBy(numbers),['1 O','2 H','3 H']);
+ assert.deepEqual(drawnBy(elements),['1','2','3']);
+ assert.equal(nodes.get('btnUndo').disabled,true);
+ win.events.pagehide[0]();
+ const restored=boot(false,false,false,storage);
+ assert.equal(restored.nodes.get('btnToggleElement').attrs['aria-pressed'],'false');
+ assert.equal(restored.nodes.get('btnToggleIndex').attrs['aria-pressed'],'true');
+
+ app.loadText('Ne 1 2 3');
+ assert.equal(numbers.attrs['aria-pressed'],'true');
+ assert.equal(elements.attrs['aria-pressed'],'false');
+ const old=JSON.parse(MV.IO.stateToProjectText(app.getState()));
+ delete old.viewSettings.showElementLabels;
+ app.loadText(JSON.stringify(old));
+ assert.equal(elements.attrs['aria-pressed'],'true');
+ assert.equal(numbers.attrs['aria-pressed'],'true');
+ assert.deepEqual(drawnBy(numbers),['Ne']);
+ assert.deepEqual(drawnBy(elements),[]);
+});
+test('display changes update the active preview and preserve a pending coordinate draft and edit history',()=>{
+ const {MV,nodes}=boot(false,true),app=MV.App,r=app.renderer(),profile=MV.EnergyProfile;
+ const box=nodes.get('dataText'),base=MV.Periodic.snapshot(app.getState()),before=MV.IO.stateToXYZText(app.getState());
+ box.value+='\n';box.fire('input');
+ const draft=box.value;
+ profile.set({title:'labels',kind:'path',energies:[0,1,0],base:()=>base,positions:i=>base.atoms.map(a=>[a.x+i,a.y,a.z])});
+ profile.select(1);
+ const preview=r.state;
+ nodes.get('btnToggleElement').click();
+ nodes.get('btnToggleAxes').click();
+ nodes.get('styleSelect').value='wire';nodes.get('styleSelect').fire('change');
+ assert.equal(r.previewOnly,true);
+ assert.equal(r.state,preview);
+ assert.equal(r.state.atoms[0].x,1);
+ assert.equal(r.state.viewSettings.showElementLabels,true);
+ assert.equal(r.state.viewSettings.showAxes,true);
+ assert.equal(r.state.viewSettings.style,'wire');
+ assert.equal(MV.IO.stateToXYZText(app.getState()),before);
+ assert.equal(nodes.get('btnUndo').disabled,true);
+ profile.restore();
+ assert.equal(box.value,draft);
+ assert.equal(r.state.viewSettings.showElementLabels,true);
+});
 test('right rectangle and Alt gestures transform only target groups with undo',()=>{
  const {MV,nodes,canvas}=boot(),app=MV.App,r=app.renderer();
  const s=MV.IO.parseXYZToState('4\n\nO 0 0 0\nH .95 0 0\nH -.24 .92 0\nHe 6 0 0\n');app.setState(s,false);
@@ -424,7 +475,7 @@ test('coordinate panel follows preview frames and preserves a draft, format and 
  const {MV,nodes}=boot(false,true),app=MV.App,profile=MV.EnergyProfile,box=nodes.get('dataText');
  const before=MV.IO.stateToProjectText(app.getState()),base=MV.Periodic.snapshot(app.getState());
  nodes.get('coordinateFormat').value='xyz';nodes.get('xyzHeader').checked=true;nodes.get('xyzHeader').fire('change');
- const draft=box.value.replace('O 0.0000000000','O 4.0000000000');box.value=draft;box.fire('input');
+ const draft=box.value.replace(/^(O\s+)\S+/m,'$1 4');assert.notEqual(draft,box.value);box.value=draft;box.fire('input');
  const source={title:'coordinate synchronization',kind:'path',energies:[0,1,0],base:()=>base,positions:i=>base.atoms.map(a=>[a.x+i,a.y,a.z])};
  profile.set(source);profile.select(1);
  assert.equal(box.readOnly,true);assert.equal(nodes.get('dataApply').disabled,true);assert.equal(nodes.get('btnDataFile').disabled,true);

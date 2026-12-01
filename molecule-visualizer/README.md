@@ -1,100 +1,95 @@
 # Molecule Studio
 
-分子と周期構造の編集ワークスペース。GitHub Pages上で動作し、構造データの変換と3D生成はブラウザ内で実行します。
+分子や結晶を表示・編集し、必要に応じて手元の計算エンジンへ渡すためのツールです。構造ファイルの読み込み、形式変換、SMILESからの初期3D構造の作成はブラウザ内で行います。
 
-[1.23.0の操作ガイド](./docs/audit-20261201/user-guide.md) ・ [機能別監査と再現手順](./docs/audit-20261201/README.md) ・ [物質別の計算例とバックエンド対応表](./docs/audit-20261201/materials.md)
+[操作ガイド](./docs/audit-20261201/user-guide.md) ・ [機能別の検証と再現手順](./docs/audit-20261201/README.md) ・ [計算エンジンと対象系の対応表](./docs/audit-20261201/materials.md)
 
 ## 固定セルの表面・バルク計算（1.24.0）
 
-[周期計算の操作ガイド](./PERIODIC.md)では、固定層の指定、Li／グラフェンのDS-AFIRから経路緩和への引継ぎ、Γ点振動・TS・IRC、バルク結晶のセル緩和を説明します。
+[周期計算の操作ガイド](./PERIODIC.md)に、固定層の選択、グラフェン上のLi拡散を例にしたDS-AFIRと経路緩和、Γ点振動・TS・IRC、バルク結晶のセル緩和の手順をまとめています。
 
 ## 主な操作
 
-- 「分子動力学（MD）」で現在の構造をNVE・NVT・NPTで時間発展させ、軌跡とエネルギー・温度を確認できます。3種類の熱浴を選択でき、周期系のNPTでは体積・圧力も記録します。接続中の電子状態計算・学習済みモデルと、RDKitのMMFF94・MMFF94s・UFFに対応します。[設定・入力例](./MD.md)
-
-- bridge.py **1.16.0**でCPU配分を計算内容に合わせて調整します。画面では原子・結合表の行再利用、構造比較の必要時生成、円錐角の厳密な再利用を追加しました。長い結果を受信する際の負担と、選択・回転操作中のCPU・メモリ消費を減らします。[測定条件と検証](./AFIR-VALIDATION.md)を参照してください。バックエンド側の改善にはbridge.pyの更新・再起動・再接続が必要です。
-- bridge.py **1.15.0**で、[llmlip.rs（CPU・β版）](./local-engine/README.md#llmlip-cpu)を追加しました。変換済みのローカルモデルを選び、PyTorch・CUDAなしでエネルギー・力を計算し、既存のMIN・AFIR・CI-NEB・LUP・TS・IRC・振動解析へ渡します。モデルごとの対応範囲を確認し、未対応機能は無効化します。
-
-- bridge.py **1.12.0**で、TV固定・相似伸縮・格子角固定・a/b/cのみ・ab同率・cベクトルのみ・全ひずみのセルMINを選択できます。可変セルは3方向周期のFIRE/L-BFGS用です。1.23.0ではtblite、UMAのomat・omc、応力対応のllmlip.rsモデルを選べます。外圧・応力閾値を指定でき、軌跡にフレームごとのセルを保存します。
-- 「拘束一覧」から選択順の2/3/4原子を距離/角度/二面角の固定・スキャンへ指定できます。XYZ成分ごとの原子固定、剛体原子団、重心間距離のみの固定も追加しています。現在値・目標値と有効状態を一覧・描画で確認できます。
-- 段階MIN（FIRE→L-BFGS・停滞回復）、内部状態を保存した途中再開、適応/往復スキャン、2次元ヒートマップ、名前付き条件に対応します。
-- 計算パネルの「計算手順をまとめて実行」でMIN→振動、経路→TS→振動→IRC、配座生成→MIN→重複除去を実行できます。未収束・失敗・中止・振動条件の不一致で後続計算を止めます。PCではパネルを開いたまま分子選択が可能です。[数値処理と対応範囲](./AFIR.md#最適化計算手順の拡張bridgepy-1120)を参照してください。
-
-- 描画エリア下の「セルを削除」で、表示中の構造の格子ベクトルと周期境界条件を削除し、非周期構造にできます。原子のCartesian座標・ID・結合・選択・カメラは保持し、Undo／Redoに対応します。構造列では現在のフレームのみが対象です。未適用の座標編集や計算実行中は削除せず、その旨を表示します。周期セル設定ダイアログの「周期セルを解除」も同じ操作です。
-
-- 「原子団の重心」で選択原子を1つ以上の原子団に登録し、重心の相対位置または絶対位置を固定して緩和できます。内部構造は自由。非周期MIN・AFIR-MIN・緩和スキャン・一括MINに対応し、原子固定・内部座標拘束を併用可能です。bridge.py 1.11.0以降が必要です。[操作と制限](RESEARCH.md#原子団の重心を固定した緩和)を参照してください。
-
-- 「AFIR / 原子団に人工力」と「全原子の座標・構造データ」は、右下を上下にドラッグして高さを調整できます。見出しの「低く」「高く」は80pxずつ調整し、「戻す」で画面サイズに応じた初期の高さへ戻します。タッチ操作・キーボードでもボタンを使えます。内容は各パネル内でスクロールし、見出しと高さの操作は上部に残ります。スクロール端からページ全体へスクロールが連鎖するのを抑えます。高さは同じページ内の表示切替では保持し、再読み込みで初期値に戻ります。座標欄自体の高さ変更と内部スクロールも引き続き使えます。
-- XYZ / 拡張XYZ / 連続XYZ / POSCAR / MOL・SDF V2000 / V3000 / プロジェクトJSONを開く、貼り付ける、ドロップする。
-- ヘッダー表示はチェックボックスで切替可能。XYZ入力はヘッダーを自動判別し、CR/LF/CRLF・Unicode改行、全角/半角スペース・タブを正規化します。原子パネルの大きなXYZテキスト欄で全原子の座標を編集し、「構造へ適用」で反映。同じ原子数・元素順なら形式電荷と手動結合を保持します。入力中の内容は自動更新で上書きされず、「現在の構造を再表示」で破棄して同期できます。「保存 / 書き出し」で現在のXYZ、全フレームXYZ、POSCAR、SDF、プロジェクトを保存。
-- クリックで選択、原子上の右クリックで選択へ追加（選択済みの原子は右クリックで解除）、Shift/Ctrl/⌘で追加選択、ダブルクリックで連結分子を選択。左ドラッグで表示回転、右ドラッグで囲んだ原子を現在の選択へ追加、Alt＋左で選択原子群の平行移動、Alt＋右で重心まわりの回転（未選択時は開始位置の原子・結合の連結部分）、中ボタンドラッグでパン、ホイールでズーム。
-- Mで原子移動、Vで選択、Bで選択原子同士の結合を一括削除、Shift+Bで未接続ペアへ結合を生成。X/Y/Zで移動方向を拘束（同じキーで解除）。矢印でX/Y方向、PageUp/DownでZ方向に0.01 Å移動、Shift併用で0.1 Å。
-- Rで全体表示、Eで隣接選択、Wで分子選択、Deleteで削除、Ctrl/⌘ Zで戻す。キーは描画領域にフォーカスがあるときに使用。
-- 「測定・移動」で距離・角度・二面角、原子団の平行移動・重心まわりの剛体回転。画面にも測定値を表示。
-- 軌跡はフレーム移動・再生・フレームごとの編集・全フレーム書き出しに対応。編集は自動保存されるが、プロジェクトファイルの保存も推奨。
+- **構造を開く。** 「ファイルを開く」「座標を貼り付け」、またはファイルのドラッグ＆ドロップを使います。「新規・サンプル」の「データベースの構造例」では、PubChem3Dの分子6件とCrystallography Open Databaseの結晶7件を選べます。構造名を選び「読み込む」を押すと、同梱した座標を表示します。[収録構造と出典](./examples/database/README.md)
+- **描画を調整する。** 上部のツールバーで元素記号、原子番号、座標軸を個別に表示できます。「視点リセット」は向きと拡大率、表示位置を初期状態に戻します。向きを保って構造を枠内に収める場合は「全体表示」を使います。「棒」「ワイヤー」は結合を中心とした表示です。元素記号と原子番号をオンにすると、対応する原子位置にラベルが残ります。
+- **奥に重なる原子を見る。** 「表示・視点」のスライダーで原子と結合の透明度を別々に調整できます。0%で不透明、100%で透明です。原子の透明度が作用するのは原子球を描くスタイルです。ラベルと選択表示は透明度の設定を受けません。このメニューでXY・XZ・YZ方向、投影方式や描画範囲の高さも変更できます。表示設定はプロジェクトと自動保存に引き継がれます。
+- **座標を編集する。** 「座標編集」を押すと座標欄に移動します。「構造へ適用」で編集を反映し、「現在の構造を再表示」で未適用の変更を破棄します。広い画面では分子ビューの右側、狭い画面では下に座標欄があります。
+- **原子を選ぶ。** クリックで選択し、Shift・Ctrl・⌘を押しながらクリックすると追加できます。原子の右クリックでは選択状態を切り替え、右ドラッグでは矩形内の原子を追加します。連結した分子全体を選ぶにはダブルクリックします。
+- **分子ビューを動かす。** 左ドラッグで回転、中ボタンのドラッグで平行移動、ホイールで拡大・縮小します。Altを押しながら左または右にドラッグすると、選択した原子団を平行移動または重心まわりに回転します。未選択の場合は、ドラッグを始めた位置の原子や結合につながる原子団が対象です。
+- **計測して保存する。** 「測定・移動」で距離・角度・二面角を計測し、原子団を平行移動または重心まわりに回転できます。複数構造はフレームごとに表示・編集できます。「保存 / 書き出し」には現在の構造のXYZ、全フレームのXYZ・SDF、POSCAR、プロジェクトJSONがあります。途中の編集内容を後で再利用するにはプロジェクトJSONを保存してください。
 
 ## AFIR結果の抽出・NEBへの取り込み
 
-計算後の「構造列を保存・抽出」でノード数と抽出方法を指定します。AFIRでは両端点と平滑化前の物理エネルギー最高点を必ず残し、移動平均で判定した極大点も突出量順に優先します。最高点が内部なら最低3ノードです。移動平均の幅は既定5フレーム（1で無効）、極大点の最小突出量は既定0.01 eVです。設定変更に応じて元の曲線・平滑化した曲線・抽出点を表示します。平滑化で元の座標や出力エネルギーは変更しません。
+結果を開き、「構造列を保存・抽出」でノード数と抽出方法を選びます。AFIRの抽出では、両端と平滑化前の物理エネルギーの最高点を残します。最高点が途中にあるときは最低3ノード必要です。残りの候補には、移動平均後の曲線で見つかった極大点を突出量の大きい順に使います。移動平均の幅は既定で5フレーム（1にすると平滑化なし）、極大点の最小突出量は既定で0.01 eVです。曲線を平滑化しても、抽出する座標と書き出すエネルギーは元の値です。
 
-「抽出列を描画へ反映・再生」でFRAMESとグラフに反映できます。「抽出列をNEB入力に取り込む」は3〜20ノードをNEBの条件画面へ渡します。原子ID・セル・電荷・多重度を引き継ぎ、計算は明示的に実行したときだけ開始します。NEBにはAFIRの人工力を加えません。詳細な抽出規則と上限は[AFIR.md](./AFIR.md)を参照してください。
+「抽出列を描画へ反映・再生」で構造列とグラフを確認できます。「抽出列をNEB入力に取り込む」では3〜100ノード、500原子までを渡せます。原子ID、セル、電荷、多重度を引き継ぎます。NEBでは人工項を除いたポテンシャルを使います。計算条件を確認し、実行ボタンを押してください。[抽出規則と制限](./AFIR.md)
 
 ## 描画エリアのショートカット
 
-描画エリアにフォーカスがある場合に使用します。入力欄・選択欄の編集中、IMEの変換中、ダイアログ表示中には適用しません。macOSではCtrlの代わりに⌘も使用できます。
+描画エリアをクリックしてから使います。入力欄・選択欄での編集、IME変換、ダイアログ表示中は適用されません。macOSではCtrlの代わりに⌘も使えます。
 
 | キー | 操作 |
 |---|---|
-| Ctrl+E | 現在の選択原子に直接結合した原子を追加し、結合1本分だけ広げる |
-| Ctrl+W | 選択原子から結合をたどれる全原子を追加する。未選択の別分子は含まない |
-| Ctrl+A | 連結関係にかかわらず全原子を選択する |
-| Ctrl+R | 全原子の選択／未選択を反転する |
-| [ / ] | B側の原子団を結合A–Bまわりに左／右へ5°回転する |
-| , / . | B側の原子団を結合方向に0.1 Å平行移動し、Aへ近づける／Aから離す |
-| Ctrl+Z / Ctrl+Y | 座標編集を元に戻す／やり直す（Ctrl+Shift+Zもやり直し） |
+| V / M | 選択モード／原子移動モード |
+| X / Y / Z | 原子の移動方向を指定します。同じキーで解除します。 |
+| 矢印 / PageUp・PageDown | 矢印でX・Y方向、PageUp・PageDownでZ方向に0.01 Å移動します。Shiftを押すと0.1 Åです。 |
+| R / Delete | 視点をリセット／選択項目を削除 |
+| E / Ctrl+E | 現在の選択に直接結合した原子を加えます。 |
+| W / Ctrl+W | 現在の選択につながる原子をすべて加えます。 |
+| Ctrl+A / Ctrl+R | 全原子を選択／選択を反転 |
+| B / Shift+B | 選択原子間の結合を一括削除／未接続の組に結合を追加 |
+| [ / ] | B側の原子団を結合A–Bまわりに左／右へ5°回転 |
+| , / . | B側の原子団をAに0.1 Å近づける／Aから0.1 Å離す |
+| Ctrl+Z / Ctrl+Y | 直前の編集を取り消す／やり直す。Ctrl+Shift+Zでもやり直せます。 |
 
-結合操作では、結合した2原子を**固定側A、動かす側Bの順**に選びます。A–B結合をグラフから除いたとき、Bからたどれる原子団全体が可動側です。AからBを見る向きで、`[`は左回り、`]`は右回りです。選択順を逆にすると可動側が入れ替わります。回転時のA/Bの座標と結合長、可動原子団内の形、原子ID・結合表を保持します。平行移動ではBも含めて動かし、A–Bの距離だけを0.1 Å変えます。`,` / `.`の代わりに`<` / `>`も使えます。
+結合の回転や伸縮では、結合した2原子を**固定側A、動かす側Bの順**に選びます。A–B結合を切ったと考えたとき、Bとつながる原子が可動側です。回転方向はAからBを見た向きで決まります。回転ではA・Bの座標と結合長を保ち、平行移動ではB側全体を動かしてA–Bの距離を変えます。選択順を逆にすると可動側が入れ替わります。`,`・`.`の代わりに`<`・`>`も使えます。
 
-環内の結合は片側を分離できないため拒否します。可動側に周期境界をまたぐ結合がある場合、軸が定義できない場合、距離が0.1 Å以下になる接近、未適用の座標編集がある場合も、座標・履歴を変更せず理由を表示します。構造最適化ではなく幾何編集です。結合の再推定は自動で行いません。
+環の結合には可動側を定義できません。可動側に周期境界をまたぐ結合がある場合、軸が定義できない場合、原子間距離が0.1 Å以下になる場合、座標欄に未適用の編集がある場合も、理由を表示して操作を止めます。操作が成立した場合は原子IDと結合表を維持し、結合の自動再推定は行いません。
 
-`[`・`]`・`,`・`.`は長押しで反復し、1回の反復につき5°回転／0.1 Å移動します。反復の開始と速度はOSのキーリピート設定に従います。押してから離すまでを一つの編集とし、途中の構造をUndo履歴に追加しません。Ctrl+Zで長押し前の構造へ、Redoで長押し後の構造へ戻せます。キーを押し直した操作は別の履歴です。キーを離したとき、フォーカスを外したとき、タブを切り替えたとき、選択や別の編集操作を始めたときに区切り、長押し中の自動保存も終了時まで待ちます。途中で操作を拒否した場合は、最後に成立した構造を保持し、その長押しの反復を停止します。
-
-Ctrl+E・Ctrl+Rは長押しで反復しません。E・W単独の既存ショートカットも保持し、R単独は視点のリセットです。ブラウザがCtrl+Wをタブ終了として優先する環境では、W単独または「連結分子を選択」を使用してください。ブラウザやOSの予約キーには制限があります（[MDN Keyboard API](https://developer.mozilla.org/en-US/docs/Web/API/Keyboard_API)）。ブラウザ全体のキー設定は変更しません。
+`[`・`]`・`,`・`.`を長押しすると、OSのキーリピートに合わせて5°の回転または0.1 Åの移動を繰り返します。押してから離すまでを一つの編集として自動保存と履歴に反映します。フォーカスを外す、タブを切り替える、選択や別の編集を始める操作でも一区切りになります。途中で処理を続けられなくなった場合は、最後に成立した座標を残します。Ctrl+EとCtrl+Rの長押しでは反復しません。ブラウザがCtrl+Wをタブ終了に割り当てている場合は、W単独か「連結分子を選択」を使ってください。[ブラウザのキー割当て](https://developer.mozilla.org/en-US/docs/Web/API/Keyboard_API)
 
 ## 周期構造
 
-格子ベクトルを行として格納（Å）。a/b/c方向の周期境界、任意の非特異な斜交セルに対応。拡張XYZの`Lattice`、`pbc`、`Properties`を読み書きし、追加列も保持します。追加列の値（force等）は座標編集に追随して再計算しません。
+格子行列の各行が格子ベクトルです。長さの単位はÅです。a・b・cそれぞれの周期方向と、非特異な斜交セルを扱えます。拡張XYZの `Lattice`、`pbc`、`Properties` を読み書きします。力などの追加列も保持するため、座標を変えた後に対応する値が必要なら再計算してください。
 
-POSCARは元素名を含むVASP 5形式、Direct/Cartesian、正スケール/負の体積指定、Selective dynamicsを保持。速度・追加ブロックは情報損失を防ぐため拒否します。F F Fの原子を「原子固定」、一部の軸だけがFの原子を格子方向の拘束として読み込み、「拘束一覧」で表示・解除できます。固定セルMINと緩和スキャンは斜交セルの格子方向にも対応します。POSCARの書き出しには有効な原子・方向固定を反映します。CIFはファイル内に明示された対称操作で単位胞へ展開します。空間群名だけを持つ非P1入力には、対称操作付き、または展開済みのCIFを用意してください。
+POSCARは元素名を持つVASP 5形式を使います。Direct・Cartesian、正のスケール・負の体積指定、Selective dynamicsを読み込めます。速度や追加ブロックのあるファイルは、対応しないデータを失わないよう読み込みを止めます。全方向が `F F F` の原子は「原子固定」、一部だけがFの原子は格子方向の拘束になります。「拘束一覧」で確認と解除ができます。固定セルのMINと緩和スキャンでは斜交セルの方向拘束も使えます。POSCAR出力には有効な原子・方向固定を記録します。
 
-セル編集はCartesian保持または分率座標保持を選択。折り返し、実原子を複製するスーパーセル生成が可能。セル線と軸、境界をまたぐ結合を表示。結合推定は原子対あたり最小像1本で、周期像自身との結合や同じ原子対の複数近接像は対象外です。通常の測定・幾何編集は表示座標を使用し、2原子の最小像距離は別欄に表示します。
+CIFは、ファイルに明示された対称操作で単位胞へ展開します。空間群名だけが記載された非P1の構造には、対称操作付きCIFか展開済みの構造を用意してください。「周期セル・スーパーセル」では、セルを変えるときにCartesian座標と分率座標のどちらを保つか指定できます。折り返しや、原子を複製したスーパーセルの作成も可能です。
+
+描画にはセル枠と周期境界をまたぐ結合も表示します。結合推定では、異なる原子の各組について最小像を1本だけ使います。自己の周期像との結合や、同じ原子対の複数周期像との結合には対応しません。幾何編集と既定の計測は表示座標に基づきます。周期構造で原子を2個選択したときの最小像距離は別欄に表示します。
+
+「セルを削除」は、表示中のフレームから格子と周期条件を外します。Cartesian座標、原子ID、結合、選択、カメラを維持し、Undo・Redoが使えます。未適用の座標編集がある場合と計算中は、先にその状態を解消してください。セル設定ダイアログからも解除できます。
 
 ## Ketcher・SMILES・3D生成
 
-「2D描画 / SMILES」でKetcherを開き、SMILESを描画、描画からSMILES/MOLを保存、現在の非周期3D構造を取り込み。SMILES欄に入力して「SMILES → 3D / XYZ」を押すと、描画ボタンを経由せず3D座標を生成し、原子パネルのXYZ欄で編集・保存できます。「描画中の構造に水素追加 → 3D生成」とともにOpen BabelのUFFを使用します。計算はWeb Worker内で行い、中止・120秒タイムアウトに対応。
+「新規・サンプル」の「2D描画 / SMILES」からKetcherを開きます。SMILESの描画、描画からのSMILES・MOLの保存、現在の非周期3D構造の取り込みができます。「SMILES → 3D / XYZ」では入力したSMILESから直接、「描画中の構造に水素追加 → 3D生成」では作図から、Open BabelのUFFで初期座標を生成します。処理はWeb Workerで行い、中止できるほか、120秒で打ち切ります。生成後は座標欄を同期し、未適用のXYZ入力があれば復元用に残します。
 
-3D生成は初期配座の作成であり、量子化学最適化・配座探索の網羅性を保証するものではありません。金属錯体や未知の力場パラメータは失敗する場合があります。MOL V2000 / V3000の同位体（M ISO / MASS）、ラジカル（M RAD / RAD）、原子・結合の立体指定（parity / CFG）、形式電荷、原子マッピングを原子・結合モデルに保持し、Undo/Redo・プロジェクト・MOL書き出しへ引き継ぎます。V3000のSTEABS/STEREL/STERACも保持します。座標・結合を編集しても立体フラグを自動再判定するわけではないため、化学的な立体整合性はKetcher等で確認してください。Sgroup・多中心結合・抽象的なクエリ原子は現在対象外です。XYZ由来の推定結合は単結合のため、SMILES出力前にKetcherで結合次数・価数を確認してください。周期セルはMOL/SMILESに変換できません。
+ここで得る座標は初期配座です。金属錯体など力場パラメータがない系では生成が失敗する場合があります。配座間の安定性や反応性を調べるときは、対象系に合う計算を別途行ってください。XYZの推定結合は単結合なので、SMILESを出力する前にKetcherで結合次数と価数を確認します。周期セルを持つ構造のMOL・SMILESへの変換は扱いません。
 
-上限：編集2000原子、軌跡200フレームかつ合計100000原子、MOL V2000は999原子・999結合、3D生成200原子。保存はブラウザのlocalStorage容量に依存し、失敗時は画面に表示します。初回Ketcher起動時には約9 MBの圧縮コードを取得します。最新のChrome/Edge/Firefox/Safari（DecompressionStream対応）が必要です。
+MOL V2000・V3000の同位体（M ISO / MASS）、ラジカル（M RAD / RAD）、原子・結合の立体指定（parity / CFG）、形式電荷、原子マッピングは、Undo・Redo、プロジェクト、MOL書き出しに引き継ぎます。V3000のSTEABS・STEREL・STERACも保持します。座標や結合を編集しても立体フラグは自動で再判定しないため、変更後にKetcherなどで確認してください。Sgroup、多中心結合、抽象的なクエリ原子は対象外です。[BIOVIA CTfile仕様](https://discover.3ds.com/sites/default/files/2020-08/biovia_ctfileformats_2020.pdf)
+
+編集の上限は2,000原子、軌跡は200フレームかつ合計100,000原子です。MOL V2000では999原子・999結合、3D生成は200原子が上限です。自動保存できる容量はブラウザに依存し、不足時は画面に表示します。Ketcherは初回起動時に約9 MBの圧縮コードを読み込みます。Chrome・Edge・Firefox・Safariのうち、DecompressionStreamを利用できる版をお使いください。
 
 ## 保守
 
-- `model.js` / `history.js`：状態・履歴
-- `io.js` / `periodic.js`：形式・周期幾何
-- `renderer3dmol.js`：Canvas投影・操作（ファイル名は互換性のため維持）
-- `ui.js` / `studio.js`：基本編集・追加ワークスペース
-- `chem-worker.js`：Open Babel変換
-- `molecule-visualizer_style.css`：`.mv-app`に限定したCSS。上部の色・余白変数を編集
+| ファイル | 担当 |
+|---|---|
+| `model.js`、`history.js` | 構造データと編集履歴 |
+| `io.js`、`periodic.js` | 入出力と周期幾何 |
+| `renderer3dmol.js` | Canvasへの投影と描画操作 |
+| `ui.js`、`studio.js` | 編集画面、周期セル、軌跡、2D・3D連携 |
+| `chem-worker.js` | Open Babelによる変換 |
+| `molecule-visualizer_style.css`、`workspace.css` | `.mv-app`内のスタイルとワークスペースの配色・レイアウト |
 
-`node --test molecule-visualizer/tests/*.test.cjs` で計算・入出力・編集テスト。
-`python molecule-visualizer/scripts/preview.py` でテーマなしプレビュー。
-GitHub Actionsの読み取り専用テストでChromiumによるKetcher・UFF・周期系・モバイル幅を検証します。
+テストは `node --test molecule-visualizer/tests/*.test.cjs`、サイト共通のテーマを外したプレビューは `python molecule-visualizer/scripts/preview.py` で起動します。GitHub Actionsでは、ChromiumでKetcher・UFF、周期系の操作、モバイル画面を確認します。
 
-依存エンジン：Ketcher 3.18.0（Apache-2.0）、Open Babel WebAssembly（Open Babel GPL、ラッパーはMIT）。`vendor/`にライセンスを同梱。取得元は`.github/workflows/molecule-vendor.yml`と`vendor/openbabel/SOURCE.txt`。ワークフローは依存物を成果物として取得するだけで、リポジトリへの自動書き込みは行いません。Ketcher本体は未改変のJSをgzip分割して配信し、`bootstrap.js`で解凍します。
+Ketcher 3.18.0はApache-2.0、Open Babel WebAssemblyは本体がGPL、ラッパーがMITです。ライセンスは `vendor/`、取得元は `.github/workflows/molecule-vendor.yml` と `vendor/openbabel/SOURCE.txt` に記載しています。ワークフローは依存物を成果物として取得します。Ketcherの未改変のJSをgzipで分割し、`bootstrap.js`で解凍します。
 
 ## 座標編集欄のTV（GRRM風）
 
-原子座標の後に次の3行を入力して「構造へ適用」します。単位はÅ、TVは原子や結合の対象になりません。
+XYZを読み込んだ後や座標欄の編集を適用した後は、元素記号とX・Y・Zの列を揃えます。各成分は小数部を最低6桁表示し、元の座標値を保つために必要な桁は残します。入力途中のテキストは、「構造へ適用」または「現在の構造を再表示」を押すまで保ちます。適用時に同じ原子数・元素順であれば、形式電荷と手動結合は維持します。XYZのヘッダーは自動判別し、チェックボックスで表示を切り替えられます。全角・半角スペース、タブ、CR・LF・CRLFやUnicodeの改行にも対応します。
+
+セルを指定するには、原子座標の末尾に格子ベクトルをÅで入力して「構造へ適用」を押します。
 
 ```text
 TV 4.0 0.0 0.0
@@ -102,101 +97,109 @@ TV 1.0 5.0 0.0
 TV 2.0 3.0 6.0
 ```
 
-ヘッダーの有無を切り替えてもTVを表示します。ヘッダーの数は原子数のみ（読み込みではTVを含む行数も受け付けます）。一般の3×3格子も読み込めます。「格子を下三角化」は現在フレームの格子と全原子を同じ直交変換で回転し、距離・分率座標を保持します。左手系の格子はcの対角成分が負になります。TVだけでは周期方向を指定できないため、新規読み込みは3方向周期、座標編集では既存の周期方向を維持します。TVを含まない座標の適用でも既存セルを保持します。解除は周期セルダイアログを使います。通常のXYZファイル保存は互換性のためLattice付き拡張XYZです。
-
-SMILESの3D生成はKetcherの描画更新を待たず、直接Open Babelへ渡します。生成後はダイアログを閉じ、描画を全体表示し、XYZ欄を同期します。未適用XYZがあった場合は「生成前の未適用XYZを復元用に表示」に保持します。
+ヘッダーには原子数だけを書き、TVを除きます。読み込み時にはTVを含む行数も受け付けます。「格子を下三角化」はセルと全原子に同じ直交変換を施し、距離と分率座標を保ちます。左手系の格子ではcの対角成分が負になります。TVだけで新規に読み込むと3方向周期です。既存構造の座標欄で編集する場合は、TVを含めても含めなくても元の周期方向を保ちます。格子を外すときは「セルを削除」を使います。ファイルのXYZ出力は `Lattice` を含む拡張XYZです。
 
 ## MOL座標の直接編集
 
-座標欄にMOL V2000 / V3000全体を貼り付けて「構造へ適用」すると自動判別します。「表示形式」でXYZ + TVとMOL V3000を切り替えられます。MOL入力では座標だけでなく結合と化学属性も更新します。表示形式を切り替える際、未適用の有効な編集は先に適用します。無効な入力は保持し、既存構造を変更しません。「保存 / 書き出し」にはMOL V3000保存もあります。周期格子を含む構造はXYZ + TVを使用してください。
+MOL V2000・V3000のレコードを座標欄に貼り付け、「構造へ適用」を押します。MOLでは原子座標とともに結合・化学属性も更新します。「表示形式」で「XYZ + TV」と「MOL V3000」を切り替えられます。切替時に有効な未適用の編集があれば先に適用し、解釈できない入力はテキスト欄に残して構造を維持します。周期構造では「XYZ + TV」を使います。V2000の質量差はOpen Babel 3.1.1の最頻同位体を基準に読み取ります。[CTfile仕様](https://discover.3ds.com/sites/default/files/2020-08/biovia_ctfileformats_2020.pdf) ・ [Open Babel 3.1.1の元素データ](https://github.com/openbabel/openbabel/blob/openbabel-3-1-1/src/elementtable.h)
 
-フォーマット仕様: https://discover.3ds.com/sites/default/files/2020-08/biovia_ctfileformats_2020.pdf
-V2000質量差の基準質量数: Open Babel 3.1.1 `src/elements.cpp` の最頻同位体（元素データ）。
+<a id="camera-and-editing-additions"></a>
 
-表示回転は画面を基準にした自由回転方式です。横ドラッグは画面の上下方向の軸、縦ドラッグは画面の左右方向の軸、斜めドラッグはその移動方向に直交する画面内の軸まわりに回転します。正規化クォータニオンを累積し、分子や世界座標の上下軸には固定しないため、上下反転を含めて任意の配向へ連続して回せます。表示だけが変化し、原子座標・格子は不変です。XY/XZ/YZ表示で基準配向へ戻せます。原子移動・Alt操作の画面方向変換にも同じ回転の逆変換を使用します。
+### 視点と描画エリアでの編集
 
-回転角はドラッグの移動量に比例し、感度は1 CSS pxにつき0.008 radです。開始位置・画面中心からの距離・パン・ズーム・投影方式によって軸や感度を変えません。従来の「外周で自動的にロールを混ぜる」処理を廃止し、ロールはShift＋左ドラッグの左右移動で明示的に操作します。仮想球面の端点への対応は使わず、上下左右・斜め方向ともドラッグを続ければ360度を超えて何周でも回転できます。ポインターキャプチャで描画領域外の移動も受け付けます（実際の画面端など、OSがポインター移動を止める位置では一度持ち直してください）。
+- ドラッグすると、画面上でドラッグ方向に直交する軸のまわりに視点が回ります。感度は移動1 CSS pxあたり0.008 radです。開始位置、パン、ズーム、投影方式が変わっても同じ感度で回転できます。ドラッグを続けると360°を超えて回せます。画面に垂直な向きで回したいときはShiftを押しながら横にドラッグします。Altを押している場合は原子団の編集が優先されます。
+- XYZ座標軸はCartesian原点から始まり、構造と同じ投影・縮尺で重ねて表示します。原点が視野の外にあれば画面に現れないことがあります。格子ベクトルa・b・cは別の表示です。透視投影では鉛直視野角を10〜90°に設定でき、構造の中心面の縮尺を保ちながら遠近感が変わります。
+- 「重心を原点へ」は登録した原子の質量重心を基準に、全原子を平行移動します。同位体指定があれば質量数を近似質量として使います。周期系でも描画上の周期像は数えず、格子は維持し、原子の折り返しは行いません。操作は取り消せます。[Blue Obeliskの元素データ](https://github.com/openbabel/openbabel/blob/openbabel-3-1-1/src/elementtable.h)
+- 2原子以上を選択してBを押すと、両端が選択に含まれる結合をすべて削除します。Shift+Bで未接続の組すべてに指定の結合を追加します。選択範囲をまたぐ結合は維持します。削除した原子対は自動結合推定から除外され、明示的に結び直すと除外を解除します。新規結合が10,000本を超える場合、未適用の座標編集がある場合、計算中は変更を止めます。選択が0・1原子のときのBは結合モードへの切替です。
+- 「SMILESから生成する構造例」にはインデン、フルオレン、ノルボルネン、アダマンタン、キュバン、アントラセン、ビフェニル、カフェイン、アスピリン、18-クラウン-6があります。初回に各SMILESから水素付きのUFF初期配座を作り、そのページを開いている間は生成済み座標を使います。既定の組成と照合し、生成中の中止と読み込み後のUndoに対応します。生成中に行った新しい編集は上書きしません。
 
-表示コントロールに「XYZ座標軸」「カメラをリセット」「重心を原点へ」を追加。XYZ軸は画面右上の世界座標方向の表示で、周期格子のa/b/cとは独立しています。表示設定はプロジェクトと自動保存に保持します。カメラリセットは向き・ズーム・パンを初期化し全体を収め、原子座標は変更しません。重心は元素の原子量で重み付けし、同位体指定時は質量数を質量の近似として使用します。周期系では登録原子のみ（TV・描画上の周期像を含まない）の重心を使い、格子ベクトルを維持して原子全体を平行移動します。セルへの折り返しは行わず、Undo可能です。無限周期系そのものの重心を定義する操作ではありません。
-質量データ: https://github.com/openbabel/openbabel/blob/openbabel-3-1-1/src/elementtable.h （Blue Obelisk元素データ）。周期系にも通常の分子と同じ連続回転を適用します。
+<a id="lightweight-relaxation"></a>
 
-### Camera and editing additions
+### 「構造を整える」の計算内容
 
-- Shift + left drag (horizontal movement) rolls the camera continuously about its viewing direction. Camera target/position, world coordinates and cell vectors stay fixed; Alt group gestures take precedence. Use Z to constrain atom movement.
-- Projection selector offers the existing orthographic mode and perspective with 10–90° vertical FOV. Target-plane scale is preserved while FOV changes camera distance/perspective strength; wheel remains zoom. XYZ axes now start at the actual Cartesian origin, share atom/cell projection and scale, and can move offscreen when the origin is outside the view. Labels X/Y/Z differ from lattice a/b/c. Axes are a visible overlay, not depth-occluded geometry.
-- With two or more selected atoms, B deletes every bond whose endpoints are both selected. Shift+B adds every missing pair using the bond order/type controls, regardless of distance. Existing bonds and all boundary bonds retain their properties. Both operations preserve atom selection and coordinates, ignore key repeats, and form one undo step. Deleted pairs stay suppressed during automatic bond inference; explicit creation clears suppression for those pairs. A creation exceeding 10,000 new bonds is rejected before editing. B with zero or one selected atom still enters bond mode. Text input, modifiers other than Shift, open dialogs, pending coordinate edits, and active calculations do not trigger a bond edit.
-- Ten complex samples include indene, fluorene, norbornene, adamantane, cubane, anthracene, biphenyl, caffeine, aspirin and 18-crown-6. SMILES are converted with explicit H and UFF by the pinned Open Babel worker on first use, validated against C/H composition and cached for this page session. Loading is cancellable and undoable; concurrent structural edits prevent late results from replacing newer work.
+「構造を整える」は、共有結合半径と結合次数による結合長のばね、角度を近似する1–3距離のばね、近距離での弱い反発を用いて初期座標を調整します。水素の追加、結合表の変更、立体化学の再判定はしません。対象はH、B、C、N、O、F、Si、P、S、Cl、Br、Iの500原子までです。Web Workerで最大300反復、反復時間の目安は1.8秒です。1回の評価にかかった時間によっては延びます。失敗や中止の場合、あるいは処理中に構造が編集された場合は、終了結果で元の構造を上書きしません。周期系の評価には固定セルの最小像を使います。自己の周期像や複数の近接像は含めません。
 
-### Lightweight relaxation
+目的関数の単位は任意です。ねじれ、静電相互作用、明示的な立体拘束を含まないため、大きく動かした場合はキラリティーと平面性を確認してください。金属・イオン結晶など未対応の元素を含む系や、物理的なエネルギーでの最適化には、対象系に対応する計算エンジンを使います。
 
-`relax.js` adjusts existing coordinates with bond-length springs (covalent radii and bond-order factors), ideal 1–3 distance springs for approximate angles, and soft short-range nonbonded repulsion. It never rebuilds coordinates, adds H or changes bonds/chemical metadata. Current bond orders therefore matter; XYZ inference alone cannot identify double/aromatic bonds. Supported elements: H, B, C, N, O, F, Si, P, S, Cl, Br, I; up to 500 atoms. The worker runs at most 300 iterations with an approximately 1.8-second iteration budget (individual evaluations may extend this); it is cancellable, checks for concurrent structural changes, and applies one undoable update. Periodic structures use minimum-image pairs with fixed cell; self-image interactions and multiple images are omitted.
+<a id="structural-text-input-and-generated-trajectories"></a>
 
-This is geometric cleanup, not UFF, an energy in physical units, a conformer search, or quantum optimization. It lacks torsional, electrostatic and explicit stereochemical constraints; verify chirality/planarity after substantial edits. Unsupported elements, including metal/ionic crystals, are explicitly rejected. Status displays reduction of the arbitrary-unit geometric objective. Source coordinates, bonds and cell are retained if processing fails or is cancelled.
+### 複数構造の読み込みと初期経路
 
-### Structural text input and generated trajectories
+ファイル読み込みと座標欄は同じ形式判定を使い、複数構造はフレームとして編集できます。SDFではレコードごとの結合と属性を保ちます。各形式で使える項目は[入出力仕様](./IMPORT-FORMATS.md)を参照してください。結晶の部分占有は追加列として報告します。部分占有を整数占有の構造モデルにするには、サイトの占有を指定してから計算します。
 
-The coordinate editor and file import now share `Formats.parse`. Input format can be selected explicitly in the editor, or detected automatically. Accepted input: XYZ/extXYZ/GRRM TV, MOL V2000/V3000, multi-record SDF, CIF 1.1, PDB (including MODEL), MOL2, VASP 5 POSCAR, Gaussian GJF/COM Cartesian blocks, ORCA inline `* xyz` Cartesian blocks, and the project's JSON format. After importing, the editor displays normalized XYZ/TV or MOL V3000. Multiple structures become editable frames; per-record SDF properties and bonds are preserved. Export supports all-frame XYZ and SDF; project JSON preserves the entire document. SMILES/3D generation remains in the dedicated Ketcher panel.
+下記の生成処理は中止できます。生成の前に未適用の座標を適用するか破棄してください。処理中に構造や生成条件が変わった場合は結果を反映せず、成功した反映は一回のUndoで元に戻せます。
 
-CIF imports cell lengths/angles, fractional or Cartesian atom sites and listed symmetry operations, expands the unit cell, and deduplicates equivalent positions. Coordinates with standard uncertainties and quoted/semicolon values are handled. Non-P1 files without explicit symmetry operations are rejected rather than silently losing symmetry. P1/unspecified symmetry without operations uses identity. Partial occupancies are retained as extXYZ columns and surfaced as a warning; this is not a disorder-resolution algorithm. CIF 2.0 compound values, superspace and space-group lookup by number/name alone are not implemented. PDB reads blank/A alternate locations, infers geometry bonds and respects CONECT; it does not expand biological assemblies or symmetry. MOL2 partial charges are retained as extra columns, not confused with formal charges. Quantum input readers import Cartesian coordinates, charge and multiplicity only; external `xyzfile`, Z-matrices and multi-job Link1 inputs are rejected. Units=Bohr is converted to Å.
+- **配座・配向を生成**
+  整数シードを指定し、1〜20構造を作ります。配座の生成では非環式単結合と条件を満たす環の単結合を使い、アミド結合から始まる回転や強い原子の重なりを除きます。ねじれの生成は非周期の500原子までで、原子順と結合長を保ちます。配向は一様な回転を分子の幾何中心まわりに与えます。周期構造では原点まわりに原子とセルを一緒に回します。配向の上限は2,000原子です。重複や衝突を除く処理、または8秒の探索上限により、生成数が指定より少なくなる場合があります。必要なら後段でエネルギー評価を行います。
+- **初期経路を作る**
+  元素順と原子数が一致する2構造を用意します。同元素の入替えと構造の重ね合わせは行わないため、原子の対応と向きは事前に揃えます。端点を含めて2〜20像で、Cartesian補間は2,000原子、距離補間は300原子までです。距離補間では、端点間で補間した原子対距離に近づけ、隣接像の平滑化とCartesian座標への弱い拘束を加えます。距離の重みは目標距離の逆4乗（距離の下限0.5 Å）です。全3N成分の勾配と初期ゆらぎを経路接線に直交する方向に投影します。更新幅は像ごとに一つの係数で調整し、各更新周回では周回の前に得た隣接像の座標を参照します。接線方向のばねや像の再配置は使いません。最大250周回、または目安6秒で打ち切ります。計算した像はポテンシャル面上の最小エネルギー経路を求めるための初期値です。端点を保持し、途中の結合は再推定します。近接した原子があれば表示します。周期系では同じ格子・周期条件を使い、原子対距離を最小像で評価します。終点は、選んだ場合に限り近い周期像へ移します。自己の周期像は距離評価に含めません。[対間距離を使った初期経路の文献](https://arxiv.org/abs/1406.1512)
 
-`generation.js` / `generation-worker.js` implement two bounded background operations. Both are cancellable and applied as a single undoable update; stale results never replace changed structures or edited generation inputs. Current unapplied coordinate drafts must be applied/reset first.
+<a id="local-energy-engines-and-path-relaxation"></a>
 
-- Random structures: 1–20 candidates with a reproducible integer seed. Non-ring single-bond torsions and eligible ring crankshaft moves are sampled; amide C–N bonds are excluded and severe nonbonded clashes are rejected. Bond lengths and atom file order are preserved. Ring moves retain closure and bound angle deviations (see below). Energetic ranking and exhaustive conformer search are not included. Rigid orientations use uniform unit quaternions (Haar rotations), about the molecular centroid; for periodic orientation-only sampling the atoms and cell rotate together about the origin. Torsion modes: up to 500 atoms, nonperiodic only. Orientation: up to 2000 atoms. Failed clash/duplicate sampling or the 8-second sampling budget may yield fewer candidates, reported explicitly.
-- Reaction initial paths: two single structures with identical element sequence and atom count; no automatic permutation of equivalent atoms. 2–20 images including exact input endpoints by default. Cartesian linear interpolation supports up to 2000 atoms. Distance interpolation supports up to 300 atoms, minimizing weighted deviations from interpolated endpoint pair distances with weak neighboring-image smoothing and a Cartesian tether; weights are inverse fourth powers of target distances (floored at 0.5 Å). The full 3N gradient (including smoothing/tether terms) and seeded symmetry-breaking perturbations are projected perpendicular to the local geometric tangent. Actual updates use a common scalar per image, and each sweep uses frozen neighboring coordinates. No parallel spring or reparametrization is applied. Up to 250 sweeps / a 6-second sweep budget; this is inspired by pair-distance interpolation, **not an IDPP-NEB implementation or an energy/force calculation**. Endpoint coordinates remain untouched. Identical endpoints remain identical. Intermediate bonds are inferred per frame; endpoint bonds and properties are retained. Near contacts are reported. Periodic endpoints must have the same cell/PBC; pair distances use minimum images, and an optional shortest-image interpolation maps the final endpoint to a periodic equivalent. Self-image interactions are not included. No automatic alignment is performed, so orient nonperiodic endpoints consistently before generating.
+## ローカルエンジンでの計算
 
-References for the structural readers and interpolation concept:
-- [IUCr CIF 1.1 specification](https://www.iucr.org/what-we-do/digital-standards/cif/cif1)
-- [wwPDB 3.3 coordinate records](https://www.wwpdb.org/documentation/file-format-content/format33/sect9.html)
-- [Smidstrup et al., Improved initial guess for minimum energy path calculations (2014)](https://arxiv.org/abs/1406.1512)
+手元で `bridge.py` を起動し、計算パネルの「エンジン接続」にURLとTokenを指定します。Tokenは保存しません。単点、MIN、AFIR、経路緩和、振動、MDの中から、接続したポテンシャルが扱える手法を選びます。tbliteは非周期と3方向周期、公式g-xTBは非周期に対応します。llmlip.rsは変換済みのモデルをCPUで読み込み、PyTorch・CUDAを必要としません。モデルごとの元素、周期条件、応力などの対応範囲を確認してください。[起動手順と計算条件](./local-engine/README.md) ・ [llmlip.rs](./local-engine/README.md#llmlip-cpu)
 
-## Local energy engines and path relaxation
+NEB・CI-NEBなどの経路計算を使う場合は、対象手法で選べる端点条件を確認します。構造は「適用」を押すまでプレビューとして表示し、適用時も原子順とセルを保ちます。結果はJSONで保存できます。分子動力学では、NVE・NVT・NPTと、対応する3種類の熱浴を選べます。周期系のNPTでは体積と圧力も記録します。MDで使えるモデルにはRDKitのMMFF94・MMFF94s・UFFも含みます。[MDの設定と入力例](./MD.md)
 
-See [the setup and numerical guide](local-engine/README.md). The new external-engine panel supports authenticated localhost jobs with tblite (including fixed cells) and the official `xtb --gxtb --grad` binary (nonperiodic), single-point energies/forces, single-structure optimization, strict perpendicular path relaxation, NEB and optional CI-NEB. Endpoints stay fixed. Results are reviewed before applying, preserve atom order and cell, and support Undo and JSON export. Tokens are never persisted. The helper must be started explicitly by the user; this GitHub Pages site cannot execute a native binary by pathname alone.
+拘束やセルを変える計算では次の設定を確認します。
 
-Tests: `python -m unittest discover -s molecule-visualizer/tests -p 'test_*.py' -v` after installing `local-engine/requirements.txt` and `tblite`. `tests/engine-browser.cjs` covers the real local-service connection, energy display, stale-result protection, fixed-cell path application, frame navigation, Undo, and the mobile local-UI fallback.
+- 「拘束一覧」では、原子を2・3・4個選んだ順に距離・角度・二面角を指定し、固定やスキャンを行えます。XYZ成分ごとの原子固定、剛体原子団、原子団の重心間距離の固定のほか、拘束値と現在値の確認もできます。
+- 「原子団の重心」で原子団を登録し、原子団内を動ける状態で重心の相対位置または絶対位置を固定できます。非周期系と固定セルの周期系でMIN、AFIR-MIN、緩和スキャン、一括MINに使え、原子固定と内部座標拘束を併用できます。bridge.py 1.11.0以降が必要です。[重心拘束の設定](./RESEARCH.md#原子団の重心を固定した緩和)
+- 可変セルMINは3方向周期のFIREまたはL-BFGSを使います。許す変形は相似伸縮、格子角固定、a・b・cの個別方向、ab同率、cベクトルのみ、全ひずみから選択できます。格子を変えない場合はTV固定です。bridge.py 1.12.0で追加され、1.23.0ではtblite、UMAのomat・omc、応力対応のllmlip.rsモデルを選べます。外圧と応力閾値を指定し、軌跡の各フレームにそのセルを保存します。
+- MINではFIREからL-BFGSへの段階切替、停滞からの回復、保存した内部状態からの再開を設定できます。スキャンでは適応・往復スキャンや2次元ヒートマップを使えます。「計算手順をまとめて実行」では、MIN→振動、経路→TS→振動→IRC、配座生成→MIN→重複除去を順に実行できます。途中で未収束、失敗、中止、振動の条件が合わない場合は後続の計算を止めます。[計算手順と対応範囲](./AFIR.md#最適化計算手順の拡張bridgepy-1120)
 
-## Ring conformers and persistent measurements
+「座標データ」と「AFIR / 原子団に人工力」の右下をドラッグすると、各欄の高さを変更できます。見出しのボタンでは80pxずつ調整でき、高さを初期値に戻せます。高さは表示タブを切り替えても維持し、ページ再読み込みで初期値に戻ります。
 
-- Random conformer generation now includes ring single bonds by default. A correlated crankshaft move rotates a graph component about two ring atoms; all bonds crossing the component end on that axis. This preserves every bond length and ring closure exactly, including attached hydrogens and substituents. Moves introducing more than 20° deviation from any starting bond angle, strong nonbonded overlap, or inversion of a nonplanar local center are rejected. The maximum attempted crankshaft angle is adjustable (1–90°, default 30°). At most 24 local attempts per proposal, the existing 8-second sampling budget and maximum 20 structures remain.
-- Aromatic/multiple bonds, amide links and short sp²-like C–C bonds in XYZ are protected. Only graph components with two independent paths between the anchors are moved; rotating a whole ring rigidly does not count as a ring conformer. Some small rings, fused rings and rigid cages have no eligible moves. This is geometric initial sampling, not exhaustive conformer enumeration or an energy-weighted distribution. Bond orders should be verified, particularly with XYZ. No unsupported ring flexibility is silently fabricated. Periodic conformer changes retain the existing requirement to extract a nonperiodic molecular structure first.
-- Frame changes preserve the ordered atom selection by **File-order** (including nonconsecutive indices). Atom IDs can differ between frames. Missing indices are omitted with a notice. A selected distance/angle/dihedral updates immediately while stepping or playing frames. Four selected atoms also enable point-to-plane distance and cone angle; six enable plane-to-plane distance.
-- “この計測を固定” keeps up to 64 measurements after deselection. Dashed guides, planes and labeled values follow the current atom coordinates and camera; values are also available in the persistent table. Click a table entry to select its atoms, remove entries individually, or use “固定表示を全解除”. Pin changes support Undo. The project JSON and local autosave preserve definitions; XYZ and MOL do not embed them. Definitions are document-wide, not independently copied into each trajectory snapshot.
-- Pins identify File-order across frames and bind to IDs when a frame is visited, so later deletion/reordering in that frame cannot silently switch the measured atom. Missing atoms, changed element identities or degenerate geometry are displayed as undefined, without retaining an old value. Newly imported unrelated structures clear the old document's pins. Random structures with the same atom order and external-engine results carry compatible pins forward.
-- “全フレームの計測値をCSV保存” downloads one row per frame and value/status columns for each pinned measurement. It includes the current frame's edits, signed dihedrals, original target indices, units and undefined-value reasons. UTF-8 BOM supports Japanese labels in Excel; text cells are escaped against spreadsheet formulas.
+Python側は、`local-engine/requirements.txt` とtbliteを導入してから `python -m unittest discover -s molecule-visualizer/tests -p 'test_*.py' -v` で試験できます。`tests/engine-browser.cjs` は実サービスへの接続、エネルギー表示、同じ入力に対する結果の適用、固定セルの経路、軌跡の表示、Undo、モバイル画面を確認します。
 
-### Measurement conventions
+<a id="ring-conformers-and-persistent-measurements"></a>
 
-Atom letters refer to selection order, not sorted atom numbers. Distances are Å and angles are degrees.
+## 環の配座生成と計測値の固定
 
-| Type | Definition |
+**環の配座生成。** 環の単結合では、軸となる環内の2原子を選び、その軸上に境界がある部分構造を回すクランクシャフト変位を試します。結合長と環の閉じ方は保ち、結合角が初期値から20°を超えてずれる場合、強い原子の重なりが生じる場合、非平面原子の配置が反転する場合は候補から除きます。最大回転角は1〜90°で既定は30°、提案あたり最大24試行、全体は8秒・20構造が上限です。芳香族結合、多重結合、アミド結合、XYZ中の短いsp²様のC–C結合は回転させません。二つの軸原子の間に独立した経路が二つ必要です。小員環、縮合環、剛直なかご型分子では候補が無い場合があります。周期系では、まず非周期の分子を切り出してから配座を生成してください。
+
+**計測値を固定する。** 「この計測を固定」で、選択を解除した後も距離や角度を表示できます。上限は64件です。描画と表の値は表示フレームに追随し、表の行を選ぶと対応する原子を選択できます。個別の解除、一括解除、Undoに対応します。定義は文書全体で共有し、プロジェクトJSONと自動保存に残ります。XYZやMOLには記録しません。
+
+フレームを切り替えるときはファイル内の原子順で対応付け、表示したフレームでは原子IDに結び付けます。欠けている原子番号は通知して選択から外し、元素が変わったり幾何条件が退化した場合は未定義と表示します。別の構造を読み込むと既存の計測定義を解除します。同じ原子順で生成した構造や計算結果には、対応する定義を引き継ぎます。
+
+「全フレームの計測値をCSV保存」では、1フレームに1行を割り当て、各計測の値と状態を記録します。編集中のフレームの変更、符号付き二面角、元の原子番号、単位、未定義の理由も含みます。CSVはBOM付きUTF-8で、表計算ソフトで式として実行される文字列はエスケープします。
+
+<a id="measurement-conventions"></a>
+
+### 計測値の定義
+
+A、B、C、Dなどの記号は原子番号順ではなく、原子を選んだ順に割り当てます。距離はÅ、角度は度で表示します。
+
+| 計測 | 定義 |
 |---|---|
-| Distance (2 atoms) | A–B |
-| Angle (3 atoms) | A–B–C, vertex B |
-| Dihedral (4 atoms) | Signed A–B–C–D in the ASE convention, −180…180° |
-| Plane distance (4 atoms) | Absolute perpendicular distance from D to the infinite plane ABC |
-| Cone angle (4 atoms) | A is the apex; the full angle of the smallest circular cone enclosing the B/C/D vdW spheres. Bondi radii are shown and can be edited; disabling vdW uses atom centers. Missing radii require manual entry. This **four-atom ligand cone approximation** is not the original Tolman protocol: it does not evaluate the whole ligand, normalize M–P to 2.28 Å, optimize the ligand or perform Tolman's asymmetric-ligand averaging. Choose the three atoms delimiting the ligand's exterior. |
-| Plane gap (6 atoms) | Infinite planes ABC and DEF. Parallel planes: perpendicular distance. Nonparallel planes intersect, so the mathematical minimum distance is **0**, with an intersection note and interplane angle. This is not a centroid separation or a finite-triangle distance. |
+| 距離（2原子） | A–B間の距離 |
+| 角度（3原子） | Bを頂点とする∠ABC |
+| 二面角（4原子） | ASEの符号規約によるA–B–C–D、−180〜180° |
+| 点と平面の距離（4原子） | DからABCを通る無限平面までの垂直距離 |
+| 円錐角（4原子） | Aを頂点とし、B・C・DのvdW球を包む最小円錐の全頂角。配位子の外縁を決める3原子を選びます。半径の既定はBondiの値で、表に値がない元素は手入力します。vdW半径を使わない設定では、各原子の中心を包む円錐を求めます。 |
+| 平面間距離（6原子） | ABCとDEFを通る無限平面の最短距離。平行なら垂直距離、非平行なら交差するため0 Åと交差角を表示します。 |
 
-“周期最小像で計測” is optional and stored separately for every pin. For angle and dihedral, neighboring vectors are unwrapped sequentially; for a plane, its other vertices are placed near its first vertex; the second plane's first vertex is placed near the first plane's first vertex. This is a local minimum-image convention, not minimization over every lattice-translated infinite plane. By default all measurements use the displayed Cartesian coordinates.
+円錐角は4原子による近似です。Tolmanの手順に含まれる配位子全体の評価、M–P距離を2.28 Åに揃える処理、構造最適化、非対称配位子の平均化は行いません。計算では球面キャップの境界の交点を調べ、すべてのvdW球を含む最小の半頂角を二分法で求めます。1球・2球が角度を決める場合や退化した方向も扱います。[Morfeusの円錐角の説明](https://digital-chemistry-laboratory.github.io/morfeus/cone_angle.html) ・ [Bondi半径の表](https://github.com/digital-chemistry-laboratory/morfeus/blob/main/morfeus/data.py) ・ [Bilbreyらの論文](https://doi.org/10.1002/jcc.23217)
 
-The cone solver checks intersections of spherical-cap boundaries and bisects the enclosing half-angle, including one- and two-sphere support and degenerate direction sets. General ligand cone angles differ from classical Tolman values; see [Morfeus's definitions and Bondi radii discussion](https://digital-chemistry-laboratory.github.io/morfeus/cone_angle.html), [its Bondi data table](https://github.com/digital-chemistry-laboratory/morfeus/blob/main/morfeus/data.py), and [Bilbrey et al., JCC 2013](https://doi.org/10.1002/jcc.23217).
+既定の計測には表示中のCartesian座標を使います。「周期最小像で計測」を選ぶと、角度・二面角は隣接原子を順に、平面は残りの頂点を各平面の第1原子の近くに置きます。二平面の場合は、DEFの第1原子をABCの第1原子の近くに置きます。無限に並ぶ平面像すべてを対象とした最小距離ではありません。設定は固定した計測ごとに保持されます。
 
-Regression tests include analytic geometry for all six types, rigid-motion invariance, periodic measurements, frame-ID changes, project persistence, CSV contents, atom deletion, ring bond-length/closure and stereochemical checks, and real browser Worker/navigation/rendering/export interactions.
+回帰テストでは6種類の計測を解析解と比較し、剛体変換と周期境界での値、フレーム間の原子ID、プロジェクトとCSVの保存、原子削除時の未定義表示、環変位での結合長・閉環・立体配置を検証します。
 
 ## 複数フラグメントAFIR
 
-「AFIR / 原子団に人工力」から、描画上で複数の原子団とペアを指定して探索できます。設定と表示はブラウザ内で行い、探索時のエネルギー・力だけを、このPCのg-xTBまたはtbliteへ依頼します。外部サーバーには分子データを送りません。[操作・数式・データ形式](./AFIR.md)と[検証記録](./AFIR-VALIDATION.md)を参照してください。ローカルサービスは1.1.0へ更新してください。
+「AFIR / 原子団に人工力」を開き、分子ビューで原子団と組み合わせを設定します。探索に用いるエネルギーと力の評価を、端末上の対応する計算エンジンへ送ります。[計算式と操作](./AFIR.md) ・ [数値検証](./AFIR-VALIDATION.md)
 
 ## 構造ファイルの入力
 
-GRRM .comの単独・複数構造、共有Frozen Atomsに対応。複数ファイルをまとめてドロップできます。追加した量子化学・MD・周期系形式と制限は[IMPORT-FORMATS.md](IMPORT-FORMATS.md)を参照してください。
+GRRMの.comでは単独・複数構造と共有Frozen Atomsを読み込めます。MOL、拡張XYZ、POSCARのほか、量子化学ソフトの入出力やMDの座標ファイルをまとめて開けます。[対応形式・読み込める項目・上限](./IMPORT-FORMATS.md)
 
 ### 2状態のポテンシャル面（bridge 1.14.0）
 
-異なるスピン多重度の2状態をAMFで合成し、下側／上側の面でMIN・AFIR・CI-NEB・LUP系などを実行できます。平滑化パラメータα、各状態のエネルギーとカップリング、上下両面の比較・CSV保存、条件保存と再開に対応します。[ModelFの使い方・式・適用範囲](./MODEL-F)を参照してください。ローカルのbridge.pyを更新し、再起動・再接続が必要です。
+AMFを使って、スピン多重度が異なる2状態から上下のポテンシャル面を作ります。MIN、AFIR、CI-NEB、LUP系では調べる面を選択できます。平滑化パラメータα、各状態のエネルギー、カップリングを設定・確認し、上下の面をCSVで比較できます。条件の保存と再開にも対応します。利用するには手元の `bridge.py` を更新して再起動し、画面から再接続します。[ModelFの式と適用範囲](./MODEL-F.md)
 
 ### リソース効率（bridge 1.13.0）
 
-周期近傍探索、剛体の並進・回転による投影、混合拘束の対象成分への縮約と行列再利用、可逆配列の再開保存、履歴追記と必要時読み込みを実装。MIN・スキャンに疎行列の前処理L-BFGSを追加し、可変セルには√Nで変位配分を調整する設定を追加しました。tblite／g-xTBの独立評価はローカルの `--workers` で並列化できます。
+周期近傍探索、剛体の並進・回転の投影、混合拘束の行列再利用、可逆配列の再開保存、履歴の追記と必要時の読み込みを使用します。MINとスキャンでは疎行列による前処理付きL-BFGS、可変セルでは√Nによる変位配分を選択できます。tbliteとg-xTBの独立な評価は `--workers` で並列化できます。bridge.py 1.16.0では計算に合わせたCPU配分や、画面側の原子・結合表の行の再利用を導入しました。
 
-Undoでは不変の軌跡フレームを共有し、編集フレームとフレーム配列は分離します。単一フレーム出力は軌跡を丸ごとコピーしません。描画は座標・カメラ・セル・スタイルが同じ場合に投影と深度順を再利用し、正投影の原子画像を最大64件キャッシュします。初回の軌跡共有にはコピーと凍結の処理が必要です。計算・保存・Undo・描画の実測と条件はAFIR-VALIDATION.mdを参照してください。
+Undoでは未編集の軌跡フレームを共有し、編集するフレームと配列を区別します。1フレームの出力には軌跡全体のコピーを作りません。描画では座標、カメラ、セル、スタイルが同じ間、投影と深度順を再利用します。正投影で使う原子画像は最大64件をキャッシュします。最初に軌跡を共有するときはコピーと凍結が必要です。[数値・速度・メモリ使用量の測定](./AFIR-VALIDATION.md)

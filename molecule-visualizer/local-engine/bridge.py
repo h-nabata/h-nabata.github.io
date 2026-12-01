@@ -5971,7 +5971,8 @@ class Handler(BaseHTTPRequestHandler):
         extensions = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
             '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.data': 'application/octet-stream',
             '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
-            '.xyz': 'chemical/x-xyz', '.vasp': 'text/plain; charset=utf-8', '.sdf': 'chemical/x-mdl-sdfile', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.py': 'text/plain; charset=utf-8', '.gz': 'application/gzip'}
+            '.xyz': 'chemical/x-xyz', '.vasp': 'text/plain; charset=utf-8', '.sdf': 'chemical/x-mdl-sdfile', '.cif': 'chemical/x-cif',
+            '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.py': 'text/plain; charset=utf-8', '.gz': 'application/gzip'}
         if not target.is_relative_to(root) or any(p.startswith('.') for p in target.relative_to(root).parts) or not target.is_file() or (target.suffix not in extensions and not re.search(r'\.gz\.part[0-9]+$', target.name)):
             self.response(404, {'error': 'Not found'})
             return

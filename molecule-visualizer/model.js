@@ -5,8 +5,11 @@
 
   const DEFAULT_VIEW_SETTINGS = {
     style: "stickball",
+    showElementLabels: false,
     showIndexLabels: false,
-    showAxes: false
+    showAxes: false,
+    atomOpacity: 1,
+    bondOpacity: 1
   };
 
   const counters = {

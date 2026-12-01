@@ -15,6 +15,14 @@
     Cl: 0.45, Br: 0.48, I: 0.52
   };
 
+  function opacity(value) {
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+  }
+
+  function drawsAtomSpheres(style) {
+    return style !== "stick" && style !== "wire";
+  }
+
   function Renderer3DMol(containerId) {
     this.containerId = containerId;
     this.container = null;
@@ -233,14 +241,22 @@
       for(const pb of this.projectedBonds)pb.bond=bondById.get(pb.bond.id);
     }
     const atomById=cache.atomById;
+    const {style, atomOpacity, bondOpacity}=this.state.viewSettings;
+    const sphereOpacity=drawsAtomSpheres(style)?opacity(atomOpacity):0;
     if(cell)this.drawCell(center,scale,width,height);
-    if(this.state.viewSettings.style!=='vdw')for(const item of cache.sortedBonds)this.drawBond(item);
+    if(style!=='vdw'){
+      const alpha=opacity(bondOpacity);
+      this.ctx.save();
+      for(const item of cache.sortedBonds)this.drawBond(item,alpha);
+      this.ctx.restore();
+    }
     this.afirMemberships=new Map();
     const fragments=this.state.metadata.afir?.fragments;
     if(this.state.viewSettings.afirOverlay&&Array.isArray(fragments))for(const [i,fragment] of fragments.entries()){
       for(const id of new Set(Array.isArray(fragment?.atomIds)?fragment.atomIds:[])){if(!this.afirMemberships.has(id))this.afirMemberships.set(id,[]);this.afirMemberships.get(id).push(i);}
     }
-    for(const pa of cache.sortedAtoms)this.drawAtom(pa);
+    for(const pa of cache.sortedAtoms)this.drawAtom(pa,sphereOpacity);
+    this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0);
 
     MV.OptimizationUI?.draw(this,atomById,center,scale,width,height);
     this.drawVibrationVectors(center,scale,width,height);
@@ -356,9 +372,9 @@
     ctx.setLineDash([]);['a','b','c'].forEach((label,i)=>{const p=corners[0],q=corners[1<<i];if(!p.visible||!q.visible)return;ctx.strokeStyle=['#d35c59','#48a775','#527bce'][i];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 13px sans-serif';ctx.fillText(label,q.x+5,q.y-5);});ctx.restore();
   };
 
-  Renderer3DMol.prototype.drawBond = function (item) {
+  Renderer3DMol.prototype.drawBond = function (item, alpha) {
     const selected = this.state.selectedBondIds && this.state.selectedBondIds.has(item.bond.id);
-    const manual = item.bond.source === "manual";
+    if (!selected && alpha === 0) return;
     const order = item.bond.order === 4 ? 2 : Math.max(1, Math.min(3, Number(item.bond.order) || 1));
     const dx = item.b.x - item.a.x;
     const dy = item.b.y - item.a.y;
@@ -366,35 +382,53 @@
     const nx = -dy / len;
     const ny = dx / len;
     const offsets = order === 1 ? [0] : (order === 2 ? [-3.5, 3.5] : [-5, 0, 5]);
-    this.ctx.lineCap = "round";
+    const ctx = this.ctx;
+    ctx.lineCap = "round";
     const style = this.state.viewSettings.style;
+    const baseAlpha = item.bond.source === "inferred" ? 0.72 : 0.95;
+    ctx.globalAlpha = baseAlpha * (selected ? 1 : alpha);
+    ctx.lineWidth = selected ? 5 : (style === "wire" ? 1.4 : Math.max(2, Math.min(10,this.currentScale * .09)));
+    ctx.strokeStyle = selected ? "#07959c" : (item.bond.type === "covalent" ? "#85969e" : "#b08d58");
     offsets.forEach((offset, lineIndex) => {
-      this.ctx.setLineDash(item.bond.type !== "covalent" || (item.bond.order === 4 && lineIndex === 1) ? [5,4] : []);
-      this.ctx.beginPath();
-      this.ctx.moveTo(item.a.x + nx * offset, item.a.y + ny * offset);
-      this.ctx.lineTo(item.b.x + nx * offset, item.b.y + ny * offset);
-      this.ctx.lineWidth = selected ? 5 : (style === "wire" ? 1.4 : Math.max(2, Math.min(10,this.currentScale * .09)));
-      this.ctx.strokeStyle = selected ? "#07959c" : (item.bond.type === "covalent" ? "#85969e" : "#b08d58");
-      this.ctx.globalAlpha = item.bond.source === "inferred" ? 0.72 : 0.95;
-      this.ctx.stroke();
-      this.ctx.globalAlpha = 1;
-      this.ctx.setLineDash([]);
+      ctx.setLineDash(item.bond.type !== "covalent" || (item.bond.order === 4 && lineIndex === 1) ? [5,4] : []);
+      ctx.beginPath();
+      ctx.moveTo(item.a.x + nx * offset, item.a.y + ny * offset);
+      ctx.lineTo(item.b.x + nx * offset, item.b.y + ny * offset);
+      ctx.stroke();
     });
   };
 
-  Renderer3DMol.prototype.drawAtom = function (pa) {
+  Renderer3DMol.prototype.drawAtom = function (pa, sphereOpacity) {
     const selected = this.state.selectedAtomIds && this.state.selectedAtomIds.has(pa.atom.id);
-    const color = ELEMENT_COLORS[pa.atom.element] || "#9ca3af";
+    const ctx = this.ctx;
     if (selected) {
-      this.ctx.beginPath();
-      this.ctx.arc(pa.x, pa.y, pa.radius + 7, 0, Math.PI * 2);
-      this.ctx.fillStyle = "rgba(8, 156, 163, 0.18)";
-      this.ctx.fill();
-      this.ctx.lineWidth = 2;
-      this.ctx.strokeStyle = "#07959c";
-      this.ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(pa.x, pa.y, pa.radius + 7, 0, Math.PI * 2);
+      if (drawsAtomSpheres(this.state.viewSettings.style)) {
+        ctx.fillStyle = "rgba(8, 156, 163, 0.18)";
+        ctx.fill();
+      }
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#07959c";
+      ctx.stroke();
     }
 
+    if (sphereOpacity === 1) this.drawAtomSphere(pa);
+    else if (sphereOpacity > 0) {
+      ctx.save();
+      ctx.globalAlpha = sphereOpacity;
+      this.drawAtomSphere(pa);
+      ctx.restore();
+    }
+
+    if(this.state.viewSettings.afirOverlay && MV.AFIR){
+      const memberships=this.afirMemberships?.get(pa.atom.id)||[];
+      memberships.forEach((i,k)=>{ctx.beginPath();ctx.arc(pa.x,pa.y,pa.radius+4+3*k,0,2*Math.PI);ctx.lineWidth=2;ctx.strokeStyle=MV.AFIR.palette[i%MV.AFIR.palette.length];ctx.stroke();});
+    }
+  };
+
+  Renderer3DMol.prototype.drawAtomSphere = function (pa) {
+    const color = ELEMENT_COLORS[pa.atom.element] || "#9ca3af";
     const paint=(ctx,x,y)=>{
       const grad=ctx.createRadialGradient(x-pa.radius*.35,y-pa.radius*.45,pa.radius*.1,x,y,pa.radius);
       grad.addColorStop(0,'#ffffff');grad.addColorStop(.22,color);grad.addColorStop(1,'#111827');
@@ -412,18 +446,29 @@
       }
     }
     if(sprite)this.ctx.drawImage(sprite,pa.x-pad,pa.y-pad,size,size);else paint(this.ctx,pa.x,pa.y);
+  };
 
-    if(this.state.viewSettings.afirOverlay && MV.AFIR){
-      const memberships=this.afirMemberships?.get(pa.atom.id)||[];
-      memberships.forEach((i,k)=>{this.ctx.beginPath();this.ctx.arc(pa.x,pa.y,pa.radius+4+3*k,0,2*Math.PI);this.ctx.lineWidth=2;this.ctx.strokeStyle=MV.AFIR.palette[i%MV.AFIR.palette.length];this.ctx.stroke();});
+  Renderer3DMol.prototype.drawAtomLabels = function (atoms, spheresVisible) {
+    const {showIndexLabels, showElementLabels, afirOverlay} = this.state.viewSettings;
+    const withIndex = showIndexLabels || afirOverlay;
+    const withElement = showElementLabels || afirOverlay;
+    if (!withIndex && !withElement) return;
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.fillStyle = "#10283a";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    for (const {atom, index, x, y, radius} of atoms) {
+      const label = withIndex && withElement ? `${index} ${atom.element}` : withIndex ? String(index) : atom.element;
+      const baseline = y - (spheresVisible ? radius + 8 : 6);
+      ctx.strokeText(label, x, baseline);
+      ctx.fillText(label, x, baseline);
     }
-    if (this.state.viewSettings && (this.state.viewSettings.showIndexLabels || this.state.viewSettings.afirOverlay)) {
-      const idx = pa.index;
-      this.ctx.fillStyle = "#111827";
-      this.ctx.font = "12px Arial, sans-serif";
-      this.ctx.textAlign = "center";
-      this.ctx.fillText(`${idx} ${pa.atom.element}`, pa.x, pa.y - pa.radius - 9);
-    }
+    ctx.restore();
   };
 
   Renderer3DMol.prototype.resetCamera=function(){this.setViewAngles(-.45,.65);this.fit();};
