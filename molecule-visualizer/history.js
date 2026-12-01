@@ -10,9 +10,10 @@
     this.limit = limit || 80;
   }
 
-  History.prototype.push = function (label, state) {
+  History.prototype.push = function (label, state, refit=false) {
     this.undoStack.push({
       label: label || "edit",
+      refit,
       state: Model.cloneEditableState(state)
     });
     if (this.undoStack.length > this.limit) this.undoStack.shift();
@@ -21,20 +22,18 @@
 
   History.prototype.undo = function (currentState) {
     if (this.undoStack.length === 0) return null;
-    this.redoStack.push({
-      label: "redo",
-      state: Model.cloneEditableState(currentState)
-    });
-    return Model.cloneEditableState(this.undoStack.pop().state);
+    const previous=this.undoStack.at(-1),restored=Model.cloneEditableState(previous.state);
+    this.redoStack.push({label:previous.label,refit:previous.refit,state:Model.cloneEditableState(currentState)});
+    this.undoStack.pop();
+    return restored;
   };
 
   History.prototype.redo = function (currentState) {
     if (this.redoStack.length === 0) return null;
-    this.undoStack.push({
-      label: "undo",
-      state: Model.cloneEditableState(currentState)
-    });
-    return Model.cloneEditableState(this.redoStack.pop().state);
+    const next=this.redoStack.at(-1),restored=Model.cloneEditableState(next.state);
+    this.undoStack.push({label:next.label,refit:next.refit,state:Model.cloneEditableState(currentState)});
+    this.redoStack.pop();
+    return restored;
   };
 
   History.prototype.clear = function () {

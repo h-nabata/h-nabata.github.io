@@ -50,6 +50,13 @@ UMA_TASKS = UMA_BASE_TASKS + ('oc22', 'oc25')
 UMA_STRESS_TASKS = ('omat', 'omc')
 ANYSOLV_MODELS = ('model_compact', 'model_moe')
 MAX_BODY = 8 * 1024 * 1024
+MAX_FORMCHK_BYTES = 50 * 1024 * 1024
+FORMCHK_TIMEOUT = 30
+MAX_DRAWING_INPUT = 4 * 1024 * 1024
+MAX_DRAWING_OUTPUT = 16 * 1024 * 1024
+RESHIKI_TIMEOUT = 30
+DRAWING_CONVERSIONS = {'mol': ('cdxml', 'svg', 'png', 'pdf'), 'cdxml': ('mol',)}
+DRAWING_SIGNATURES = {'png': b'\x89PNG\r\n\x1a\n', 'pdf': b'%PDF-'}
 MODES = ('evaluate', 'optimize', 'perpendicular', 'neb', 'cineb', 'lup', 'afir', 'dsafir', 'ts', 'vibrations', 'irc', 'scan', 'md')
 PATH_MODES = ('perpendicular', 'neb', 'cineb', 'lup')
 GROUP_IMAGE_CONVENTION = 'input-cartesian'
@@ -5830,6 +5837,140 @@ class Jobs:
 
 
 
+def stop_local_utility(process):
+    if process.poll() is not None:
+        return
+    try:
+        children = psutil.Process(process.pid).children(recursive=True)
+    except psutil.Error:
+        children = ()
+    for child in children:
+        try:
+            child.kill()
+        except psutil.Error:
+            pass
+    process.kill()
+
+
+def format_checkpoint(binary, source, cancelled):
+    """Run the operator-configured utility on an isolated copy of the selected file."""
+    if cancelled.is_set():
+        raise TimeoutError('チェックポイント変換を中止しました。')
+    with tempfile.TemporaryDirectory(prefix='molecule-formchk-') as directory:
+        work = Path(directory)
+        input_file, output_file = work/'structure.chk', work/'structure.fchk'
+        input_file.write_bytes(source)
+        # Gaussian uses GAUSS_SCRDIR; keep any auxiliary files private too.
+        environment = {**os.environ, 'GAUSS_SCRDIR': directory, 'TMPDIR': directory,
+                       'TEMP': directory, 'TMP': directory}
+        deadline = time.monotonic() + FORMCHK_TIMEOUT
+        with subprocess.Popen([str(binary), input_file.name, output_file.name],
+                              cwd=work, env=environment, shell=False,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                while True:
+                    if output_file.is_symlink():
+                        raise ValueError('変換結果のファイル形式が不正です。')
+                    try:
+                        output_size = output_file.stat().st_size
+                    except FileNotFoundError:
+                        output_size = 0
+                    if output_size > MAX_FORMCHK_BYTES:
+                        raise ValueError('変換したFCHKが50MiBを超えています。')
+                    status = process.poll()
+                    if status is not None:
+                        if status or not output_file.is_file():
+                            raise ValueError('formchkで変換できませんでした。Gaussianで作成した対応するCHKを選んでください。')
+                        break
+                    if cancelled.is_set() or time.monotonic() >= deadline:
+                        raise TimeoutError('チェックポイント変換を中止しました。')
+                    cancelled.wait(.025)
+            finally:
+                stop_local_utility(process)
+        with output_file.open('rb') as result:
+            payload = result.read(MAX_FORMCHK_BYTES + 1)
+        if len(payload) > MAX_FORMCHK_BYTES:
+            raise ValueError('変換したFCHKが50MiBを超えています。')
+        try:
+            text = payload.decode('utf-8')
+        except UnicodeDecodeError:
+            raise ValueError('変換結果をFCHKテキストとして読み取れません。') from None
+        if not re.search(r'^Number of atoms[ \t]+I[ \t]+[1-9][0-9]*[ \t\r]*$', text, re.MULTILINE) or not re.search(
+                r'^Current cartesian coordinates[ \t]+R[ \t]+N=[ \t]*[1-9][0-9]*[ \t\r]*$', text, re.MULTILINE):
+            raise ValueError('変換結果にFCHKの原子座標がありません。')
+        return text
+
+
+def convert_drawing(binary, source, source_format, target_format, cancelled):
+    """Convert one drawing with the configured local ReShiki CLI."""
+    if cancelled.is_set():
+        raise TimeoutError
+    command = [str(binary), '--cli', 'convert', '-', '--from', source_format, '--to', target_format]
+    with tempfile.TemporaryDirectory(prefix='molecule-reshiki-') as directory:
+        work = Path(directory)
+        environment = {**os.environ, 'TMPDIR': directory, 'TEMP': directory, 'TMP': directory}
+        with (work/'drawing.in').open('w+b') as input_file, (work/'drawing.out').open('w+b') as output_file:
+            input_file.write(source)
+            input_file.seek(0)
+            deadline = time.monotonic() + RESHIKI_TIMEOUT
+            with subprocess.Popen(command, cwd=work, env=environment, shell=False,
+                                  stdin=input_file, stdout=output_file, stderr=subprocess.DEVNULL) as process:
+                try:
+                    while True:
+                        if os.fstat(output_file.fileno()).st_size > MAX_DRAWING_OUTPUT:
+                            raise ValueError('ReShikiの変換結果が16 MiBを超えています。')
+                        status = process.poll()
+                        if status is not None:
+                            if status:
+                                raise ValueError('ReShikiで変換できませんでした。元のファイルや描画の結合・立体指定を確認してください。')
+                            break
+                        if cancelled.is_set() or time.monotonic() >= deadline:
+                            raise TimeoutError
+                        cancelled.wait(.025)
+                finally:
+                    stop_local_utility(process)
+            output_file.seek(0)
+            payload = output_file.read(MAX_DRAWING_OUTPUT + 1)
+    if len(payload) > MAX_DRAWING_OUTPUT:
+        raise ValueError('ReShikiの変換結果が16 MiBを超えています。')
+    if target_format in DRAWING_SIGNATURES:
+        if payload.startswith(DRAWING_SIGNATURES[target_format]):
+            return {'base64': base64.b64encode(payload).decode('ascii')}
+    else:
+        try:
+            text = payload.decode('utf-8')
+        except UnicodeDecodeError:
+            raise ValueError('ReShikiの変換結果をUTF-8として読み取れません。') from None
+        # A successful exit alone does not identify the expected file format.
+        if target_format == 'mol':
+            valid = 'V2000' in text or 'V3000' in text
+            valid = valid and re.search(r'^M[ \t]+END[ \t\r]*$', text, re.MULTILINE)
+        else:
+            tag = 'CDXML' if target_format == 'cdxml' else 'svg'
+            valid = re.search(r'<'+tag+r'[\s>]', text[:4096])
+        if valid and '\x00' not in text:
+            return {'text': text}
+    raise ValueError('ReShikiの変換結果が指定した形式と一致しません。')
+
+
+class BridgeServer(ThreadingHTTPServer):
+    def __init__(self, address, handler, formchk_binary, reshiki_binary):
+        self.formchk_binary = formchk_binary
+        self.formchk_lock = threading.Lock()
+        self.reshiki_binary = reshiki_binary
+        self.reshiki_lock = threading.Lock()
+        self.utilities_stop = threading.Event()
+        super().__init__(address, handler)
+
+    def server_close(self):
+        self.utilities_stop.set()
+        super().server_close()
+        for lock in (self.formchk_lock, self.reshiki_lock):
+            if lock.acquire(timeout=2):
+                lock.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'MoleculeBridge/1'
 
@@ -5901,6 +6042,8 @@ class Handler(BaseHTTPRequestHandler):
                 config = self.server.config
                 self.response(200, {'version': VERSION, 'engine': config['engine'],
                     'method': engine_method(config),
+                    'gaussianFormchk': bool(self.server.formchk_binary),
+                    'reshikiDrawing': bool(self.server.reshiki_binary),
                     **({'binarySHA256':config['binarySHA256']} if config.get('binarySHA256') else {}),
                     'periodic': config['engine'] in ('tblite', 'uma'), 'maxAtoms': 500, 'maxImages': 100,
                     **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
@@ -5984,6 +6127,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
+        if self.path == '/api/orbitals/formchk':
+            self.serve_formchk()
+            return
         if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
             self.response(415, {'error': 'application/json required'})
             return
@@ -5993,7 +6139,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.response(413, {'error': 'Request too large or missing length'})
                 return
             data = json.loads(self.rfile.read(size), parse_constant=lambda v: (_ for _ in ()).throw(ValueError(v)))
-            if self.path == '/api/jobs':
+            if self.path == '/api/drawings/reshiki':
+                self.serve_reshiki(data)
+            elif self.path == '/api/jobs':
                 checked = validate(data, self.server.config['engine'], uma_task=self.server.config.get('umaTask', 'omol'))
                 self.response(202, self.server.jobs.start(checked))
             elif re.fullmatch(r'/api/jobs/[a-f0-9]{32}/cancel', self.path):
@@ -6025,9 +6173,82 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, OverflowError) as error:
             self.response(400, {'error': str(error)[:500]})
 
+    def serve_formchk(self):
+        if not self.server.formchk_binary:
+            self.response(404, {'error': 'bridge.pyを--formchk-binary付きで起動するか、ローカルのformchkでFCHKへ変換してください。'})
+            return
+        if (self.headers.get('Transfer-Encoding') or self.headers.get('Content-Encoding') or
+                self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/octet-stream'):
+            self.response(415, {'error': 'application/octet-stream required'})
+            return
+        lengths = self.headers.get_all('Content-Length', [])
+        if len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,10}', lengths[0]):
+            self.response(400, {'error': 'チェックポイントのファイルサイズを読み取れません。'})
+            return
+        size = int(lengths[0])
+        if not 0 < size <= MAX_FORMCHK_BYTES:
+            self.response(413, {'error': 'チェックポイントは空でない50MiB以下のファイルを選んでください。'})
+            return
+        if not self.server.formchk_lock.acquire(blocking=False):
+            self.response(409, {'error': '別のチェックポイントを変換しています。完了後にもう一度開いてください。'})
+            return
+        try:
+            source = bytearray()
+            deadline = time.monotonic() + FORMCHK_TIMEOUT
+            while len(source) < size:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or self.server.utilities_stop.is_set():
+                    raise TimeoutError
+                self.connection.settimeout(min(10, remaining))
+                chunk = self.rfile.read1(min(1024 * 1024, size - len(source)))
+                if not chunk:
+                    raise ValueError('チェックポイントの読み込みが途中で終了しました。')
+                source.extend(chunk)
+            self.connection.settimeout(10)
+            text = format_checkpoint(self.server.formchk_binary, source, self.server.utilities_stop)
+        except TimeoutError:
+            self.response(504, {'error': 'チェックポイントの転送または変換が時間内に完了しませんでした。'})
+        except ValueError as error:
+            self.response(400, {'error': str(error)})
+        except OSError:
+            self.response(500, {'error': '設定したformchkを実行できません。ローカル環境と空き容量を確認してください。'})
+        else:
+            self.response(200, {'text': text})
+        finally:
+            self.server.formchk_lock.release()
 
-def make_server(config, token, port=8766, origins=(), site_dir=None):
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    def serve_reshiki(self, data):
+        if not self.server.reshiki_binary:
+            self.response(404, {'error': 'ReShikiを使うには、bridge.pyを--reshiki-binary付きで起動してください。'})
+            return
+        if (not isinstance(data, dict) or set(data) != {'data', 'from', 'to'} or
+                any(not isinstance(value, str) for value in data.values())):
+            raise ValueError('変換元のデータ、入力形式、出力形式を指定してください。')
+        if data['to'] not in DRAWING_CONVERSIONS.get(data['from'], ()):
+            raise ValueError('指定した組み合わせの形式には変換できません。')
+        source = data['data'].encode('utf-8')
+        if not source.strip() or b'\x00' in source:
+            raise ValueError('有効なMOLまたはCDXMLのデータを指定してください。')
+        if len(source) > MAX_DRAWING_INPUT:
+            self.response(413, {'error': 'ReShikiへの入力はUTF-8で4 MiBまでです。'})
+            return
+        if not self.server.reshiki_lock.acquire(blocking=False):
+            self.response(409, {'error': '別の図を変換しています。完了後にもう一度お試しください。'})
+            return
+        try:
+            result = convert_drawing(self.server.reshiki_binary, source, data['from'], data['to'], self.server.utilities_stop)
+        except TimeoutError:
+            self.response(504, {'error': 'ReShikiの変換が時間内に完了しませんでした。'})
+        except OSError:
+            self.response(500, {'error': '設定したReShikiを実行できません。ローカル環境と空き容量を確認してください。'})
+        else:
+            self.response(200, result)
+        finally:
+            self.server.reshiki_lock.release()
+
+
+def make_server(config, token, port=8766, origins=(), site_dir=None, *, formchk_binary=None, reshiki_binary=None):
+    server = BridgeServer(('127.0.0.1', port), Handler, formchk_binary, reshiki_binary)
     server.daemon_threads = True
     port = server.server_port
     server.hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
@@ -6037,12 +6258,25 @@ def make_server(config, token, port=8766, origins=(), site_dir=None):
     return server
 
 
+def optional_utility_path(parser, value, option):
+    if value is None:
+        return None
+    path = value.expanduser()
+    if path.is_absolute():
+        resolved = path.resolve()
+        if resolved.is_file() and os.access(resolved, os.X_OK) and resolved.suffix.lower() not in ('.bat', '.cmd'):
+            return resolved
+    parser.error(f'{option} must be an absolute path to an executable (not .bat/.cmd)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', choices=('tblite', 'gxtb', 'uma', 'llmlip', 'rdkit'), default='tblite')
     parser.add_argument('--llmlip-model', action='append', default=[], metavar='ID=/absolute/path/model.e3rs', help='llmlip CPU beta; repeat to register local converted models')
     parser.add_argument('--method', choices=('GFN1-xTB', 'GFN2-xTB', 'IPEA1-xTB'), help='tblite only; default GFN2-xTB')
     parser.add_argument('--binary', help='Absolute path to the locally installed xtb with --gxtb --grad support')
+    parser.add_argument('--formchk-binary', type=Path, help='Absolute path to the locally installed Gaussian formchk utility (optional)')
+    parser.add_argument('--reshiki-binary', type=Path, help='Absolute path to the locally installed ReShiki executable (optional)')
     parser.add_argument('--uma-model', choices=UMA_MODELS, help='UMA only; default uma-s-1p2p1')
     parser.add_argument('--uma-task', choices=UMA_TASKS, help='Default UMA task for jobs without an explicit selection (default omol)')
     parser.add_argument('--uma-checkpoint', type=Path, help='Trusted local .pt matching --uma-model; do not download weights')
@@ -6100,6 +6334,8 @@ def main():
             parser.error('Install tblite: python -m pip install tblite')
     if args.site_dir and not (Path(args.site_dir)/'index.html').is_file():
         parser.error('--site-dir must contain the Molecule Studio index.html')
+    formchk_binary = optional_utility_path(parser, args.formchk_binary, '--formchk-binary')
+    reshiki_binary = optional_utility_path(parser, args.reshiki_binary, '--reshiki-binary')
     config = {'engine': args.engine, 'method': args.method or 'GFN2-xTB', 'binary': args.binary, 'threads': args.threads, 'workers': args.workers,
               'jobTimeout': args.job_timeout, 'evaluationTimeout': args.evaluation_timeout,
               'historyDir':None if args.no_history else str(Path(args.history_dir).expanduser().resolve()),
@@ -6152,7 +6388,8 @@ def main():
             history_lock = lock_history_directory(config['historyDir'])
         except OSError:
             parser.error('履歴保存先を使用できません。別のbridgeが使用中の場合は、終了するか別の --history-dir を指定してください。保存先の権限も確認してください。')
-    server = make_server(config, token, args.port, args.allow_origin, args.site_dir)
+    server = make_server(config, token, args.port, args.allow_origin, args.site_dir,
+                         formchk_binary=formchk_binary, reshiki_binary=reshiki_binary)
     print(f'Molecule Studio bridge {VERSION}\nURL: http://127.0.0.1:{args.port}\nToken: {token}\nEngine: {args.engine}', flush=True)
     if args.engine == 'uma':
         print(f"Model: {config['umaModel']} / {config['umaTask']} / {config['umaDevice']} / {config['umaPrecision']} (TF32 off)\n"

@@ -45,7 +45,7 @@
   }
   function select(i){
     if(!data||!Number.isInteger(i)||i<0||i>=data.modes.length)return;
-    stop();MV.Studio.stop();MV.EnergyProfile.restore();index=i;
+    stop();MV.Studio.stop();MV.StructureAnalysisUI?.restore(false);MV.EnergyProfile.restore();index=i;
     for(const [j,row] of [...$('vibrationRows').children].entries())row.setAttribute('aria-selected',String(j===i));
     try{draw();$('vibrationMessage').textContent=`モード ${i+1}: ${data.frequenciesCM[i].toFixed(2)}${data.imaginary[i]?' i':''} cm⁻¹ · 入力構造は保持したプレビューです。符号（＋/−）は任意です。`;}
     catch(e){restore();$('vibrationMessage').textContent=e.message;}

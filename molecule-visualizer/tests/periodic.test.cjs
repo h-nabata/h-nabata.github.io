@@ -108,3 +108,13 @@ test('extXYZ edits and reimports full, Cartesian and fractional move masks with 
  const scalar=IO.parseXYZToState('2\nProperties=species:S:1:pos:R:3:move_mask:L:1\nH 0 0 0 F\nH 1 0 0 T\n');
  assert.match(IO.stateToXYZText(scalar),/:move_mask:L:1/);
 });
+
+test('coordinate-only XYZ editing accepts a larger existing macromolecule without raising file import limits',()=>{
+ const atoms='H 1 2 3\n'.repeat(2001), text='2001\nLarge edit\n'+atoms;
+ assert.throws(()=>IO.parseXYZToState(text));
+ const options={maxAtoms:M.MAX_MACROMOLECULE_ATOMS,inferBonds:false,singleFrame:true};
+ const s=IO.parseXYZToState(text,options);
+ assert.equal(s.atoms.length,2001);assert.equal(s.bonds.length,0);
+ assert.equal(s.atoms.at(-1).z,3);
+ assert.throws(()=>IO.parseXYZToState(text+text,options),/現在のフレーム1件/);
+});

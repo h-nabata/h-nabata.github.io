@@ -27,7 +27,9 @@
   function parseProject(t){
     const p=JSON.parse(t);
     if(p.format!=='molecule-studio'||p.version!==1||!Array.isArray(p.atoms)||!Array.isArray(p.bonds))throw Error('対応するプロジェクトファイルではありません。');
-    size(p.atoms.length);
+    if(['pdb','mmcif'].includes(p.metadata?.sourceFormat)&&M.MAX_MACROMOLECULE_ATOMS){
+      if(p.atoms.length>M.MAX_MACROMOLECULE_ATOMS)throw Error('このプロジェクトはPDBとmmCIFの原子数上限を超えています。');
+    }else size(p.atoms.length);
     const ids=new Set();
     p.atoms.forEach(a=>{
       element(a.element);
@@ -52,6 +54,7 @@
     for(const key of ['atomOpacity','bondOpacity']){
       if(Object.hasOwn(saved,key)&&(!Number.isFinite(saved[key])||saved[key]<0||saved[key]>1))saved[key]=1;
     }
+    if(Object.hasOwn(saved,'cartoonMode')&&!['overlay','backbone','off'].includes(saved.cartoonMode))delete saved.cartoonMode;
     const result=M.createState({...p,viewSettings:saved});
     projectViews.set(result,saved);
     return result;

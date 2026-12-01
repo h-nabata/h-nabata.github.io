@@ -12,3 +12,9 @@
 .research-coordinate { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); border: 1px solid #dbe5e9; border-radius: 8px; padding: .7rem; margin: .5rem 0; align-items: end; gap: .6rem; }
 .research-coordinate input, .research-coordinate select { min-width: 0; width: 100%; box-sizing: border-box; }
 @media (max-width: 620px) { .mv-research-panel .mv-row { align-items: stretch; } .mv-research-panel .mv-btn { white-space: normal; } }
+#analysisPair:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px,100%),1fr)); gap: .55rem; }
+.mv-analysis-slot { min-width: 0; display: grid; gap: .36rem; margin: 0; }
+.mv-analysis-slot input { width: 100%; min-width: 0; }
+.mv-analysis-slot p { overflow-wrap: anywhere; }
+#analysisAtomOrder { width: 100%; box-sizing: border-box; }
+#analysisPanel .mv-check { flex-direction: row; align-items: center; }

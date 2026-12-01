@@ -26,15 +26,18 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 | ORCA .out / .log | CARTESIAN COORDINATES (ANGSTROEM)を優先し、ない場合は(A.U.)。電荷・多重度・収束状態は別途確認 |
 | XYZ / extXYZ / .txt | 複数フレーム、ヘッダーあり・なし、TV、格子・PBC・追加列 |
 | MOL / SDF / SD | V2000 / V3000、複数レコード、結合・同位体・形式電荷・立体指定等 |
+| CDXML | 単独で開くと「2D描画 / SMILES」に読み込みます。編集可能なCDXMLと、図としてのSVG・PNGを書き出せます。3D初期座標が必要な場合は、取り込んだ分子を確認してから3D生成を実行します。 |
 | CIF | CIF 1.1、複数dataブロック、座標・格子・明示的な対称操作。部分占有は警告 |
-| PDB / ENT | MODEL、CRYST1、CONECT、altloc空白/A |
+| PDB / ENT | MODEL、CRYST1、CONECT。タンパク質はHELIX・SHEETをリボンで表示し、残基ごとに占有率から代替配座を選びます。 |
+| PDBx/mmCIF | `_atom_site`の登録Cartesian座標とモデル、`struct_conf`・`struct_sheet_range`の二次構造。結晶情報は記録として保持します。 |
 | PDBQT | MODEL、AutoDock原子型と部分電荷。結合は推定。未知の原子型はエラー |
 | MOL2 | 複数MOLECULE、明示結合、部分電荷 |
 | POSCAR / CONTCAR / .vasp | 明示的な元素名、Direct / Cartesian、格子、Selective dynamics |
 | XDATCAR | VASP5、固定ヘッダーの複数configuration。元素名のないVASP4・可変セルは対象外 |
 | GROMACS .gro | 固定幅・可変精度の座標、連結フレーム、3/9成分のbox、nm→Å。速度は対象外。元素は原子名から推定するためCA等は要確認 |
-| Gaussian .fchk / .fch | Atomic numbersとCurrent cartesian coordinates、電荷・多重度。Bohr→Å |
-| CUBE / CUB | 原子座標のみ。標準Bohr・負の格子数でÅを指定する旧形式。密度・軌道・格子表示は対象外 |
+| Gaussian .fchk / .fch / .fck | 原子座標、電荷・多重度。単独で開くと、対応する基底関数とMO係数からα・β軌道を描画できます。 |
+| Gaussian .chk | 設定済みのローカルブリッジに接続して単独で開きます。Gaussianの`formchk`で変換します。 |
+| CUBE / CUB | 原子座標。単独で開くと、1列または複数列の体積データを等値面で表示します。格子座標は標準のBohrと、負の格子数でÅを指定する形式に対応します。 |
 | Molden / MLD | [GEOMETRIES] XYZを優先して全フレーム。なければ[Atoms] Angs/AU、次いで[FR-COORD] Bohr。軌道・振動変位は対象外 |
 | TURBOMOLE coord | $coord（既定Bohr / angs）、原子固定 f。fracや周期セル定義は対象外 |
 | Q-Chem .in / .inp | $molecule Cartesian、fragment区切り、@@@、INPUT_BOHR。read・Z-matrixは対象外 |
@@ -53,10 +56,10 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 - ファイル選択で渡された順番に構造を連結します。1件でも読み込みに失敗すると現在の構造を維持します。読み込み待ちの間に編集した場合も、その編集を上書きしません。
 - 全フレームで原子数と元素順序が一致する場合は、ファイル上の行番号を使って原子IDを揃えます。反応経路として使う前に、同種の原子がフレーム間で入れ替わっていないか確認してください。位置や化学環境からの割当てや、自動重ね合わせはありません。
 - 原子数・元素順序が異なる構造も閲覧用の構造列として読み込み、警告します。経路計算には一致した原子対応が必要です。
-- 1構造は1〜2000原子、1回のインポートは最大200構造・合計100000原子。一度に最大200ファイル・合計50MiB。既存のXYZ/MOL/CIF/JSON等のパーサーには10MiBのテキスト上限も適用します。計算機能には別途、原子数・画像数の上限があります。
+- 1構造は原則2,000原子までです。PDBとタンパク質のPDBx/mmCIF、およびそれらを保存したプロジェクトは1モデル12,000原子までです。1回のインポートは最大200構造・合計100,000原子、一度に最大200ファイル・合計50 MiBです。XYZ・MOL・CIF・JSON等の既存パーサーには10 MiBのテキスト上限も適用します。[軌道の読み込みと表示の上限](./STRUCTURAL-TOOLS.md#分子軌道体積データを開く)と、計算ごとの上限は別に定めています。
 - UTF-8（BOMの有無を問わない）と、BOM付きのUTF-16 LE・BEを読み込めます。UTF-8として不正なテキストはShift_JISとして読み直します。CRLF・LF・CRのいずれの改行も使えます。
 - 元素が判別できない行、非有限数や成分の不足がある座標、曖昧な単位はエラーになります。元のファイルを確認し、必要に応じてCartesian座標を含むXYZなどに変換してください。
-- Z-matrix入力、ghost/dummy原子、外部include、参照のみで実座標を含まない入力、任意の出力ログ、圧縮ファイル、バイナリ軌跡・チェックポイント（CHK、GBW、DCD、XTC、TRR、ASE TRAJ、HDF5等）は直接読み込みません。FCHK / XYZ / POSCAR等へ変換してください。
+- Z-matrix入力、ghost/dummy原子、外部include、参照のみで実座標を含まない入力、任意の出力ログ、圧縮ファイル、バイナリ軌跡（DCD、XTC、TRR、ASE TRAJ、HDF5等）、ORCAのGBWは直接読み込みません。必要な座標をXYZやPOSCARなどへ変換してください。
 - 読み込んだログの座標は計算の収束やTS検証を保証しません。GRRM・Gaussian・ORCA入力の計算方法や溶媒設定も本アプリの計算条件へ転記しません。
 - Frozen Atoms / Gaussian -1 / TURBOMOLE f は本アプリの原子固定へ変換します。POSCARのF F FとQuantum ESPRESSOの0 0 0を原子固定に、一部の軸が固定された原子は方向固定に変換します。POSCARのフラグは分率座標、Quantum ESPRESSOのフラグはCartesian方向です。POSCARへの保存時は、対応する格子方向で表現できないCartesian拘束をエラーで知らせます。固定原子を使える計算モードは既存の制限に従います。
 - 分子ビューの「矩形固定」で囲むと、矩形に投影された原子を、奥に重なる原子も含めて固定します。「原子固定」パネルの「矩形で解除」で選択範囲の固定を外せます。

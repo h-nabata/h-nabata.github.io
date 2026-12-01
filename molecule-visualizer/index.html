@@ -2,18 +2,18 @@
 layout: default
 title: 分子構造エディタ | Molecule Studio
 ---
-<link rel="stylesheet" href="./molecule-visualizer_style.css?v=research-39">
-<script defer src="./model.js?v=workspace-controls-20261202"></script>
+<link rel="stylesheet" href="./molecule-visualizer_style.css?v=drawing-20261202">
+<script defer src="./model.js?v=structural-view-20261202"></script>
 <script defer src="./bonding.js?v=polymer-61"></script>
 <script defer src="./geometry.js?v=audit-20261201"></script>
-<script defer src="./io.js?v=workspace-controls-20261202"></script>
+<script defer src="./io.js?v=structural-view-20261202"></script>
 <script defer src="./molfile.js?v=16"></script>
-<script defer src="./periodic.js?v=workspace-controls-20261202"></script>
+<script defer src="./periodic.js?v=structural-view-20261202"></script>
 <script defer src="./surface-builder.js?v=audit-20261201"></script>
-<script defer src="./formats.js?v=audit-20261201"></script>
-<script defer src="./structure-import.js?v=audit-20261201"></script>
+<script defer src="./formats.js?v=structural-view-20261202"></script>
+<script defer src="./structure-import.js?v=structural-view-20261202"></script>
 <script defer src="./measurements.js?v=efficiency-50"></script>
-<script defer src="./history.js?v=model-f-48"></script>
+<script defer src="./history.js?v=structural-view-20261202"></script>
 <script defer src="./fragment-clipboard.js?v=clipboard-36"></script>
 <script defer src="./constraints.js?v=periodic-124"></script>
 <script defer src="./constraints-ui.js?v=periodic-124"></script>
@@ -23,23 +23,24 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./optimization-ui.js?v=periodic-124"></script>
 <script defer src="./workflow-ui.js?v=periodic-124"></script>
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
-<script defer src="./renderer3dmol.js?v=workspace-controls-20261202"></script>
-<script defer src="./ui.js?v=workspace-controls-20261202"></script>
-<script defer src="./studio.js?v=workspace-20261202"></script>
+<script defer src="./renderer3dmol.js?v=structural-view-20261202"></script>
+<script defer src="./ui.js?v=drawing-20261202"></script>
+<script defer src="./studio.js?v=drawing-20261202"></script>
 <script defer src="./advanced.js?v=workspace-20261202"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./trajectory.js?v=ensembles-59"></script>
 <script defer src="./trajectory-ui.js?v=audit-20261201"></script>
-<script defer src="./energy-profile.js?v=ensembles-59"></script>
+<script defer src="./energy-profile.js?v=structural-view-20261202"></script>
 <script defer src="./batch.js?v=periodic-124"></script>
 <script defer src="./batch-ui.js?v=audit-20261201"></script>
 <script defer src="./research-ui.js?v=periodic-124"></script>
 <link rel="stylesheet" href="./job-history.css?v=studio-54">
 <script defer src="./job-history-ui.js?v=ensembles-59"></script>
-<script defer src="./structure-analysis.js?v=dsafir-52"></script>
-<script defer src="./structure-analysis-ui.js?v=md-58"></script>
+<script defer src="./alignment.js?v=structural-view-20261202"></script>
+<script defer src="./structure-analysis.js?v=structural-view-20261202"></script>
+<script defer src="./structure-analysis-ui.js?v=structural-view-20261202"></script>
 <script defer src="./diagnostics-ui.js?v=md-58"></script>
-<link rel="stylesheet" href="./research.css?v=research-38">
+<link rel="stylesheet" href="./research.css?v=structural-view-20261202">
 <script defer src="./model-f.js?v=model-f-48"></script>
 <script defer src="./model-f-ui.js?v=dsafir-51"></script>
 <script defer src="./llmlip-ui.js?v=audit-20261201"></script>
@@ -48,8 +49,8 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./calculation-panel.css?v=workspace-20261202">
 <script defer src="./calculation-panel.js?v=ensembles-59"></script>
 <script defer src="./md-ui.js?v=periodic-124"></script>
-<script defer src="./engine-ui.js?v=periodic-124"></script>
-<script defer src="./vibration-ui.js?v=periodic-124"></script>
+<script defer src="./engine-ui.js?v=drawing-20261202"></script>
+<script defer src="./vibration-ui.js?v=structural-view-20261202"></script>
 <script defer src="./path-refinement.js?v=periodic-124"></script>
 <script defer src="./afir.js?v=periodic-124"></script>
 <script defer src="./afir-search.js?v=periodic-124"></script>
@@ -57,12 +58,15 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./afir-ui.js?v=workspace-20261202"></script>
 <script defer src="./measurement-ui.js?v=constraints-34"></script>
 <script defer src="./panel-layout.js?v=workspace-20261202"></script>
-<link rel="stylesheet" href="./workspace.css?v=workspace-controls-20261202">
+<link rel="stylesheet" href="./workspace.css?v=structural-view-20261202">
 <link rel="stylesheet" href="./inspector.css?v=workspace-20261202">
 <script defer src="./workspace.js?v=workspace-controls-20261202"></script>
 <link rel="stylesheet" href="./method-finder.css?v=studio-54">
 <script defer src="./method-finder.js?v=studio-54"></script>
 <script defer src="./sample-catalog.js?v=20261202"></script>
+<script defer src="./cartoon.js?v=structural-view-20261202"></script>
+<script defer src="./orbitals-renderer.js?v=structural-view-20261202"></script>
+<script defer src="./orbitals-ui.js?v=structural-view-20261202"></script>
 <script defer src="./molecule-visualizer_main.js?v=group-centers-44"></script>
 
 <div class="mv-page-buffer" aria-hidden="true"></div>
@@ -206,6 +210,16 @@ title: 分子構造エディタ | Molecule Studio
                 </div>
                 <p class="mv-small">100%で球または結合を消します。ラベルと選択マーカーの表示は変わりません。</p>
               </fieldset>
+              <fieldset id="cartoonControls" class="mv-opacity-controls" hidden>
+                <legend>タンパク質の二次構造</legend>
+                <label for="cartoonMode">リボン表示</label>
+                <select id="cartoonMode">
+                  <option value="overlay">分子に重ねる</option>
+                  <option value="backbone">主鎖をリボンに置き換える</option>
+                  <option value="off">非表示</option>
+                </select>
+                <p class="mv-small">青緑はヘリックス、黄土色はβストランド、灰青はコイルです。</p>
+              </fieldset>
               <div class="mv-row"><div class="mv-viewer-size" role="group" aria-label="分子描画エリアの高さ"><span>高さ</span><button type="button" class="mv-btn" id="viewerShorter" data-viewer-size="-80" aria-label="描画エリアを低くする">−</button><button type="button" class="mv-btn" id="viewerTaller" data-viewer-size="80" aria-label="描画エリアを高くする">＋</button><button type="button" class="mv-btn" id="viewerResetHeight" data-viewer-size="reset" title="画面サイズに合わせた高さに戻す">自動</button></div><button class="mv-btn" id="btnPNG">画像を保存</button></div>
               <details class="mv-view-options" id="viewOptions"><summary>投影・視野角・その他の表示設定</summary><div class="mv-view-controls"><label for="projectionMode">投影</label><select id="projectionMode"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select><label for="cameraFov">視野角</label><input id="cameraFov" type="range" min="10" max="90" value="45" step="1" disabled><output id="cameraFovValue" for="cameraFov">45°</output><button class="mv-btn" id="btnCenterOrigin" title="選択によらず全原子の質量重心を原点へ移動。周期系も原子のみ移動し、格子は維持します。">重心を原点へ</button></div><details class="mv-help"><summary>操作の説明</summary><p class="mv-small" id="rotationHint">左ドラッグで構造を回転します。描画面のどこでも同じ感度で操作できます。Shiftを押しながら左右にドラッグすると、画面に垂直な軸を中心に回転します。XY・XZ・YZで各平面に正対します。透視投影では、視野角を広げるほど近くの原子と遠くの原子の見かけの大きさに差が出ます。</p></details></details>
             </div>
@@ -248,7 +262,7 @@ title: 分子構造エディタ | Molecule Studio
       <div class="mv-viewer-shell"><div id="viewer"></div><p id="profilePreview" class="mv-profile-preview" hidden></p><div class="mv-viewer-bottom"><span id="modeBadge">選択モード</span><span id="gestureHint">左ドラッグ：表示回転 · 右：範囲選択 · Alt＋左/右：原子団移動/回転</span></div><div id="viewerResizeHandle" class="mv-viewer-resize" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="描画エリアの高さを変更" aria-controls="viewer" aria-valuemin="160" aria-valuemax="1600" title="上下にドラッグして高さを変更。上下キーでも調整できます。Enterで自動に戻します。"><span aria-hidden="true">↕ ドラッグで高さを変更</span></div></div>
       <div class="mv-trajectory"><span class="mv-eyebrow">構造列</span><button class="mv-btn" id="framePrev" aria-label="前のフレーム">‹</button><button class="mv-btn" id="framePlay">▶ 再生</button><input id="frameRange" type="range" min="0" max="0" value="0" aria-label="フレーム"><button class="mv-btn" id="frameNext" aria-label="次のフレーム">›</button><output id="frameLabel">1 / 1</output></div>
       <p id="mdFrameReadout" class="mv-small" hidden></p>
-      <div class="mv-result-actions"><span class="mv-command-label">結果</span><button class="mv-btn" id="profileToggle" aria-controls="profilePanel" aria-expanded="false" disabled>グラフを表示</button><button class="mv-btn" id="vibrationToggle" disabled aria-controls="vibrationPanel" aria-expanded="false">振動モードを表示</button></div>
+      <div class="mv-result-actions"><span class="mv-command-label">解析</span><button class="mv-btn" id="profileToggle" aria-controls="profilePanel" aria-expanded="false" disabled>グラフを表示</button><button class="mv-btn" id="vibrationToggle" disabled aria-controls="vibrationPanel" aria-expanded="false">振動モードを表示</button><button class="mv-btn" id="btnOrbitals" type="button" aria-haspopup="dialog">分子軌道・体積データ</button></div>
       <section id="profilePanel" class="mv-energy-profile" aria-label="エネルギープロファイル" hidden>
         <div class="mv-row"><strong id="profileTitle">エネルギープロファイル</strong><button class="mv-btn" id="profileHide">グラフを閉じる</button></div>
         <svg id="energyProfile" viewBox="0 0 560 180" role="group" aria-label="エネルギープロファイル。点を選択すると構造を表示します。"></svg>
@@ -267,7 +281,7 @@ title: 分子構造エディタ | Molecule Studio
         <div class="mv-row"><button class="mv-btn" id="vibrationMinus">−方向へ変位して入力に適用</button><button class="mv-btn" id="vibrationPlus">＋方向へ変位して入力に適用</button><button class="mv-btn" id="vibrationCSV">振動数表をCSV保存</button></div>
         <p id="vibrationMessage" class="mv-small" role="status"></p>
       </section>
-      <div class="mv-selection-bar"><strong id="selectionSummary">原子をクリックして選択</strong><label class="mv-check"><input id="multiSelect" type="checkbox">複数選択</label><button class="mv-btn" id="btnClearSel">解除</button></div>
+      <div class="mv-selection-bar"><strong id="selectionSummary">原子をクリックして選択</strong><label class="mv-check"><input id="multiSelect" type="checkbox">複数選択</label><button class="mv-btn" id="btnClearSel">解除</button><button id="btnAlignStructure" type="button" class="mv-btn" aria-haspopup="dialog">原点・軸合わせ</button></div>
       <details class="mv-measurements" id="measureTools"><summary>計測・固定表示 <span id="measurementCount">固定 0件</span></summary>
         <div class="mv-row"><label for="measurementType">計測</label><select id="measurementType"><option>2・3・4・6原子を選択</option></select><output id="measurementValue">—</output><button class="mv-btn" id="pinMeasurement" disabled>この計測を固定</button></div>
         <p id="measurementOrder" class="mv-small"></p><p id="measurementDefinition" class="mv-small"></p>
@@ -291,7 +305,7 @@ title: 分子構造エディタ | Molecule Studio
         </div>
       </div>
       <section class="mv-inspector-pane" id="inspector-coordinates" role="tabpanel" aria-labelledby="inspector-tab-coordinates">
-        <div id="coordinatePanel" class="mv-panel mv-xyz-panel mv-scroll-panel" role="region" aria-labelledby="coordinatePanelTitle"><div class="mv-scroll-panel-header"><h2 id="coordinatePanelTitle">座標データ</h2><div class="mv-panel-size" role="group" aria-label="座標データパネルの高さ"><span class="mv-small">高さ</span><button type="button" class="mv-btn" id="coordinateShorter" data-panel-size="-80" aria-label="座標データパネルを低くする">−</button><button type="button" class="mv-btn" id="coordinateTaller" data-panel-size="80" aria-label="座標データパネルを高くする">＋</button><button type="button" class="mv-btn" id="coordinateResetHeight" data-panel-size="reset" aria-label="座標データパネルの高さを戻す">↺</button></div></div><div class="mv-scroll-panel-body"><div class="mv-row"><label class="mv-coordinate-label" for="dataText">座標 (Å)</label><label for="coordinateFormat">表示形式</label><select id="coordinateFormat"><option value="xyz">XYZ + TV</option><option value="mol3000">MOL V3000</option></select><label class="mv-check"><input id="xyzHeader" type="checkbox" checked>ヘッダー</label></div><textarea id="dataText" rows="18" wrap="off" spellcheck="false" aria-describedby="xyzEditStatus"></textarea><details id="previousXYZDraftPanel" hidden><summary>生成前の未適用データを復元用に表示</summary><textarea id="previousXYZDraft" rows="6" readonly></textarea></details><p id="xyzEditStatus" class="mv-small" role="status" aria-live="polite"></p><div class="mv-row mv-coordinate-actions"><button class="mv-btn primary" id="dataApply">構造へ適用</button><button class="mv-btn" id="cellLowerTriangular">格子を下三角化</button><button class="mv-btn" id="dataReset">現在の構造を再表示</button></div><details class="mv-help" id="coordinateImportHelp"><summary>入力形式・ファイル読み込み</summary><div class="mv-row"><label for="inputFormat">読み込み形式</label><select id="inputFormat"><option value="auto">自動判別</option><option value="xyz">XYZ / extXYZ / TV</option><option value="mol">MOL V2000 / V3000</option><option value="sdf">SDF（複数構造）</option><option value="cif">CIF</option><option value="pdb">PDB</option><option value="mol2">MOL2</option><option value="poscar">POSCAR</option><option value="grrm">GRRM COM（複数構造）</option><option value="grrm-log">GRRM LOG（構造・経路）</option><option value="grrm-rrm">GRRM INP4GEN.rrm</option><option value="gaussian-log">Gaussian LOG / OUT</option><option value="orca-log">ORCA OUT / LOG</option><option value="fchk">Gaussian FCHK / FCH</option><option value="cube">CUBE（原子座標）</option><option value="turbomole">TURBOMOLE coord</option><option value="qchem">Q-Chem IN / INP</option><option value="nwchem">NWChem NW / INP</option><option value="gamess">GAMESS INP</option><option value="molden">Molden</option><option value="gro">GROMACS GRO</option><option value="pdbqt">AutoDock PDBQT</option><option value="gen">DFTB GEN</option><option value="xdatcar">VASP XDATCAR</option><option value="siesta">SIESTA FDF</option><option value="siesta-xv">SIESTA XV</option><option value="siesta-struct">SIESTA STRUCT_OUT</option><option value="espresso">Quantum ESPRESSO IN</option><option value="xsf">XCrySDen XSF / AXSF</option><option value="aims">FHI-aims geometry.in</option><option value="gaussian">Gaussian GJF / COM</option><option value="orca">ORCA INP</option><option value="json">プロジェクトJSON</option></select><button class="mv-btn" id="btnDataFile">ファイルを欄に読み込む</button><input id="dataFile" type="file" hidden></div></details><details class="mv-help"><summary>XYZの入力と対応形式</summary>
+        <div id="coordinatePanel" class="mv-panel mv-xyz-panel mv-scroll-panel" role="region" aria-labelledby="coordinatePanelTitle"><div class="mv-scroll-panel-header"><h2 id="coordinatePanelTitle">座標データ</h2><div class="mv-panel-size" role="group" aria-label="座標データパネルの高さ"><span class="mv-small">高さ</span><button type="button" class="mv-btn" id="coordinateShorter" data-panel-size="-80" aria-label="座標データパネルを低くする">−</button><button type="button" class="mv-btn" id="coordinateTaller" data-panel-size="80" aria-label="座標データパネルを高くする">＋</button><button type="button" class="mv-btn" id="coordinateResetHeight" data-panel-size="reset" aria-label="座標データパネルの高さを戻す">↺</button></div></div><div class="mv-scroll-panel-body"><div class="mv-row"><label class="mv-coordinate-label" for="dataText">座標 (Å)</label><label for="coordinateFormat">表示形式</label><select id="coordinateFormat"><option value="xyz">XYZ + TV</option><option value="mol3000">MOL V3000</option></select><label class="mv-check"><input id="xyzHeader" type="checkbox" checked>ヘッダー</label></div><textarea id="dataText" rows="18" wrap="off" spellcheck="false" aria-describedby="xyzEditStatus"></textarea><details id="previousXYZDraftPanel" hidden><summary>生成前の未適用データを復元用に表示</summary><textarea id="previousXYZDraft" rows="6" readonly></textarea></details><p id="xyzEditStatus" class="mv-small" role="status" aria-live="polite"></p><div class="mv-row mv-coordinate-actions"><button class="mv-btn primary" id="dataApply">構造へ適用</button><button class="mv-btn" id="cellLowerTriangular">格子を下三角化</button><button class="mv-btn" id="dataReset">現在の構造を再表示</button></div><details class="mv-help" id="coordinateImportHelp"><summary>入力形式・ファイル読み込み</summary><div class="mv-row"><label for="inputFormat">読み込み形式</label><select id="inputFormat"><option value="auto">自動判別</option><option value="xyz">XYZ / extXYZ / TV</option><option value="mol">MOL V2000 / V3000</option><option value="sdf">SDF（複数構造）</option><option value="cif">CIF</option><option value="pdb">PDB</option><option value="mmcif">PDBx/mmCIF（タンパク質）</option><option value="mol2">MOL2</option><option value="poscar">POSCAR</option><option value="grrm">GRRM COM（複数構造）</option><option value="grrm-log">GRRM LOG（構造・経路）</option><option value="grrm-rrm">GRRM INP4GEN.rrm</option><option value="gaussian-log">Gaussian LOG / OUT</option><option value="orca-log">ORCA OUT / LOG</option><option value="fchk">Gaussian FCHK / FCH</option><option value="cube">CUBE（原子座標）</option><option value="turbomole">TURBOMOLE coord</option><option value="qchem">Q-Chem IN / INP</option><option value="nwchem">NWChem NW / INP</option><option value="gamess">GAMESS INP</option><option value="molden">Molden</option><option value="gro">GROMACS GRO</option><option value="pdbqt">AutoDock PDBQT</option><option value="gen">DFTB GEN</option><option value="xdatcar">VASP XDATCAR</option><option value="siesta">SIESTA FDF</option><option value="siesta-xv">SIESTA XV</option><option value="siesta-struct">SIESTA STRUCT_OUT</option><option value="espresso">Quantum ESPRESSO IN</option><option value="xsf">XCrySDen XSF / AXSF</option><option value="aims">FHI-aims geometry.in</option><option value="gaussian">Gaussian GJF / COM</option><option value="orca">ORCA INP</option><option value="json">プロジェクトJSON</option></select><button class="mv-btn" id="btnDataFile">ファイルを欄に読み込む</button><input id="dataFile" type="file" hidden></div></details><details class="mv-help"><summary>XYZの入力と対応形式</summary>
           <p class="mv-small">XYZは1行に「元素 X Y Z」をÅ単位で入力し、「構造へ適用」を押します。原子数とコメント行を付けずに入力することもできます。適用すると列と小数点がそろいます。セルを指定するには、原子の行の後に <code>TV ax ay az</code> の形で格子ベクトルを3行入力します。</p>
           <p class="mv-small">複数の構造は構造列として開きます。ORCAの<code>xyzfile</code>入力を開く場合は参照先のXYZも同時に選んでください。MOL・SDFからは結合次数、同位体、形式電荷、ラジカル、立体指定、原子マッピングも読み込みます。<a href="./IMPORT-FORMATS.md" target="_blank" rel="noopener">形式ごとの対応範囲と単位</a></p></details></div></div>
         <div class="mv-cellbar"><button class="mv-btn" id="btnCell">周期セル・スーパーセル</button><button class="mv-btn" id="btnRemoveCell" disabled title="表示中の構造のセルと周期境界条件を削除します。原子座標と結合は保持し、戻す操作で復元できます。構造列では現在のフレームが対象です。">セルを削除</button><span id="cellStatus">非周期構造</span><span id="pbcMeasure"></span><span id="fractionalInfo"></span></div>
@@ -455,6 +469,11 @@ title: 分子構造エディタ | Molecule Studio
           <button class="mv-btn danger" id="btnDeleteBond">選択結合を削除</button>
           <button class="mv-btn" id="btnReinferBonds">推定結合を再計算</button>
         </div>
+        <div class="mv-table-pages" id="bondTablePages" aria-label="結合一覧のページ" role="group" hidden>
+          <button type="button" class="mv-btn" id="bondTablePrev">前のページ</button>
+          <output id="bondTablePageStatus"></output>
+          <button type="button" class="mv-btn" id="bondTableNext">次のページ</button>
+        </div>
         <div class="mv-table-scroll">
           <table id="bondTable">
             <thead>
@@ -494,6 +513,11 @@ title: 分子構造エディタ | Molecule Studio
       <div class="mv-panel"><h2>選択原子をまとめて平行移動</h2><div class="mv-grid"><label>ΔX (Å)<input id="translateX" type="number" value="0" step="0.1"></label><label>ΔY (Å)<input id="translateY" type="number" value="0" step="0.1"></label><label>ΔZ (Å)<input id="translateZ" type="number" value="0" step="0.1"></label></div><button class="mv-btn primary" id="btnTranslate">移動を適用</button></div><div class="mv-panel"><h2>選択原子団の回転</h2><p class="mv-small">選択原子の重心を中心に、内部形状を保って回転します。</p><div class="mv-row"><label>軸 <select id="rotationAxis"><option value="x">X</option><option value="y">Y</option><option value="z" selected>Z</option></select></label><label>角度 (°) <input id="rotationAngle" type="number" value="15" step="1"></label><button class="mv-btn" id="rotateSelection">回転</button></div></div><p class="mv-small">測定は選択した順序 A → B → C → D に従います。幾何編集は最後の原子だけを動かします（原子団の自動回転や構造最適化は行いません）。</p></div>
         <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><button class="mv-btn" id="btnSelectConnected">つながった分子を選択</button><button class="mv-btn" id="btnExpandSelection">隣接原子も選択</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div><div class="mv-panel">
         <h2>原子リスト</h2>
+        <div class="mv-table-pages" id="atomTablePages" aria-label="原子一覧のページ" role="group" hidden>
+          <button type="button" class="mv-btn" id="atomTablePrev">前のページ</button>
+          <output id="atomTablePageStatus"></output>
+          <button type="button" class="mv-btn" id="atomTableNext">次のページ</button>
+        </div>
         <div class="mv-table-scroll">
           <table id="atomTable">
             <thead>
@@ -515,6 +539,49 @@ Water
 O 0 0 0
 H 0.9572 0 0
 H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="alert"></p><div class="mv-row mv-end"><button class="mv-btn" data-close="importDialog">キャンセル</button><button class="mv-btn primary" id="btnRender">読み込む</button></div></dialog>
+  <dialog id="alignmentDialog" aria-labelledby="alignmentTitle">
+    <h2 id="alignmentTitle">原子を基準に座標を合わせる</h2>
+    <p id="alignmentSelection" class="mv-small"></p>
+    <div class="mv-row"><button class="mv-btn" id="alignOrigin" type="button">1原子を原点へ</button></div>
+    <div class="mv-row">
+      <label for="alignAxis">軸</label>
+      <select id="alignAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+      <button type="button" id="alignOnAxis" class="mv-btn">2原子を軸へ</button>
+    </div>
+    <div class="mv-row">
+      <label for="alignPlane">平面と軸の順</label>
+      <select id="alignPlane">
+        <option value="xy">XY（X → Y）</option><option value="yx">XY（Y → X）</option>
+        <option value="xz">XZ（X → Z）</option><option value="zx">XZ（Z → X）</option>
+        <option value="yz">YZ（Y → Z）</option><option value="zy">YZ（Z → Y）</option>
+      </select>
+      <button type="button" id="alignOnPlane" class="mv-btn">3原子を平面へ</button>
+    </div>
+    <p class="mv-small">選択順をA、B、Cとします。Aを原点に置き、Bを最初の軸の正方向に合わせます。平面合わせでは、Cが2番目の軸の正側に来る向きを選びます。</p>
+    <p id="alignmentStatus" class="mv-small" role="status"></p>
+    <div class="mv-row mv-end"><button type="button" class="mv-btn" data-close="alignmentDialog">閉じる</button></div>
+  </dialog>
+
+  <dialog id="orbitalsDialog" aria-labelledby="orbitalsTitle">
+    <h2 id="orbitalsTitle">分子軌道・体積データ</h2>
+    <label for="orbitalsFile">Gaussian Cube・チェックポイント</label>
+    <input id="orbitalsFile" type="file" accept=".cube,.cub,.fchk,.fch,.fck,.chk">
+    <p class="mv-small">Cubeは格子上の値から等値面を表示します。整形済みチェックポイントは軌道を選んで格子を計算します。バイナリCHKにはGaussianの<code>formchk</code>が必要です。</p>
+    <div class="mv-grid">
+      <label for="orbitalsField">軌道またはデータ列<select id="orbitalsField" disabled></select></label>
+      <label for="orbitalsIso">等値面レベル（絶対値）<input id="orbitalsIso" type="number" min="0.0000000001" value="0.03" step="any" disabled></label>
+    </div>
+    <div class="mv-row">
+      <label class="mv-check"><input id="orbitalsVisible" type="checkbox" checked>等値面を重ねる</label>
+      <label for="orbitalsOpacity">不透明度</label>
+      <input id="orbitalsOpacity" type="range" min="0" max="100" value="65" disabled>
+      <output id="orbitalsOpacityValue" for="orbitalsOpacity">65%</output>
+    </div>
+    <p class="mv-small">等値面の色は正が青、負が赤です。</p>
+    <p id="orbitalsStatus" class="mv-small" role="status"></p>
+    <div class="mv-row mv-end"><button type="button" class="mv-btn" data-close="orbitalsDialog">閉じる</button></div>
+  </dialog>
+
   <dialog id="exportDialog" aria-labelledby="exportTitle">
     <header class="mv-export-header"><h2 id="exportTitle">保存・書き出し</h2><button class="mv-btn" data-close="exportDialog">閉じる</button></header>
     <section><h3>編集を再開する</h3><button class="mv-btn primary" id="btnSaveProject">プロジェクト保存</button></section>
@@ -532,6 +599,8 @@ H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="al
     <li>「計算条件」で対象構造・電荷・多重度を確認します。初回は「接続設定へ」で使用するPCのエンジンに接続し、条件を確認して「計算を実行」を押します。</li>
     <li>画面上部の「計算状況」で実行中のジョブを確認できます。完了後は計算画面の「結果」から構造へ反映し、以前の結果は「計算履歴・キュー」から開きます。</li>
   </ol>
+  <h3>座標合わせ・構造比較・リボン表示</h3>
+  <p>選択した原子を原点・軸・平面に合わせる手順、2構造のRMSD、Gaussian軌道とタンパク質の表示方法は<a href="./STRUCTURAL-TOOLS.md" target="_blank" rel="noopener">座標と表示の操作ガイド</a>にまとめています。</p>
   <h3>描画エリアのショートカット</h3>
   <p>描画エリアをクリックしてから操作します。入力欄の編集時やダイアログ表示中には適用しません。</p>
   <table class="mv-shortcut-table"><thead><tr><th>キー</th><th>操作</th></tr></thead><tbody>
@@ -628,7 +697,33 @@ H 1.0 0 0
 <button class="mv-btn" id="cellSlab">スラブを作成</button>
 <p id="cellMessage" class="mv-small" role="status"></p><div class="mv-row mv-end"><button class="mv-btn" data-close="cellDialog">閉じる</button></div></dialog>
 
-<dialog id="chemDialog" class="mv-chem-dialog"><div class="mv-row mv-between"><div><h2>2D構造を描く</h2><p class="mv-small">Ketcher · SMILES / MOL · UFFによる初期3D構造生成</p></div><button class="mv-btn" data-close="chemDialog">閉じる</button></div><div class="mv-row"><button class="mv-btn" id="chemFrom3D">現在の3D構造を読み込む</button><button class="mv-btn" id="chemSaveMol">MOLを保存</button><button class="mv-btn primary" id="chemTo3D">描画中の構造に水素追加 → 3D生成</button><button class="mv-btn" id="chemCancel" disabled>生成を中止</button></div><iframe id="ketcherFrame" title="Ketcher 分子構造描画エディタ" allow="clipboard-read; clipboard-write"></iframe><label for="smilesText">SMILES</label><textarea id="smilesText" rows="2" placeholder="例: CC(=O)Oc1ccccc1C(=O)O" spellcheck="false"></textarea><div class="mv-row"><button class="mv-btn primary" id="chemSmilesTo3D">SMILES → 3D / XYZ</button><button class="mv-btn" id="chemReadSmiles">SMILESを描画</button><button class="mv-btn" id="chemSmiles">描画からSMILESを取得</button><button class="mv-btn" id="chemSaveSmiles">SMILESを保存</button></div><p id="chemMessage" role="status" aria-live="polite"></p></dialog>
+<dialog id="chemDialog" class="mv-chem-dialog" aria-labelledby="chemTitle">
+  <div class="mv-row mv-between"><h2 id="chemTitle">2D構造を描く</h2><button class="mv-btn" data-close="chemDialog">閉じる</button></div>
+  <div class="mv-row" role="group" aria-label="作図と3D座標">
+    <button class="mv-btn" id="chemFrom3D">現在の3D構造を読み込む</button>
+    <button class="mv-btn" id="chemLayout">2D配置を整える</button>
+    <button class="mv-btn primary" id="chemTo3D">描画中の構造に水素追加 → 3D生成</button>
+    <button class="mv-btn" id="chemCancel" disabled>生成を中止</button>
+  </div>
+  <div class="mv-row mv-drawing-files" role="group" aria-label="2D図の読み込みと保存">
+    <label for="chemDrawingEngine">変換・出力</label>
+    <select id="chemDrawingEngine"><option value="ketcher">Ketcher</option><option value="reshiki" disabled>ReShiki（ローカル）</option></select>
+    <button type="button" class="mv-btn" id="chemPickCdxml">CDXMLを開く</button>
+    <input type="file" id="chemOpenCdxml" accept=".cdxml" hidden>
+    <button type="button" class="mv-btn" id="chemSaveCdxml">CDXMLを保存</button>
+    <button type="button" class="mv-btn" id="chemSaveMol">MOLを保存</button>
+    <button type="button" class="mv-btn" id="chemSaveSvg">SVG画像を保存</button>
+    <button type="button" class="mv-btn" id="chemSavePng">PNG画像を保存</button>
+    <button type="button" class="mv-btn" id="chemSavePdf" hidden>PDFを保存</button>
+    <a class="mv-small" href="./local-engine/README.md#reshikiで2d描画を変換する" target="_blank" rel="noopener">ReShikiの接続方法</a>
+  </div>
+  <small id="chemDrawingEngineHint" class="mv-small"></small>
+  <p id="chemMessage" role="status" aria-live="polite"></p>
+  <iframe id="ketcherFrame" title="Ketcher 分子構造描画エディタ" allow="clipboard-read; clipboard-write"></iframe>
+  <label for="smilesText">SMILES</label>
+  <textarea id="smilesText" rows="2" placeholder="例: CC(=O)Oc1ccccc1C(=O)O" spellcheck="false"></textarea>
+  <div class="mv-row"><button class="mv-btn primary" id="chemSmilesTo3D">SMILES → 3D / XYZ</button><button class="mv-btn" id="chemReadSmiles">SMILESを描画</button><button class="mv-btn" id="chemSmiles">描画からSMILESを取得</button><button class="mv-btn" id="chemSaveSmiles">SMILESを保存</button></div>
+</dialog>
 
 <dialog id="generationDialog" class="mv-generation-dialog">
   <h2>構造列を生成</h2>
@@ -862,7 +957,7 @@ H -0.3 1.0 0"></textarea>
     <label>接続トークン<input id="engineToken" type="password" autocomplete="off" spellcheck="false"></label>
   </div><div class="mv-row"><button class="mv-btn" id="engineConnect">接続を確認</button><span id="engineConnected" class="mv-small">未接続</span></div></fieldset>
   <details class="mv-engine-setup"><summary>初回のセットアップ・計算エンジンの選択</summary>
-    <p><a href="./local-engine/bridge.py?v=1.24.0&amp;rev=workspace-controls-20261202" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
+    <p><a href="./local-engine/bridge.py?v=1.24.0&amp;rev=drawing-20261202" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
     <p><a href="./PERIODIC.md" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
     <ul>
       <li><strong>tblite</strong>：GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBを利用します。非周期系と3方向周期系に対応します。3方向周期のセルではNPTも実行できます。面内だけを周期的にする表面には、部分周期に対応するエンジンを選んでください。</li>

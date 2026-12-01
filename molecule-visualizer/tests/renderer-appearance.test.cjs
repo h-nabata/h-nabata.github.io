@@ -27,7 +27,7 @@ function fixture(viewSettings, extras = {}) {
   const document = {createElement:()=>({getContext:()=>recordingContext([])})};
   const window = {};
   const context = vm.createContext({window, document});
-  for (const file of ['model', 'renderer3dmol']) {
+  for (const file of ['model', 'bonding', 'io', 'periodic', 'renderer3dmol']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file+'.js'), 'utf8'), context);
   }
   const mv = window.MoleculeVisualizer;
@@ -88,4 +88,33 @@ test('space filling retains its spheres, and bond selection remains visible at z
   const highlight = selected.commands.find(draw=>draw.op==='stroke');
   assert.equal(highlight.color,'#07959c');
   assert.equal(highlight.alpha,.95);
+});
+
+
+test('camera motion reuses periodic bond offsets, with invalidation on coordinate and cell edits', () => {
+  const {renderer,mv}=fixture({style:'wire'});
+  renderer.state.atoms[0].x=.15;
+  renderer.state.atoms[1].x=4.85;
+  renderer.state.metadata.cell=mv.Periodic.cell([[5,0,0],[0,5,0],[0,0,5]],[true,false,false]);
+  let imageCalls=0;
+  const imageShifts=mv.Bonding.imageShifts;
+  mv.Bonding.imageShifts=(...args)=>{imageCalls++;return imageShifts(...args);};
+  renderer.draw();
+  assert.equal(imageCalls,1);
+  assert.equal(renderer.projectedBonds.length,2);
+  const initialOffsets=renderer.geometryCache.offsets;
+
+  renderer.setViewAngles(.1,.2);
+  renderer.draw();
+  assert.equal(imageCalls,1);
+  assert.equal(renderer.geometryCache.offsets,initialOffsets);
+  assert.equal(renderer.projectedBonds.length,2);
+
+  renderer.state.atoms[1].x=.85;
+  renderer.draw();
+  assert.equal(imageCalls,2);
+  assert.equal(renderer.projectedBonds.length,1);
+  renderer.state.metadata.cell=mv.Periodic.cell([[6,0,0],[0,5,0],[0,0,5]],[true,false,false]);
+  renderer.draw();
+  assert.equal(imageCalls,3);
 });
