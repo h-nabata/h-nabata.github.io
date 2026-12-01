@@ -3,6 +3,8 @@
 
   const MV = global.MoleculeVisualizer = global.MoleculeVisualizer || {};
 
+  const MAX_MACROMOLECULE_ATOMS = 12000;
+
   const DEFAULT_VIEW_SETTINGS = {
     style: "stickball",
     showElementLabels: false,
@@ -62,6 +64,7 @@
       xyzExtras: data.xyzExtras ? JSON.parse(JSON.stringify(data.xyzExtras)) : undefined,
       selective: data.selective ? data.selective.slice() : undefined
     };
+    if (data.protein) atom.protein = { ...data.protein };
     bumpCounterFromId(atom.id, "atom");
     return atom;
   }
@@ -125,7 +128,7 @@
         y: a.y,
         z: a.z,
         charge: a.charge || 0, mol: a.mol,
-        xyzExtras: a.xyzExtras, selective: a.selective
+        xyzExtras: a.xyzExtras, selective: a.selective, protein: a.protein
       })),
       bonds: state.bonds.map(b => ({
         id: b.id,
@@ -276,6 +279,7 @@
 
   MV.Model = {
     DEFAULT_VIEW_SETTINGS,
+    MAX_MACROMOLECULE_ATOMS,
     createAtom,
     checkPathOrder,
     requireFullOccupancy,

@@ -77,6 +77,11 @@
   function syncViewControls(){
     for(const [id,key] of viewToggles)byId(id)?.setAttribute("aria-pressed",String(Boolean(state.viewSettings[key])));
     byId("styleSelect").value=state.viewSettings.style;
+    const cartoonControls=byId("cartoonControls");
+    if(cartoonControls&&MV.Cartoon){
+      cartoonControls.hidden=!MV.Cartoon.prepare(getDisplayedState().atoms);
+      byId("cartoonMode").value=state.viewSettings.cartoonMode||"overlay";
+    }
     for(const [id,key] of transparencyControls){
       const input=byId(id);
       if(!input)continue;
@@ -103,7 +108,14 @@
     try{setMeasure(values.length===2?`${Geometry.distance(...values).toFixed(3)} Å`:values.length===3?`${Geometry.angle(...values).toFixed(2)}°`:values.length===4?`${Geometry.dihedral(...values).toFixed(2)}°`:"2 / 3 / 4 原子を順に選択してください");}catch(e){setMeasure(e.message);}
   }
   let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null;
-  function editorXYZ(s){const format=byId('coordinateFormat');if(s.metadata.cell)format.value='xyz';const mol=format.value==='mol3000';byId('xyzHeader').disabled=mol;return mol?IO.stateToMolV3000Text(s):MV.Periodic.editorText(s,byId('xyzHeader').checked);}
+  function largeMacromolecule(s){
+    return s.atoms.length>2000&&['pdb','mmcif'].includes(s.metadata.sourceFormat);
+  }
+  function parseEditorXYZ(text){
+    const options=largeMacromolecule(state)?{maxAtoms:Model.MAX_MACROMOLECULE_ATOMS,inferBonds:false,singleFrame:true}:undefined;
+    return IO.parseXYZToState(text,options);
+  }
+  function editorXYZ(s){const format=byId('coordinateFormat');if(s.metadata.cell||largeMacromolecule(s))format.value='xyz';const mol=format.value==='mol3000';byId('xyzHeader').disabled=mol;return mol?IO.stateToMolV3000Text(s):MV.Periodic.editorText(s,byId('xyzHeader').checked);}
   // Internal document state remains separate from transient result display.
   function getDisplayedState(){return renderer?.previewOnly?renderer.state:state;}
   function freezeDisplayedStructure(){MV.Studio?.stop();MV.VibrationUI?.pause();MV.EnergyProfile?.pauseFollow();return getDisplayedState();}
@@ -143,7 +155,10 @@
   function applyXYZEditor(){
     if(renderer?.previewOnly)throw Error('プレビュー中の座標は参照用です。入力へ反映するには計算結果を適用してください。');
     if(xyzDirty&&IO.stateToXYZText(state)!==xyzBase)throw Error('構造が変更されています。編集内容を控え、「現在の構造を再表示」で更新してください。');
-    const input=byId('dataText').value,parsed=IO.parseAuto(input,byId('inputFormat').value||'auto'),isMol=['mol','sdf'].includes(parsed.metadata.sourceFormat);
+    const input=byId('dataText').value,format=byId('inputFormat').value||'auto';
+    const editLargeXYZ=largeMacromolecule(state)&&(format==='xyz'||(format==='auto'&&MV.Formats.detect(input)==='xyz'));
+    const parsed=editLargeXYZ?parseEditorXYZ(input):IO.parseAuto(input,format);
+    const isMol=['mol','sdf'].includes(parsed.metadata.sourceFormat);
     const projectView=IO.projectViewSettings(parsed);
     if(projectView||parsed.metadata.trajectory||parsed.metadata.sourceFormat!=='xyz'){
       pushHistory('structure import');xyzDirty=false;parsed.viewSettings={...state.viewSettings,...projectView};
@@ -151,6 +166,7 @@
       setState(parsed,false);setStatus(`${parsed.atoms.length}原子 / ${parsed.metadata.trajectory?.length||1}構造を読み込みました。`+(parsed.metadata.importWarnings||[]).join(' '));return;
     }
     const next=Model.cloneEditableState(state),same=next.atoms.length===parsed.atoms.length&&next.atoms.every((a,i)=>a.element===parsed.atoms[i].element);
+    if(largeMacromolecule(state)&&!same)throw Error('大きなPDB・mmCIF構造では原子数と元素順を保って座標を編集してください。別の構造は「ファイルを開く」から読み込めます。');
     if(isMol){next.atoms=parsed.atoms;next.bonds=parsed.bonds;next.metadata={...next.metadata,...parsed.metadata,cell:null};next.selectedAtomIds.clear();next.selectedBondIds.clear();next.metadata.suppressedBondKeys=[];byId('coordinateFormat').value='mol3000';}
     else if(same)next.atoms.forEach((a,i)=>{const b=parsed.atoms[i];Object.assign(a,{x:b.x,y:b.y,z:b.z});if(Object.keys(b.xyzExtras||{}).length)a.xyzExtras=b.xyzExtras;});
     else{next.atoms=parsed.atoms;next.bonds=[];next.selectedAtomIds.clear();next.selectedBondIds.clear();next.metadata.suppressedBondKeys=[];}
@@ -190,7 +206,7 @@
     return true;
   }
   function setMeasure(msg) { const el = byId("measureBadge"); if (el) el.textContent = msg; }
-  function pushHistory(label) { finishBondKeyEdit(); history.push(label, state); }
+  function pushHistory(label,refit=false) { finishBondKeyEdit(); history.push(label,state,refit); }
 
   function setMode(mode) {
     editMode = mode;
@@ -230,6 +246,7 @@
   }
 
   function render(preserveCamera, persist=true) {
+    MV.StructureAnalysisUI?.restore(false);
     MV.VibrationUI?.restore(false);
     MV.EnergyProfile?.onStateChange();
     MV.Measurements?.bind(state);
@@ -254,6 +271,7 @@
   }
 
   function rerenderSelectionOnly() {
+    MV.StructureAnalysisUI?.restore(false);
     MV.VibrationUI?.restore(false);
     MV.EnergyProfile?.onStateChange();
     finishBondKeyEdit();
@@ -912,28 +930,30 @@
 
   function undo() {
     finishBondKeyEdit();
+    const refit=history.undoStack.at(-1)?.refit;
     const previous = history.undo(state);
     if (!previous) return;
-    setState(previous, true);
+    setState(previous,!refit);
     setStatus("1つ前の編集に戻しました。");
   }
 
   function redo() {
     finishBondKeyEdit();
+    const refit=history.redoStack.at(-1)?.refit;
     const next = history.redo(state);
     if (!next) return;
-    setState(next, true);
+    setState(next,!refit);
     setStatus("編集をやり直しました。");
   }
 
   // Keep rows and their handlers while coordinates or selection change. A row
   // reads its current item, so undo/frame changes cannot retain stale objects.
   const tableCaches = new WeakMap();
-  function syncStructureTable(selector, items, selection, valuesFor, atomTable) {
+  function syncStructureTable(selector, items, selection, valuesFor, atomTable, firstIndex=0) {
     const tbody = document.querySelector(selector);
     if (!tbody) return;
     const previous = tableCaches.get(tbody) || new Map(), next = new Map();
-    let reordered = previous.size !== items.length, index = 0;
+    let reordered = previous.size !== items.length, index = firstIndex;
     const oldOrder = previous.keys();
     for (const item of items) {
       const values = valuesFor(item, index), selected = selection.has(item.id);
@@ -974,15 +994,38 @@
     tableCaches.set(tbody,next);
   }
 
+  const tablePageSize = 300;
+  const tablePages = {atom:0,bond:0};
+
+  function tablePage(kind, items) {
+    const nav=byId(kind+"TablePages");
+    const pageCount=items.length>2000?Math.ceil(items.length/tablePageSize):1;
+    const page=Math.min(Math.max(0,tablePages[kind]),pageCount-1);
+    tablePages[kind]=page;
+    const first=page*tablePageSize;
+    const last=pageCount===1?items.length:Math.min(first+tablePageSize,items.length);
+    if(nav){
+      nav.hidden=pageCount===1;
+      if(!nav.hidden){
+        byId(kind+"TablePageStatus").textContent=`${first+1}–${last} / ${items.length}`;
+        byId(kind+"TablePrev").disabled=page===0;
+        byId(kind+"TableNext").disabled=page===pageCount-1;
+      }
+    }
+    return {rows:pageCount===1?items:items.slice(first,last),first};
+  }
+
   function updateAtomTable() {
-    syncStructureTable('#atomTable tbody',state.atoms,state.selectedAtomIds,
-      (atom,i)=>[String(i+1),atom.element,atom.x.toFixed(3),atom.y.toFixed(3),atom.z.toFixed(3)],true);
+    const {rows,first}=tablePage("atom",state.atoms);
+    syncStructureTable('#atomTable tbody',rows,state.selectedAtomIds,
+      (atom,i)=>[String(i+1),atom.element,atom.x.toFixed(3),atom.y.toFixed(3),atom.z.toFixed(3)],true,first);
   }
 
   function updateBondTable() {
+    const {rows,first}=tablePage("bond",state.bonds);
     const labels = new Map(state.atoms.map((atom,i)=>[atom.id,`${i+1}:${atom.element}`]));
-    syncStructureTable('#bondTable tbody',state.bonds,state.selectedBondIds,
-      (bond,i)=>[String(i+1),labels.get(bond.atom1)||'?',labels.get(bond.atom2)||'?',String(bond.order),bond.type,bond.source],false);
+    syncStructureTable('#bondTable tbody',rows,state.selectedBondIds,
+      (bond,i)=>[String(i+1),labels.get(bond.atom1)||'?',labels.get(bond.atom2)||'?',String(bond.order),bond.type,bond.source],false,first);
   }
 
   function onKeyDown(e) {
@@ -1086,6 +1129,11 @@
     bind("btnSelectInvert", "click", selectInvert);
     bind("btnSelectByElem", "click", selectByElement);
     bind("styleSelect", "change", onStyleChange);
+    for(const [kind,refresh] of [["atom",updateAtomTable],["bond",updateBondTable]]){
+      bind(kind+"TablePrev","click",()=>{tablePages[kind]--;refresh();});
+      bind(kind+"TableNext","click",()=>{tablePages[kind]++;refresh();});
+    }
+    bind("cartoonMode","change",event=>setViewSettings({cartoonMode:event.target.value}));
     for(const [id,key] of transparencyControls)bind(id,"input",event=>{
       setViewSettings({[key]:1-Number(event.target.value)/100},true);
     });
@@ -1170,12 +1218,17 @@
     bind('btnNew','click',()=>{pushHistory('new');state=Model.createState({viewSettings:state.viewSettings});setMode('select');render(false);setStatus('新規構造です。原子追加またはサンプルから始めてください。');});
     bind('structureTitle','change',()=>{pushHistory('rename');state.metadata.title=byId('structureTitle').value.trim()||'無題の構造';saveLocal();syncUI();});
     const readFiles=async files=>{
-      if(!files?.length)return;const request=++importRequest,before=IO.stateToProjectText(state),draft=byId('dataText').value;
+      if(!files?.length)return;
+      const request=++importRequest;
+      if(files.length===1&&MV.OrbitalsUI?.canOpen(files[0]))return MV.OrbitalsUI.openFile(files[0]);
+      if(files.length===1&&/\.cdxml$/i.test(files[0].name))return MV.Studio.openDrawingFile(files[0]);
+      const before=IO.stateToProjectText(state),draft=byId('dataText').value;
       setStatus('構造ファイルを読み込んでいます…');const next=await MV.Formats.readFiles(files);
-      if(request!==importRequest||IO.stateToProjectText(state)!==before||byId('dataText').value!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
+      if(request!==importRequest)return;
+      if(IO.stateToProjectText(state)!==before||byId('dataText').value!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
       loadImportedState(next);
     };
-    bind('fileInput','change',async e=>{try{await readFiles(e.target.files);}finally{e.target.value='';}});
+    bind('fileInput','change',async e=>{try{await readFiles(e.target.files);}catch(error){report(error);}finally{e.target.value='';}});
     const app=document.querySelector('.mv-app');
     app.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();app.classList.add('drag-over');}});
     app.addEventListener('dragleave',e=>{if(!app.contains(e.relatedTarget))app.classList.remove('drag-over');});
@@ -1194,13 +1247,13 @@
     bind('coordinateFormat','change',()=>{
       const select=byId('coordinateFormat'),target=select.value;
       if(renderer.previewOnly){syncXYZEditor();return;}
-      try{if(xyzDirty)applyXYZEditor();select.value=target;if(target==='mol3000'&&state.metadata.cell)throw Error('周期セルはXYZ + TVで編集してください。');syncXYZEditor();}
+      try{if(xyzDirty)applyXYZEditor();select.value=target;if(target==='mol3000'&&(state.metadata.cell||largeMacromolecule(state)))throw Error('周期セルや大きなPDB・mmCIF構造の座標欄にはXYZを使います。');syncXYZEditor();}
       catch(error){select.value=/V3000/.test(byId('dataText').value)?'mol3000':'xyz';report(error);}
     });
     bind('xyzHeader','change',()=>{
       if(renderer.previewOnly){syncXYZEditor();saveDisplayPreference('xyzHeader');return;}
       try{
-        if(xyzDirty){const draft=IO.parseXYZToState(byId('dataText').value);if(draft.metadata.trajectory)throw Error('1フレームのみ入力してください。');
+        if(xyzDirty){const draft=parseEditorXYZ(byId('dataText').value);if(draft.metadata.trajectory)throw Error('1フレームのみ入力してください。');
           if(!/^\s*\d+\s*\n/.test(IO.normalizeXYZInput(byId('dataText').value)))draft.metadata={...state.metadata,...draft.metadata,title:state.metadata.title,cell:draft.metadata.cell||state.metadata.cell};
           byId('dataText').value=editorXYZ(draft);
         }
@@ -1274,7 +1327,7 @@
     save: saveLocal,
     setState, setViewSettings,
     renderer: () => renderer,
-    change(label, fn, fit=false) { const next=Model.cloneEditableState(state); const result=fn(next)||next; pushHistory(label); setState(result,!fit); },
+    change(label, fn, fit=false) { const next=Model.cloneEditableState(state); const result=fn(next)||next; pushHistory(label,fit); setState(result,!fit); },
     setStatus, loadText
   };
 })(window);

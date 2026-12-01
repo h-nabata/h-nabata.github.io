@@ -3,6 +3,9 @@ on:
   push:
     branches: [main, molecule-studio-v3, molecule-research-workflows, molecule-performance-*, molecule-llmlip-*, molecule-dsafir-*, molecule-md-*, audit/molecule-platform-*, ui/molecule-studio-*]
     paths: ['molecule-visualizer/**', '.github/workflows/molecule-test.yml']
+  pull_request:
+    branches: [main]
+    paths: ['molecule-visualizer/**', '.github/workflows/molecule-test.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -193,6 +196,8 @@ jobs:
           node molecule-visualizer/tests/performance-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/workspace-toolbar-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/structural-view-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/drawing-export-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/dsafir-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/engine-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/batch-browser.cjs || molecule_test_status=1

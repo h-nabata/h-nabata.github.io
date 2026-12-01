@@ -54,3 +54,52 @@ test('periodic result comparisons are rejected before any frames are built',()=>
  M.StructureAnalysisUI.setSource({...result,cell:{vectors:[[8,0,0],[0,8,0],[0,0,8]],pbc:[true,false,false]}});
  M.StructureAnalysisUI.refresh();assert.match(get('analysisMessage').textContent,/周期セル/);assert.equal(builds(),0);
 });
+test('independent files are captured without replacing the workspace or guessing permutations',async()=>{
+ const {M,state,get,renderer}=boot(),before=M.IO.stateToProjectText(state);
+ const frames=new Map([
+  ['reference.xyz',M.IO.parseXYZToState('C 0 0 0\nH 1 0 0\nO 0 2 0')],
+  ['mobile.xyz',M.IO.parseXYZToState('O 2 2 -9\nC 4 2 -9\nH 4 3 -9')]
+ ]);
+ M.Formats={async readFiles([file]){return frames.get(file.name);}};
+ const choose=(kind,name)=>get('analysis'+kind+'File').events.change({target:{files:[{name}]}});
+ get('analysisSource').value='pair';M.StructureAnalysisUI.refresh();
+ assert.equal(get('analysisFit').disabled,true);
+ await choose('Reference','reference.xyz');await choose('Mobile','mobile.xyz');
+ assert.equal(get('analysisCorrespondence').value,'fileOrder');
+ assert.equal(get('analysisFit').disabled,false);
+ get('analysisFit').click();assert.match(get('analysisMessage').textContent,/元素が異なります/);
+ get('analysisCorrespondence').value='explicit';get('analysisAtomOrder').value='2 3 1';
+ get('analysisFit').click();assert.match(get('analysisMessage').textContent,/整列前 RMSD = .* Å、整列後 RMSD = 0\.00000 Å/);
+ assert.equal(renderer.previewOnly,undefined);assert.equal(M.IO.stateToProjectText(state),before);
+ get('analysisOverlay').click();assert.equal(renderer.previewOnly,true);
+ assert.equal(renderer.analysisOverlay.atoms.length,3);assert.equal(M.IO.stateToProjectText(state),before);
+ M.StructureAnalysisUI.restore();assert.equal(renderer.previewOnly,false);assert.equal(renderer.state,state);
+});
+test('capturing current input takes precedence over an outstanding comparison-file read',async()=>{
+ const {M,state,get}=boot();let complete;
+ M.Formats={readFiles(){return new Promise(resolve=>{complete=resolve;});}};
+ get('analysisSource').value='pair';M.StructureAnalysisUI.refresh();
+ const reading=get('analysisReferenceFile').events.change({target:{files:[{name:'slow.xyz'}]}});
+ M.App.hasCoordinateDraft=()=>true;
+ get('analysisUseReference').click();assert.match(get('analysisMessage').textContent,/先に適用/);
+ M.App.hasCoordinateDraft=()=>false;
+ get('analysisUseReference').click();assert.equal(get('analysisReferenceLabel').textContent,'現在の入力');
+ complete(M.IO.parseXYZToState('C 30 0 0'));await reading;
+ assert.equal(get('analysisReferenceLabel').textContent,'現在の入力');
+ get('analysisUseMobile').click();
+ state.atoms[0].x=50;
+ get('analysisFit').click();assert.match(get('analysisMessage').textContent,/整列前 RMSD = 0\.00000 Å、整列後 RMSD = 0\.00000 Å/);
+});
+test('PDB cell comparison opts into Cartesian coordinates and keeps periodic apply disabled',()=>{
+ const {M,state,get,renderer}=boot();
+ state.metadata.sourceFormat='pdb';
+ state.metadata.cell={vectors:[[8,0,0],[0,8,0],[0,0,8]],pbc:[true,true,true]};
+ get('analysisSource').value='pair';M.StructureAnalysisUI.refresh();
+ get('analysisUseReference').click();get('analysisUseMobile').click();
+ assert.equal(get('analysisLiteralPdbWrap').hidden,false);assert.equal(get('analysisFit').disabled,true);
+ get('analysisLiteralPdb').checked=true;get('analysisLiteralPdb').events.change();
+ assert.equal(get('analysisFit').disabled,false);assert.equal(get('analysisApplyAligned').disabled,true);
+ get('analysisOverlay').click();assert.match(get('analysisMessage').textContent,/周期像は補正していません/);
+ assert.equal(renderer.state.metadata.cell,null);M.StructureAnalysisUI.restore();
+ assert.deepEqual(state.metadata.cell.pbc,[true,true,true]);
+});

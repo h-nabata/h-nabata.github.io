@@ -194,6 +194,7 @@
       const original=copies.length===0;
       for(const atom of s.atoms){
         const next=M.createAtom({...atom,id:original?atom.id:undefined,x:atom.x+offset[0],y:atom.y+offset[1],z:atom.z+offset[2]});
+        if(!original&&next.protein)next.protein.segment=JSON.stringify([next.protein.segment,tile]);
         ids.set(atom.id,next.id);result.atoms.push(next);
       }
       copies.push({tile,ids});
@@ -252,8 +253,8 @@
     return result;
   }
   const number=x=>{const n=Number(String(x).replace(/[dD]/,'e'));if(!String(x).trim()||!Number.isFinite(n))throw Error('構造データに無効な数値があります。');return n;};
-  function parseFrame(lines){
-    const count=Number(lines[0]);if(!Number.isInteger(count)||count<0||count>2000||lines.length!==count+2)throw Error('XYZの原子数と座標行数が一致しません（上限2000原子）。');
+  function parseFrame(lines,maxAtoms,inferBonds){
+    const count=Number(lines[0]);if(!Number.isInteger(count)||count<0||count>maxAtoms||lines.length!==count+2)throw Error(`XYZの原子数と座標行数が一致しません（上限${maxAtoms}原子）。`);
     const tv=lines.slice(2).filter(l=>/^TV\s/i.test(l.trim()));
     if(tv.length&&tv.length!==3)throw Error('単位格子は TV X Y Z を3行で指定してください。');
     lines=[lines[0],lines[1],...lines.slice(2).filter(l=>!/^TV\s/i.test(l.trim()))];
@@ -281,32 +282,37 @@
     const species=fields.find(x=>x.name==='species'&&x.size===1),pos=fields.find(x=>x.name==='pos'&&x.size===3);if(!species||!pos)throw Error('Propertiesにはspeciesとposが必要です。');
     const atoms=lines.slice(2).map(line=>{const p=line.trim().split(/\s+/);if(p.length!==offset)throw Error('XYZの列数がPropertiesと一致しません。');if(!IO.ELEMENTS.includes(p[species.offset]))throw Error('無効な元素記号です。');const v=p.slice(pos.offset,pos.offset+3).map(number);return M.createAtom({element:p[species.offset],x:v[0],y:v[1],z:v[2],xyzExtras:Object.fromEntries(fields.filter(f=>f!==species&&f!==pos).map(f=>[f.name,{type:f.type,values:p.slice(f.offset,f.offset+f.size)}]))});});
     const title=comment.replace(/\b(Lattice|pbc)="[^"]*"/gi,'').replace(/\bProperties=\S+/i,'').trim();
-    const s=M.createState({atoms,metadata:{title,sourceFormat:'xyz',cell:c}});MV.Bonding.refreshInferredBonds(s);return readMoveMasks(s);
+    const s=M.createState({atoms,metadata:{title,sourceFormat:'xyz',cell:c}});
+    if(inferBonds)MV.Bonding.refreshInferredBonds(s);
+    return readMoveMasks(s);
   }
   function snapshot(s){const {trajectory,frameIndex,measurements,...rest}=s.metadata;const metadata=JSON.parse(JSON.stringify(rest));return {atoms:JSON.parse(JSON.stringify(s.atoms)),bonds:JSON.parse(JSON.stringify(s.bonds)),metadata};}
   // Normalize Unicode whitespace without collapsing the XYZ comment line.
   function normalizeXYZInput(text){return String(text).replace(/\r\n|[\r\u0085\u2028\u2029\v\f]/g,'\n').replace(/[\uFEFF\u200B]/g,'').replace(/[^\S\n]/gu,' ');}
-  function parseXYZ(text){
+  function parseXYZ(text,{maxAtoms=2000,inferBonds=true,singleFrame=false}={}){
     const lines=normalizeXYZInput(text).split('\n');
     let row=0;
     while(row<lines.length&&!lines[row].trim())row++;
     if(!/^\d+$/.test(lines[row]?.trim()||'')){
       const nonempty=lines.slice(row).map(l=>l.trim()).filter(Boolean);if(!nonempty.length)throw Error('XYZが空です。');const tv=nonempty.filter(l=>/^TV\s/i.test(l)),body=nonempty.filter(l=>!/^TV\s/i.test(l));
-      const s=parseFrame([String(body.length),'',...body]);if(tv.length){s.metadata.cell=cell(tv.map(l=>l.trim().split(/\s+/).slice(1).map(number)));MV.Bonding.refreshInferredBonds(s);}return s;
+      const s=parseFrame([String(body.length),'',...body],maxAtoms,inferBonds);
+      if(tv.length){s.metadata.cell=cell(tv.map(l=>l.trim().split(/\s+/).slice(1).map(number)));if(inferBonds)MV.Bonding.refreshInferredBonds(s);}
+      return s;
     }
     const frames=[];
     let first=null,total=0,count=0;
     while(row<lines.length){
       if(!lines[row].trim()){row++;continue;}
       const n=Number(lines[row++]);
-      if(!Number.isInteger(n)||n<0||n>2000||row>=lines.length)throw Error('XYZの原子数またはコメント行を確認してください。');
+      if(!Number.isInteger(n)||n<0||n>maxAtoms||row>=lines.length)throw Error('XYZの原子数またはコメント行を確認してください。');
+      if(singleFrame&&count)throw Error('大きなPDB・mmCIF構造の座標編集では、現在のフレーム1件を編集してください。');
       count++;total+=n;
       if(count>200||total>100000)throw Error('軌跡は200フレーム・合計100000原子までです。');
       const comment=lines[row++],body=[];
       while(body.length<n&&row<lines.length){const line=lines[row++];if(line.trim())body.push(line);}
       if(body.length!==n)throw Error('XYZの原子数と座標行数が一致しません。');
       while(row<lines.length&&(!lines[row].trim()||/^TV\s/i.test(lines[row].trim()))){const line=lines[row++];if(line.trim())body.push(line);}
-      const frame=parseFrame([String(body.length),comment,...body]);
+      const frame=parseFrame([String(body.length),comment,...body],maxAtoms,inferBonds);
       if(!first)first=frame;
       else {
         if(count===2)frames.push(snapshot(first));

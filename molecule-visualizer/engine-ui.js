@@ -33,8 +33,8 @@
     if(live&&state.preview&&Number.isInteger(state.previewVersion))j.previewVersion=state.previewVersion;
     return state;
   }
-  async function request(c,path,body){
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+  async function request(c,path,body,timeout=20000){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
     try{
       const response=await fetch(c.url+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+c.token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
       const data=await response.json();if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);

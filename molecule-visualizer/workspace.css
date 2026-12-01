@@ -561,3 +561,18 @@ body:has(.mv-app) > .header .dropdown-menu {
   .mv-app #btnFit span { display: none; }
   .mv-app .mv-viewport-bar .mv-icon-button { width: 2.2rem; padding-inline: 0; }
 }
+
+.mv-app .mv-table-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .5rem;
+}
+.mv-table-pages output { min-width: 8ch; text-align: center; font-variant-numeric: tabular-nums; }
+.mv-app #cartoonMode { width: 100%; }
+.mv-app #orbitalsFile,
+.mv-app #orbitalsOpacity { max-width: 100%; }
+.mv-app #orbitalsDialog { width: min(34rem, calc(100vw - 1rem)); }
+.mv-app #orbitalsDialog .mv-grid > label { min-width: 0; }
+.mv-app #orbitalsStatus { min-height: 1.5em; overflow-wrap: anywhere; }

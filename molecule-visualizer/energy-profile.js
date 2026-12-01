@@ -37,6 +37,7 @@
     if(!positions){restore();$('profileValue').textContent+=' · 途中表示では最新構造のみ取得します。全構造は計算終了後に選択できます。';return;}
     const state=MV.Model.createState(data.base(i));
     if(positions.length!==state.atoms.length||positions.some(v=>!Array.isArray(v)||v.length!==3||v.some(x=>!Number.isFinite(x)||Math.abs(x)>10000)))return;
+    MV.StructureAnalysisUI?.restore(false);
     state.atoms.forEach((a,k)=>{[a.x,a.y,a.z]=positions[k];});
     if(data.kind!=='evaluate'&&!data.fixedTopology)MV.Bonding.refreshInferredBonds(state);
     state.viewSettings={...app().getState().viewSettings};state.selectedAtomIds.clear();state.selectedBondIds.clear();

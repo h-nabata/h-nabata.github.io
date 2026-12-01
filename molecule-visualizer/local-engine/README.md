@@ -323,6 +323,28 @@ python bridge.py --engine tblite --site-dir /path/to/h-nabata.github.io/molecule
 
 `http://127.0.0.1:8766/` を開き、端末に表示されたTokenで接続します。この場合、公開サイト用の `--allow-origin` は不要です。`--site-dir` には必ずアプリのフォルダーを指定してください。
 
+### Gaussianのバイナリチェックポイントを開く
+
+Gaussianを導入したPCでは、通常の起動コマンドに `--formchk-binary` を追加できます。Gaussianの環境設定を読み込んだ端末で、インストール済みの `formchk` 実行ファイルを絶対パスで指定します。たとえばtbliteと同じブリッジで使う場合は、次のように起動します。
+
+```bash
+python bridge.py --formchk-binary /path/to/g16/formchk --allow-origin https://h-nabata.github.io
+```
+
+ローカルエンジンに接続した状態で `.chk` を開くと、ブリッジが一時フォルダーでFCHKへ変換します。入力と変換結果はそれぞれ50 MiBまでで、転送と変換にはそれぞれ30秒の上限があります。変換の入力・出力はジョブ履歴に残りません。端末側で `formchk input.chk output.fchk` を実行済みの場合は、FCHKをブラウザで開けます。[Gaussian formchk](https://gaussian.com/formchk/)
+
+### ReShikiで2D描画を変換する
+
+[ReShiki](https://reshiki.com/guide/install/)をインストールし、`reshiki --cli info`が動作することを確認します。連携はReShiki 0.17.1で検証しました。ブリッジを起動するときは、使用する実行ファイルの絶対パスを追加します。
+
+```bash
+python bridge.py --reshiki-binary "/absolute/path/to/reshiki" --allow-origin https://h-nabata.github.io
+```
+
+計算の接続設定でローカルブリッジに接続した後、「2D描画 / SMILES」でReShikiを選びます。2DのMOLからSVG・PNG・PDF・CDXMLを作成し、CDXMLからはMOLとして分子の結合と2D座標を取り込みます。反応矢印、注釈、原子マッピングなど、図や計算で使う属性の保持範囲は変換形式に依存します。元の作図ファイルと3Dプロジェクトを保管してください。[ReShikiの変換コマンド](https://reshiki.com/developer/agent-cli/#convert)
+
+実行ファイルは利用者が導入します。変換データは手元のブリッジへ渡し、一時フォルダーに保存して処理後に削除します。変換は一度に1件で、入力はUTF-8で4 MiB、出力は16 MiB、変換時間は30秒までです。
+
 ## 2. 操作
 
 1. 構造を読み込み、座標欄の未適用編集を適用します。経路の場合は「反応経路の初期構造」から3〜20構造を生成するか、複数構造XYZ/SDFなどを読み込みます。

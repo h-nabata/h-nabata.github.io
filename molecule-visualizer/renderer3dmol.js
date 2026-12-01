@@ -128,7 +128,7 @@
 
   Renderer3DMol.prototype.center = function () {
     const atoms = this.state && this.state.atoms ? this.state.atoms : [];
-    if (atoms.length === 0) return { x: 0, y: 0, z: 0 };
+    if (atoms.length === 0) return MV.OrbitalsUI?.center(this.state) || { x: 0, y: 0, z: 0 };
     return atoms.reduce((acc, atom) => ({
       x: acc.x + atom.x / atoms.length,
       y: acc.y + atom.y / atoms.length,
@@ -187,6 +187,31 @@
     };
   };
 
+  function geometryMatches(cache,atoms,bonds,cellKey){
+    if(!cache||cache.cellKey!==cellKey||cache.atoms.length!==atoms.length||cache.bonds.length!==bonds.length)return false;
+    for(let i=0;i<atoms.length;i++){
+      const atom=atoms[i],old=cache.atoms[i];
+      if(atom.id!==old.id||atom.element!==old.element||atom.x!==old.x||atom.y!==old.y||atom.z!==old.z)return false;
+    }
+    for(let i=0;i<bonds.length;i++){
+      const bond=bonds[i],old=cache.bonds[i];
+      if(bond.id!==old.id||bond.atom1!==old.atom1||bond.atom2!==old.atom2||bond.type!==old.type)return false;
+    }
+    return true;
+  }
+
+  function periodicBondOffsets(atoms,bonds,cell){
+    const byId=new Map(atoms.map(atom=>[atom.id,atom]));
+    const mic=MV.Periodic.prepareMinimumImage(cell);
+    return bonds.map(bond=>{
+      const a=byId.get(bond.atom1),b=byId.get(bond.atom2);
+      if(!a||!b)return [];
+      const delta=[b.x-a.x,b.y-a.y,b.z-a.z];
+      return MV.Bonding.imageShifts(mic,delta,bond,a,b)
+        .map(shift=>shift.some(Boolean)?MV.Periodic.cartesian(shift,cell):null);
+    });
+  }
+
   Renderer3DMol.prototype.draw = function () {
     if(this.drawRequest!==null){global.cancelAnimationFrame?.(this.drawRequest);this.drawRequest=null;}
     if (!this.ctx || !this.state) return;
@@ -205,33 +230,34 @@
     const atoms = this.state.atoms || [];
     if (atoms.length === 0) {
       this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;
-      this.drawEmpty(width, height);
+      if(MV.OrbitalsUI?.getMesh(this.state))MV.OrbitalsUI.draw(this,center,scale,width,height);
+      else this.drawEmpty(width, height);
       if(this.state?.viewSettings.showAxes)this.drawAxes(center,scale,width,height);
       return;
     }
     const cell=this.state.metadata.cell;
-    const cameraKey=[width,height,center.x,center.y,center.z,scale,this.panX,this.panY,this.cameraDistance,this.state.viewSettings.projection,this.state.viewSettings.style,...this.orientation,JSON.stringify(cell||null)].join('|');
+    const cellKey=JSON.stringify(cell||null);
+    const cameraKey=[width,height,center.x,center.y,center.z,scale,this.panX,this.panY,this.cameraDistance,this.state.viewSettings.projection,this.state.viewSettings.style,...this.orientation].join('|');
     let cache=this.geometryCache;
     const bonds=this.state.bonds||[];
-    let same=cache&&cache.key===cameraKey&&cache.atoms.length===atoms.length&&cache.bonds.length===bonds.length;
-    if(same)for(let i=0;i<atoms.length;i++){const a=atoms[i],old=cache.atoms[i];if(a.id!==old.id||a.element!==old.element||a.x!==old.x||a.y!==old.y||a.z!==old.z){same=false;break;}}
-    if(same)for(let i=0;i<bonds.length;i++){const a=bonds[i],old=cache.bonds[i];if(a.id!==old.id||a.atom1!==old.atom1||a.atom2!==old.atom2||a.type!==old.type){same=false;break;}}
-    if(!same){
+    const isSameGeometry=geometryMatches(cache,atoms,bonds,cellKey);
+    if(!isSameGeometry||cache.key!==cameraKey){
       this.projectedAtoms=atoms.map((atom,index)=>Object.assign(this.project(atom,center,scale,width,height),{index:index+1})).filter(p=>p.visible);
       const atomById=new Map(this.projectedAtoms.map(pa=>[pa.atom.id,pa]));
-      const mic=cell?MV.Periodic.prepareMinimumImage(cell):null;
-      this.projectedBonds=bonds.flatMap(bond=>{
+      // Which lattice copies carry a bond depends on the structure, not on the camera.
+      const offsets=cell?(isSameGeometry?cache.offsets:periodicBondOffsets(atoms,bonds,cell)):null;
+      this.projectedBonds=bonds.flatMap((bond,index)=>{
         const a=atomById.get(bond.atom1),b=atomById.get(bond.atom2);if(!a||!b)return [];
-        if(!cell)return [{bond,a,b}];
-        const delta=[b.atom.x-a.atom.x,b.atom.y-a.atom.y,b.atom.z-a.atom.z];
-        return MV.Bonding.imageShifts(mic,delta,bond,a.atom,b.atom).flatMap(shift=>{
-          if(!shift.some(Boolean))return [{bond,a,b}];
-          const offset=MV.Periodic.cartesian(shift,cell);
+        if(!offsets)return [{bond,a,b}];
+        return offsets[index].flatMap(offset=>{
+          if(!offset)return [{bond,a,b}];
           const translate=(atom,sign)=>this.project({x:atom.x+sign*offset[0],y:atom.y+sign*offset[1],z:atom.z+sign*offset[2]},center,scale,width,height);
           return [{bond,a,b:translate(b.atom,1)},{bond,a:translate(a.atom,-1),b}];
         });
       }).filter(p=>p.a.visible&&p.b.visible);
-      cache=this.geometryCache={key:cameraKey,atoms:atoms.map(a=>({id:a.id,element:a.element,x:a.x,y:a.y,z:a.z})),bonds:bonds.map(b=>({id:b.id,atom1:b.atom1,atom2:b.atom2,type:b.type})),atomById,
+      cache=this.geometryCache={key:cameraKey,cellKey,offsets,
+        atoms:isSameGeometry?cache.atoms:atoms.map(a=>({id:a.id,element:a.element,x:a.x,y:a.y,z:a.z})),
+        bonds:isSameGeometry?cache.bonds:bonds.map(b=>({id:b.id,atom1:b.atom1,atom2:b.atom2,type:b.type})),atomById,
         sortedAtoms:this.projectedAtoms.slice().sort((a,b)=>a.z-b.z),sortedBonds:this.projectedBonds.slice().sort((a,b)=>(a.a.z+a.b.z)-(b.a.z+b.b.z))};
       this.projectionBuilds=(this.projectionBuilds||0)+1;
     }else{
@@ -244,10 +270,18 @@
     const {style, atomOpacity, bondOpacity}=this.state.viewSettings;
     const sphereOpacity=drawsAtomSpheres(style)?opacity(atomOpacity):0;
     if(cell)this.drawCell(center,scale,width,height);
+    const cartoonMode = this.state.viewSettings.cartoonMode || 'overlay';
+    const cartoon = cartoonMode !== 'off' ? MV.Cartoon?.prepare(atoms) : null;
+    const backbone = cartoonMode === 'backbone' ? cartoon?.backboneIds : null;
+    MV.OrbitalsUI?.draw(this,center,scale,width,height);
     if(style!=='vdw'){
       const alpha=opacity(bondOpacity);
       this.ctx.save();
-      for(const item of cache.sortedBonds)this.drawBond(item,alpha);
+      for(const item of cache.sortedBonds){
+        const {id,atom1,atom2}=item.bond;
+        if(backbone?.has(atom1)&&backbone.has(atom2)&&!this.state.selectedBondIds?.has(id))continue;
+        this.drawBond(item,alpha);
+      }
       this.ctx.restore();
     }
     this.afirMemberships=new Map();
@@ -255,8 +289,9 @@
     if(this.state.viewSettings.afirOverlay&&Array.isArray(fragments))for(const [i,fragment] of fragments.entries()){
       for(const id of new Set(Array.isArray(fragment?.atomIds)?fragment.atomIds:[])){if(!this.afirMemberships.has(id))this.afirMemberships.set(id,[]);this.afirMemberships.get(id).push(i);}
     }
-    for(const pa of cache.sortedAtoms)this.drawAtom(pa,sphereOpacity);
-    this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0);
+    for(const pa of cache.sortedAtoms)this.drawAtom(pa,backbone?.has(pa.atom.id)?0:sphereOpacity);
+    if(cartoon)MV.Cartoon.draw(this,cartoon,center,scale,width,height,cartoonMode);
+    this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0,backbone);
 
     MV.OptimizationUI?.draw(this,atomById,center,scale,width,height);
     this.drawVibrationVectors(center,scale,width,height);
@@ -360,7 +395,7 @@
       max = Math.max(max, Math.sqrt(dx * dx + dy * dy + dz * dz));
     });
     if(this.state.metadata.cell)this.cellCorners().forEach(p=>{max=Math.max(max,Math.hypot(p.x-center.x,p.y-center.y,p.z-center.z));});
-    return max * 2;
+    return Math.max(max * 2, MV.OrbitalsUI?.extent(this.state,center) || 0);
   };
 
   Renderer3DMol.prototype.cellCorners = function(){
@@ -448,7 +483,7 @@
     if(sprite)this.ctx.drawImage(sprite,pa.x-pad,pa.y-pad,size,size);else paint(this.ctx,pa.x,pa.y);
   };
 
-  Renderer3DMol.prototype.drawAtomLabels = function (atoms, spheresVisible) {
+  Renderer3DMol.prototype.drawAtomLabels = function (atoms, spheresVisible, backbone) {
     const {showIndexLabels, showElementLabels, afirOverlay} = this.state.viewSettings;
     const withIndex = showIndexLabels || afirOverlay;
     const withElement = showElementLabels || afirOverlay;
@@ -464,7 +499,7 @@
     ctx.lineWidth = 3;
     for (const {atom, index, x, y, radius} of atoms) {
       const label = withIndex && withElement ? `${index} ${atom.element}` : withIndex ? String(index) : atom.element;
-      const baseline = y - (spheresVisible ? radius + 8 : 6);
+      const baseline = y - (spheresVisible && !backbone?.has(atom.id) ? radius + 8 : 6);
       ctx.strokeText(label, x, baseline);
       ctx.fillText(label, x, baseline);
     }

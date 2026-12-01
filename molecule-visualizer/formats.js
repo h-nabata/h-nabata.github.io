@@ -8,7 +8,12 @@
   const number=t=>{const v=String(t??'').replace(/\(\d+\)(?=[eE]|$)/,'').replace(/[dD]/,'e');if(!v.trim()||!Number.isFinite(Number(v)))throw Error('数値を読み取れません: '+t);return Number(v);};
   function element(s){s=String(s).replace(/\d+[+-]$|[+-]$/,'');if(s==='D'||s==='T')return 'H';const e=s[0]?.toUpperCase()+s.slice(1).toLowerCase();if(!IO.ELEMENTS.includes(e))throw Error('元素を特定できません: '+s);return e;}
   function atom(e,p,extra={}){const v=p.map(number);if(v.length!==3)throw Error('座標は3成分必要です。');return M.createAtom({element:element(e),x:v[0],y:v[1],z:v[2],...(['D','T'].includes(e)?{mol:{props:{MASS:e==='D'?'2':'3'}}}:{}),...extra});}
-  function make(atoms,title,format,cell=null){if(!atoms.length||atoms.length>2000)throw Error('構造は1〜2000原子にしてください。');const s=M.createState({atoms,metadata:{title,sourceFormat:format,cell}});MV.Bonding.refreshInferredBonds(s);return s;}
+  function make(atoms,title,format,cell=null){
+    const cap=['pdb','mmcif'].includes(format)?M.MAX_MACROMOLECULE_ATOMS:2000;
+    if(!atoms.length||atoms.length>cap)throw Error('構造は1〜'+cap+'原子にしてください。');
+    const s=M.createState({atoms,metadata:{title,sourceFormat:format,cell}});
+    MV.Bonding.refreshInferredBonds(s);return s;
+  }
   function frames(states){if(!states.length||states.length>200||states.reduce((n,s)=>n+s.atoms.length,0)>100000)throw Error('構造列は200フレーム・合計100000原子までです。');const s=states[0];if(states.length>1){s.metadata.trajectory=states.map(P.snapshot);s.metadata.frameIndex=0;}return s;}
   function sdf(text){
     // Remove only the record separator's own newline; MOL may have an empty title.
@@ -60,6 +65,7 @@
   function cif(text){
     const states=cifBlocks(text).filter(b=>b.loops.some(l=>l.headers.includes('_atom_site_fract_x')||l.headers.includes('_atom_site_cartn_x'))).map(b=>{
       const tags=b.tags,loop=b.loops.find(l=>l.headers.includes('_atom_site_fract_x')||l.headers.includes('_atom_site_cartn_x')),fractional=loop.headers.includes('_atom_site_fract_x');
+      if(!fractional&&isMacromolecular(loop))return macromolecularCif(b,loop);
       const c=tags._cell_length_a?cellParameters(...['length_a','length_b','length_c','angle_alpha','angle_beta','angle_gamma'].map(k=>tags['_cell_'+k])):null;
       if(fractional&&!c)throw Error('CIFの分率座標には6個の格子定数が必要です。');
       const opNames=['_space_group_symop_operation_xyz','_symmetry_equiv_pos_as_xyz'],ops=b.loops.flatMap(l=>l.rows.flatMap(r=>opNames.filter(k=>r[k]!=null).map(k=>r[k])));for(const k of opNames)if(tags[k])ops.push(tags[k]);
@@ -79,22 +85,176 @@
       if(unknownOccupancy)warnings.push('占有率が未確定のサイトがあります。計算前に占有を整理してください。');
       if(partial)warnings.push('部分占有サイトを全て表示しています。計算前に占有・disorderを整理してください。');
       const s=make(atoms,b.name||'CIF','cif',c);s.metadata.importWarnings=warnings;return s;
-    });return frames(states);
+    });return frames(states.flat());
+  }
+  const standardAminoAcids='ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL SEC PYL ASX GLX'.split(' ');
+  const modifiedAminoAcids=new Set('HYP MSE SEP TPO PTR CSO CME KCX HSD HSE HSP HID HIE HIP'.split(' '));
+  const aminoAcids=new Set([...standardAminoAcids,...modifiedAminoAcids]);
+  const cifValue=value=>value==null||value==='.'||value==='?'?'':String(value).trim();
+  const residueNumber=value=>/^-?\d+$/.test(value??'')&&Number.isSafeInteger(Number(value))?Number(value):null;
+  const compareResidues=(a,b)=>a.sequence-b.sequence||(a.insertion<b.insertion?-1:a.insertion>b.insertion?1:0);
+  function addRange(ranges,chain,start,end,kind){
+    if(start.sequence===null||end.sequence===null||compareResidues(start,end)>0)return;
+    if(!ranges.has(chain))ranges.set(chain,[]);
+    ranges.get(chain).push({start,end,kind});
+  }
+  function structureKind(ranges,chain,residue){
+    const sections=ranges.get(chain);
+    return sections?.find(({start,end})=>compareResidues(start,residue)<=0&&compareResidues(residue,end)<=0)?.kind;
+  }
+  function alternativeCoordinates(rows){
+    if(!rows.some(row=>row.alt))return rows;
+    const residues=new Map();
+    for(const row of rows){
+      const key=JSON.stringify([row.segment,row.chain,row.sequence,row.insertion,row.sequence===null?row.serial:null]);
+      let residue=residues.get(key);
+      if(!residue){residue={alternates:new Map(),common:new Set()};residues.set(key,residue);}
+      row.residue=residue;
+      if(!row.alt){residue.common.add(row.name);continue;}
+      const stats=residue.alternates.get(row.alt)||{occupancy:0,count:0};
+      stats.occupancy+=row.occupancy;
+      stats.count++;
+      residue.alternates.set(row.alt,stats);
+    }
+    for(const residue of residues.values()){
+      const preferred=[...residue.alternates].sort(([a,x],[b,y])=>
+        y.occupancy/y.count-x.occupancy/x.count||Number(b==='A')-Number(a==='A')||(a<b?-1:a>b?1:0))[0];
+      residue.alt=preferred?.[0];
+    }
+    // A blank alternate ID applies to all conformers in a residue.
+    return rows.filter(row=>!row.alt||(row.alt===row.residue.alt&&!row.residue.common.has(row.name)));
+  }
+  function molecularAtoms(rows){
+    const ids=new Map();
+    const selected=alternativeCoordinates(rows);
+    if(selected.length>M.MAX_MACROMOLECULE_ATOMS)throw Error('構造は1〜'+M.MAX_MACROMOLECULE_ATOMS+'原子にしてください。');
+    const atoms=selected.map(row=>{
+      const data={charge:row.charge||0};
+      if(row.protein&&row.sequence!==null)data.protein={
+        name:row.name,chain:row.chain,segment:row.segment,sequence:row.sequence,
+        insertion:row.insertion,residue:row.residueName,alt:row.alt,kind:row.kind||'coil'
+      };
+      const a=atom(row.raw,row.xyz,data);
+      ids.set(row.serial,a.id);
+      return a;
+    });
+    return {atoms,ids,discardedAlternates:selected.length<rows.length};
+  }
+  function pdbStructureRanges(lines){
+    const ranges=new Map();
+    for(const l of lines){
+      const isHelix=l.startsWith('HELIX '),isSheet=l.startsWith('SHEET ');
+      if(!isHelix&&!isSheet)continue;
+      const startChain=l[isHelix?19:21]||' ',endChain=l[isHelix?31:32]||' ';
+      if(startChain!==endChain)continue;
+      const start={sequence:residueNumber(l.slice(isHelix?21:22,isHelix?25:26).trim()),insertion:(l[isHelix?25:26]||'').trim()};
+      const end={sequence:residueNumber(l.slice(33,37).trim()),insertion:(l[37]||'').trim()};
+      addRange(ranges,startChain,start,end,isHelix?'helix':'sheet');
+    }
+    return ranges;
   }
   function pdb(text){
-    const lines=text.split('\n'),cryst=lines.find(l=>l.startsWith('CRYST1')),c=cryst?cellParameters(cryst.slice(6,15),cryst.slice(15,24),cryst.slice(24,33),cryst.slice(33,40),cryst.slice(40,47),cryst.slice(47,54)):null;
-    const groups=[],connections=lines.filter(l=>l.startsWith('CONECT'));let group=[];
-    for(const line of lines){if(line.startsWith('MODEL ')||line.startsWith('ENDMDL')){if(group.length)groups.push(group);group=[];}else if(/^(ATOM  |HETATM)/.test(line))group.push(line);}if(group.length)groups.push(group);
-    return frames(groups.map((rows,index)=>{
-      const ids=new Map(),warnings=[],atoms=[];
-      for(const l of rows){const alt=l[16];if(alt&&alt!==' '&&alt!=='A'){warnings.push('PDBの代替位置は空白またはAのみ読み込みました。');continue;}
-        let e=l.slice(76,78).trim();if(!e){const name=l.slice(12,16);e=name[0]===' '||/^\d/.test(name)?name.replace(/[\d\s]/g,'')[0]:name.trim().match(/^[A-Za-z]{1,2}/)?.[0];}
-        const charge=l.slice(78,80).trim(),a=atom(e,[l.slice(30,38),l.slice(38,46),l.slice(46,54)],{charge:/^\d[+-]$/.test(charge)?Number(charge[0])*(charge[1]==='-'?-1:1):0});atoms.push(a);ids.set(l.slice(6,11).trim(),a.id);
+    const lines=text.split('\n'),cryst=lines.find(l=>l.startsWith('CRYST1'));
+    const cell=cryst?cellParameters(cryst.slice(6,15),cryst.slice(15,24),cryst.slice(24,33),cryst.slice(33,40),cryst.slice(40,47),cryst.slice(47,54)):null;
+    const ranges=pdbStructureRanges(lines),groups=[],connections=lines.filter(l=>l.startsWith('CONECT'));
+    let rows=[],segment=0;
+    for(const l of lines){
+      if(l.startsWith('MODEL ')||l.startsWith('ENDMDL')){
+        if(rows.length)groups.push(rows);
+        rows=[];segment=0;
+      }else if(l.startsWith('TER ')||l.trim()==='TER')segment++;
+      else if(l.startsWith('ATOM  ')||l.startsWith('HETATM')){
+        const nameField=l.slice(12,16),name=nameField.trim(),chain=l[21]||' ';
+        const residueName=l.slice(17,20).trim(),sequence=residueNumber(l.slice(22,26).trim());
+        const insertion=(l[26]||'').trim();
+        const raw=l.slice(76,78).trim()||
+          (nameField[0]===' '||/^\d/.test(nameField)?nameField.replace(/[\d\s]/g,'')[0]:name.match(/^[A-Za-z]{1,2}/)?.[0]);
+        const charge=l.slice(78,80).trim(),kind=sequence===null?undefined:structureKind(ranges,chain,{sequence,insertion});
+        rows.push({name,chain,segment,residueName,sequence,insertion,kind,raw,alt:(l[16]||'').trim(),
+          protein:l.startsWith('ATOM  ')?aminoAcids.has(residueName)||Boolean(kind):modifiedAminoAcids.has(residueName),
+          occupancy:Number(l.slice(54,60).trim()||1)||0,serial:l.slice(6,11).trim(),
+          xyz:[l.slice(30,38),l.slice(38,46),l.slice(46,54)],
+          charge:/^\d[+-]$/.test(charge)?Number(charge[0])*(charge[1]==='-'?-1:1):0});
       }
-      const s=make(atoms,lines.find(l=>l.startsWith('TITLE '))?.slice(10).trim()||'PDB '+(index+1),'pdb',c);
-      for(const l of connections){const serials=l.slice(6).match(/.{1,5}/g)?.map(x=>x.trim()).filter(Boolean)||[],from=ids.get(serials[0]);for(const target of serials.slice(1)){const to=ids.get(target);if(from&&to&&from!==to)M.addOrUpdateBond(s,from,to,1,'covalent','manual');}}
-      s.metadata.importWarnings=[...new Set(warnings)];return s;
+    }
+    if(rows.length)groups.push(rows);
+    const title=lines.find(l=>l.startsWith('TITLE '))?.slice(10).trim();
+    return frames(groups.map((model,index)=>{
+      const {atoms,ids,discardedAlternates}=molecularAtoms(model);
+      const state=make(atoms,title||'PDB '+(index+1),'pdb',cell);
+      for(const line of connections){
+        const serials=line.slice(6).match(/.{1,5}/g)?.map(x=>x.trim()).filter(Boolean)||[],from=ids.get(serials[0]);
+        for(const target of serials.slice(1)){
+          const to=ids.get(target);
+          if(from&&to&&from!==to)M.addOrUpdateBond(state,from,to,1,'covalent','manual');
+        }
+      }
+      state.metadata.importWarnings=discardedAlternates?['代替位置のある残基では、占有率に基づいて1組を表示します。']:[];
+      return state;
     }));
+  }
+  function isMacromolecular(loop){
+    return loop.headers.some(name=>name==='_atom_site_label_atom_id'||name==='_atom_site_auth_atom_id');
+  }
+  function categoryRows(block,prefix){
+    const rows=block.loops.filter(loop=>loop.headers.some(h=>h.startsWith(prefix))).flatMap(loop=>loop.rows);
+    if(Object.keys(block.tags).some(key=>key.startsWith(prefix)))rows.push(block.tags);
+    return rows;
+  }
+  function mmcifStructureRanges(block){
+    const label=new Map(),author=new Map();
+    for(const prefix of ['_struct_conf_','_struct_sheet_range_']){
+      for(const r of categoryRows(block,prefix)){
+        const get=name=>cifValue(r[prefix+name]);
+        const type=get('conf_type_id');
+        let kind;
+        if(prefix==='_struct_sheet_range_'||/^STRN/i.test(type))kind='sheet';
+        else if(/^HELX/i.test(type))kind='helix';
+        else continue;
+        for(const [naming,ranges] of [['label',label],['auth',author]]){
+          const chain=get('beg_'+naming+'_asym_id');
+          if(!chain||chain!==get('end_'+naming+'_asym_id'))continue;
+          const residue=side=>({sequence:residueNumber(get(side+'_'+naming+'_seq_id')),
+            insertion:naming==='auth'?get('pdbx_'+side+'_pdb_ins_code'):''});
+          addRange(ranges,chain,residue('beg'),residue('end'),kind);
+        }
+      }
+    }
+    return {label,author};
+  }
+  function macromolecularCif(block,loop){
+    const ranges=mmcifStructureRanges(block),models=new Map();
+    const peptides=new Set(categoryRows(block,'_entity_poly_').filter(row=>/polypeptide/i.test(row._entity_poly_type||''))
+      .map(row=>cifValue(row._entity_poly_entity_id)));
+    for(const r of loop.rows){
+      const get=name=>cifValue(r['_atom_site_'+name]),model=get('pdbx_pdb_model_num')||'1';
+      const labelChain=get('label_asym_id'),authorChain=get('auth_asym_id'),chain=labelChain||authorChain;
+      const labelSequence=residueNumber(get('label_seq_id')),authorSequence=residueNumber(get('auth_seq_id'));
+      const authorInsertion=get('pdbx_pdb_ins_code'),sequence=labelSequence??authorSequence;
+      const insertion=labelSequence===null?authorInsertion:'';
+      const residueName=get('label_comp_id')||get('auth_comp_id');
+      const kind=(labelSequence!==null&&structureKind(ranges.label,labelChain,{sequence:labelSequence,insertion:''}))||
+        (authorSequence!==null&&structureKind(ranges.author,authorChain,{sequence:authorSequence,insertion:authorInsertion}));
+      const protein=peptides.has(get('label_entity_id'))||
+        (sequence!==null&&aminoAcids.has(residueName)&&(labelSequence!==null||get('group_pdb')==='ATOM'));
+      const name=get('label_atom_id')||get('auth_atom_id'),occupancy=Number(get('occupancy')||1)||0;
+      if(!models.has(model))models.set(model,[]);
+      const rows=models.get(model);
+      rows.push({name,chain,sequence,insertion,segment:0,residueName,kind,protein,occupancy,alt:get('label_alt_id'),
+        raw:get('type_symbol'),serial:get('id')||String(rows.length),xyz:['x','y','z'].map(k=>get('cartn_'+k)),
+        charge:/^[+-]?\d+$/.test(get('pdbx_formal_charge'))?Number(get('pdbx_formal_charge')):0});
+    }
+    const lengths=['length_a','length_b','length_c','angle_alpha','angle_beta','angle_gamma'].map(k=>cifValue(block.tags['_cell_'+k]));
+    const crystalCell=lengths.every(Boolean)?cellParameters(...lengths):null;
+    return [...models.values()].map(rows=>{
+      const {atoms,discardedAlternates}=molecularAtoms(rows);
+      // Display deposited Cartesian coordinates without applying the crystal's
+      // symmetry group or generating periodic contacts between proteins.
+      const state=make(atoms,block.name||'mmCIF','mmcif');
+      if(crystalCell)state.metadata.crystalCell=crystalCell;
+      state.metadata.importWarnings=discardedAlternates?['代替位置のある残基では、占有率に基づいて1組を表示します。']:[];
+      return state;
+    });
   }
   function mol2(text){
     return frames(text.split(/@<TRIPOS>MOLECULE\s*\n/i).slice(1).map(block=>{
@@ -123,7 +283,7 @@
   }
   function parse(text,format='auto'){
     text=newline(text);if(text.length>10*1024*1024)throw Error('構造データは10MB以下にしてください。');if(format==='auto'||!format)format=detect(text);
-    const readers={xyz:IO.parseXYZToState,mol:IO.parseMolToState,sdf,cif,pdb,mol2,poscar:P.parsePOSCAR,json:IO.parseProject,gaussian:t=>quantum(t,'gaussian'),orca:t=>quantum(t,'orca')};if(!readers[format])throw Error('未対応の読み込み形式です: '+format);return readers[format](text);
+    const readers={xyz:IO.parseXYZToState,mol:IO.parseMolToState,sdf,cif,mmcif:cif,pdb,mol2,poscar:P.parsePOSCAR,json:IO.parseProject,gaussian:t=>quantum(t,'gaussian'),orca:t=>quantum(t,'orca')};if(!readers[format])throw Error('未対応の読み込み形式です: '+format);return readers[format](text);
   }
   IO.parseAuto=parse;MV.Formats={parse,detect,frames,cellParameters};
 })(window);
