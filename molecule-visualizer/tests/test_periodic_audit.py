@@ -9,13 +9,15 @@ from test_engine import b, CONFIG
 
 
 class PeriodicAudit(unittest.TestCase):
-    def test_tblite_rejects_mixed_boundaries_at_submission(self):
+    def test_tblite_rejects_mixed_boundaries_at_submission_and_construction(self):
         raw = {'symbols':['He'], 'images':[[[0.,0.,0.]]]}
         for mask in itertools.product([False,True], repeat=3):
             cell = {'vectors':(np.eye(3)*8).tolist(), 'pbc':list(mask)}
             if any(mask) and not all(mask):
                 with self.assertRaisesRegex(ValueError, '部分周期'):
                     b.validate({**raw,'cell':cell}, 'tblite')
+                with self.assertRaisesRegex(ValueError, '部分周期'):
+                    b.TBLiteEngine({**raw,'cell':cell}, CONFIG, '.')
                 self.assertEqual(b.validate({**raw,'cell':cell}, 'llmlip')['cell'], cell)
             else:
                 self.assertEqual(b.validate({**raw,'cell':cell}, 'tblite')['cell'], cell)

@@ -40,16 +40,20 @@ from ase.geometry import find_mic as ase_find_mic, minkowski_reduce
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.23.0'
+VERSION = '1.24.0'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
-UMA_TASKS = ('omol', 'omat', 'omc', 'oc20')
+UMA_BASE_TASKS = ('omol', 'omat', 'omc', 'oc20', 'odac')
+UMA_SURFACE_TASKS = ('oc20', 'oc22', 'oc25')
+UMA_TASKS = UMA_BASE_TASKS + ('oc22', 'oc25')
 UMA_STRESS_TASKS = ('omat', 'omc')
 ANYSOLV_MODELS = ('model_compact', 'model_moe')
 MAX_BODY = 8 * 1024 * 1024
 MODES = ('evaluate', 'optimize', 'perpendicular', 'neb', 'cineb', 'lup', 'afir', 'dsafir', 'ts', 'vibrations', 'irc', 'scan', 'md')
 PATH_MODES = ('perpendicular', 'neb', 'cineb', 'lup')
+GROUP_IMAGE_CONVENTION = 'input-cartesian'
+FIXED_ATOM_MODES = ('optimize', 'afir', 'scan', 'dsafir', *PATH_MODES, 'md', 'ts', 'vibrations', 'irc')
 
 
 def number(value, name, lo, hi, integer=False):
@@ -60,11 +64,32 @@ def number(value, name, lo, hi, integer=False):
     return int(value) if integer else float(value)
 
 
+def normalize_band_anchors(images, fixed, cell):
+    anchors = images[0, fixed]
+    delta = (images[:, fixed] - anchors).reshape(-1, 3)
+    changed = np.max(np.abs(delta), axis=1) > 1e-8
+    if changed.any() and cell and any(cell['pbc']):
+        nearest, _ = find_mic(delta[changed], cell['vectors'], cell['pbc'])
+        changed[changed] = np.max(np.abs(nearest), axis=1) > 1e-8
+    if changed.any():
+        image, index = divmod(int(np.flatnonzero(changed)[0]), len(fixed))
+        raise ValueError(f'固定原子{fixed[index]+1}の位置が構造{image+1}で異なります。全ノードで同じ固定位置を指定してください。')
+    images[:, fixed] = anchors
+    if any(np.linalg.norm(delta) < 1e-10 for delta in np.diff(images,axis=0)):
+        raise ValueError('固定原子の周期像をそろえると隣接構造が同一です。可動原子の異なる経路を指定してください。')
+
+
+def check_tblite_pbc(cell):
+    # tblite 0.8 sums over the full 3D lattice when any axis is periodic.
+    if cell and any(cell['pbc']) and not all(cell['pbc']):
+        raise ValueError('tbliteは3方向周期または非周期専用です。部分周期には対応モデルを選ぶか、真空を設けた3方向周期スラブを用意してください。')
+
+
 def validate(data, engine, *, uma_task='omol'):
     allowed = {'symbols', 'images', 'cell', 'charge', 'multiplicity', 'mode', 'md',
                'maxSteps', 'fmax', 'spring', 'maxMove', 'climbAfter', 'atomIds', 'afir', 'dsafir', 'livePreview',
-               'optimizer', 'trustRadius', 'vibrations', 'fixedAtoms', 'umaDevice', 'solvation', 'endpointMode',
-               'irc', 'thermochemistry', 'internalConstraints', 'groupConstraints', 'scan', 'adaptiveNEB', 'pathSplit', 'nodeIds', 'lup', 'fixedComponents', 'rigidGroups', 'cellOptimization', 'stagedOptimization', 'modelF', 'llmlip', 'pathSymmetry', 'forceField'}
+               'optimizer', 'trustRadius', 'vibrations', 'fixedAtoms', 'umaDevice', 'umaTask', 'solvation', 'endpointMode',
+               'irc', 'thermochemistry', 'internalConstraints', 'groupConstraints', 'scan', 'adaptiveNEB', 'pathSplit', 'nodeIds', 'lup', 'fixedComponents', 'rigidGroups', 'rigidGroupImages', 'cellOptimization', 'stagedOptimization', 'modelF', 'llmlip', 'pathSymmetry', 'forceField'}
     if not isinstance(data, dict) or set(data) - allowed:
         raise ValueError('未定義の入力項目があります。コマンド・パス指定は受け付けません。')
     if type(data.get('livePreview', False)) is not bool:
@@ -92,6 +117,10 @@ def validate(data, engine, *, uma_task='omol'):
     charge = number(data.get('charge', 0), '電荷', -100, 100, True)
     multiplicity = number(data.get('multiplicity', 1), '多重度', 1, 100 if engine == 'uma' else 101, True)
     electrons = sum(atomic_numbers[s] for s in symbols) - charge
+    if 'umaTask' in data:
+        if engine != 'uma' or data['umaTask'] not in UMA_TASKS:
+            raise ValueError('UMAタスクはUMA接続の対応タスクから選んでください。')
+        uma_task = data['umaTask']
     material_uma = engine == 'uma' and uma_task != 'omol'
     if material_uma:
         if uma_task not in UMA_TASKS:
@@ -110,19 +139,25 @@ def validate(data, engine, *, uma_task='omol'):
             raise ValueError('格子が退化しているか、数値範囲を超えています。')
         if not isinstance(pbc, list) or len(pbc) != 3 or any(type(v) is not bool for v in pbc):
             raise ValueError('pbcには3つの真偽値が必要です。')
-        if engine == 'tblite' and any(pbc) and not all(pbc):
-            raise ValueError('tbliteは3方向周期または非周期専用です。部分周期には対応モデルを選ぶか、真空を設けた3方向周期スラブを用意してください。')
+        if engine == 'tblite':
+            check_tblite_pbc(cell)
         if any(pbc) and engine == 'gxtb':
             raise ValueError('このg-xTBアダプタは非周期系専用です。周期系にはtbliteを選んで起動してください。')
         if any(pbc) and engine == 'uma' and uma_task == 'omol':
             raise ValueError('このUMA接続は分子用omol・非周期系専用です。周期系には対応していません。')
-    if material_uma and (cell is None or not all(cell['pbc'])):
-        raise ValueError('この材料用UMA接続には3方向の周期セルが必要です。スラブには十分な真空を設けてください。')
+    if material_uma:
+        periodic_axes = sum(cell['pbc']) if cell else 0
+        if uma_task in UMA_SURFACE_TASKS and periodic_axes < 2:
+            raise ValueError('UMA表面タスクには面内2方向周期または真空を設けた3方向周期のセルが必要です。')
+        if uma_task not in UMA_SURFACE_TASKS and periodic_axes != 3:
+            raise ValueError('このUMA材料タスクには3方向周期セルが必要です。')
     for image in images:
         if has_atomic_collision(image, cell):
             raise ValueError('0.1 Å未満で重なった原子があります。初期経路の衝突を解消してください。')
     result = dict(symbols=symbols, images=images.tolist(), cell=cell, charge=charge,
                   multiplicity=multiplicity, mode=mode, livePreview=data.get('livePreview', False))
+    if engine == 'uma':
+        result['umaTask'] = uma_task
     if engine == 'rdkit':
         if 'vibrations' in data or 'thermochemistry' in data or any(data.get(key) for key in ('groupConstraints',
                                           'internalConstraints', 'fixedComponents', 'rigidGroups', 'stagedOptimization')):
@@ -153,21 +188,21 @@ def validate(data, engine, *, uma_task='omol'):
         result['maxSteps'] = number(data.get('maxSteps', 300), 'maxSteps', 1, 9999, True)
         if any(k in data for k in ('fmax', 'maxMove', 'spring', 'climbAfter')):
             raise ValueError('DS-AFIRには積分刻みstepSizeと接続距離thresholdを指定してください。ばね・CI・力の収束条件は使用しません。')
-        if cell and any(cell['pbc']):
-            raise ValueError('DS-AFIRは非周期分子用です。')
-        aligned = dsafir_align(images[0], images[1])
-        if np.linalg.norm(aligned - images[0]) <= 1e-8:
-            raise ValueError('重ね合わせると両端点が同一です。異なる2構造を指定してください。')
-        if np.max(np.abs(aligned)) > 1e4:
-            raise ValueError('重ね合わせ後の座標が10000 Åの範囲を超えています。')
         config = data.get('dsafir', {})
-        if not isinstance(config, dict) or set(config) - {'delta', 'stepSize', 'threshold'}:
+        if not isinstance(config, dict) or set(config) - {'delta', 'stepSize', 'threshold', 'endpointImage'}:
             raise ValueError('DS-AFIRの設定が不正です。')
         result['dsafir'] = {
             'delta': number(config.get('delta', 1.5), 'DS-AFIRの駆動力 (eV/Å)', .0001, 50),
             'stepSize': number(config.get('stepSize', .1), 'DS-AFIRの積分刻み (Å)', .001, .2),
             'threshold': number(config.get('threshold', .12), '両端の接続距離 (Å)', .001, 1),
         }
+        if cell and any(cell['pbc']):
+            image_mode = config.get('endpointImage', 'nearest')
+            if image_mode not in ('nearest', 'input'):
+                raise ValueError('周期DS-AFIRの生成物像はnearestまたはinputを指定してください。')
+            result['dsafir']['endpointImage'] = image_mode
+        elif 'endpointImage' in config:
+            raise ValueError('生成物の周期像は周期セルで指定してください。')
     else:
         step_default, step_limit = (10000 if mode == 'afir' else 100 if mode == 'lup' else 150), 10000
         for key, default, low, high, integer in [('maxSteps', step_default, 1, step_limit, True), ('fmax', .05, .00001, 10, False),
@@ -200,7 +235,7 @@ def validate(data, engine, *, uma_task='omol'):
     if mode == 'vibrations' and vibration is None:
         vibration = {}
     if vibration is not None:
-        if mode not in ('ts', 'optimize', 'vibrations') or not isinstance(vibration, dict) or set(vibration)-{'delta','nfree','imaginaryThreshold'}:
+        if mode not in ('ts', 'optimize', 'vibrations') or not isinstance(vibration, dict) or set(vibration)-{'delta','nfree','imaginaryThreshold','harmonicThermo'}:
             raise ValueError('振動解析設定が不正です。単一構造に対して指定してください。')
         if len(symbols)>200:
             raise ValueError('振動解析は最大200原子です（有限差分の計算回数に注意してください）。')
@@ -209,23 +244,29 @@ def validate(data, engine, *, uma_task='omol'):
             raise ValueError('有限差分点数は2または4です。')
         result['vibrations'] = dict(delta=number(vibration.get('delta', .001), '振動解析の変位幅', .0001, .1), nfree=nfree,
             imaginaryThreshold=number(vibration.get('imaginaryThreshold', 20), '虚振動の判定閾値', 0, 1000))
-    if (mode=='ts' or vibration is not None) and cell and any(cell['pbc']):
-        raise ValueError('Sella TS探索・振動モード表示は非周期分子用です。')
+        if 'harmonicThermo' in vibration:
+            thermo = vibration['harmonicThermo']
+            if not (cell and any(cell['pbc'])) or not isinstance(thermo, dict) or set(thermo)-{'temperatureK','cutoffCM'}:
+                raise ValueError('Γ点の調和振動寄与には周期セル、温度と下限波数を指定してください。')
+            result['vibrations']['harmonicThermo'] = {
+                'temperatureK': number(thermo.get('temperatureK',298.15), '振動温度 (K)', 1, 5000),
+                'cutoffCM': number(thermo.get('cutoffCM',10.), '採用する正の振動数の下限 (cm⁻¹)', .001, 1000)}
+    if mode in ('ts', 'irc') and cell and any(cell['pbc']) and len(symbols) == 1:
+        raise ValueError('単原子の固定周期セルには並進以外の自由度がありません。スーパーセルを使用してください。')
     if 'fixedAtoms' in data:
         fixed = data['fixedAtoms']
         if not isinstance(fixed, list) or any(type(i) is not int or not 0 <= i < len(symbols) for i in fixed) or len(set(fixed)) != len(fixed):
             raise ValueError('fixedAtomsは重複のない0始まりの原子インデックス配列にしてください。')
-        if fixed and (mode not in ('optimize', 'afir', 'scan', 'md', *PATH_MODES) or vibration is not None):
-            raise ValueError('原子固定はMIN・AFIR・緩和スキャン・経路緩和・固定体積MD専用です。TS・IRC・振動解析で使用するには解除してください。')
+        if fixed and mode not in FIXED_ATOM_MODES:
+            raise ValueError('この計算モードには原子固定を指定できません。')
+        if fixed and (mode in ('ts', 'vibrations', 'irc') or vibration is not None) and not (cell and any(cell['pbc'])):
+            raise ValueError('固定原子を含むTS・振動解析・IRCには周期セルが必要です。')
         if fixed and mode in PATH_MODES:
-            if 'pathSymmetry' in data:
-                raise ValueError('鏡映拘束と経路上の原子固定は併用できません。')
-            if not np.allclose(images[:, fixed], images[0, fixed], atol=1e-8, rtol=0):
-                raise ValueError('経路の固定原子には全ノードで同じCartesian座標を指定してください。')
-            # File roundoff must not create a fixed-atom component in a tangent.
-            images[:, fixed] = images[0, fixed]
-            if any(np.linalg.norm(delta) < 1e-10 for delta in np.diff(images, axis=0)):
-                raise ValueError('固定原子をそろえると隣接構造が重複します。')
+            images = images.copy()
+            normalize_band_anchors(images, fixed, cell)
+            if 'pathSymmetry' in data and (set(symmetry.partner[fixed]) != set(fixed)
+                    or force_max(symmetry.positions(images)[:, fixed] - images[:, fixed]) > 1e-12):
+                raise ValueError('鏡映と併用する固定原子と座標は、鏡映操作で不変な組にしてください。')
             result['images'] = images.tolist()
         if len(fixed) == len(symbols):
             raise ValueError('全原子は固定できません。可動原子を1個以上残してください。')
@@ -239,6 +280,8 @@ def validate(data, engine, *, uma_task='omol'):
             # exchange momentum with them; all its Cartesian components are thermal.
             result['md']['removeCOM'] = False
         result['fixedAtoms'] = sorted(fixed)
+    if mode == 'dsafir':
+        dsafir_product(result, images[0], images[1])
     if 'umaDevice' in data:
         if engine != 'uma':
             raise ValueError('umaDeviceはUMA専用です。')
@@ -492,16 +535,23 @@ def validate_advanced_optimization(raw, data, engine, uma_task='omol'):
                 not 0<=row['atom']<len(data['symbols']) or row['atom'] in used or not isinstance(row['axes'],list) or
                 len(row['axes'])!=3 or any(type(x) is not bool for x in row['axes']) or not any(row['axes'])):
                 raise ValueError('方向固定は原子とXYZの真偽値3個を指定してください。')
-            if 'basis' in row and (row['basis'] != 'fractional' or not data.get('cell')):
-                raise ValueError('分率座標方向の固定には格子とfractional指定が必要です。')
+            if row.get('basis','cartesian') not in ('cartesian','fractional'):
+                raise ValueError('方向固定の基底はCartesianまたは分率座標にしてください。')
+            if row.get('basis')=='fractional' and not data.get('cell'):
+                raise ValueError('分率座標の方向固定にはセルが必要です。')
             used.add(row['atom'])
         data['fixedComponents']=copy.deepcopy(rows)
+    periodic_groups = bool(raw.get('rigidGroups') and data.get('cell') and any(data['cell']['pbc']))
+    if periodic_groups:
+        if raw.get('rigidGroupImages') != GROUP_IMAGE_CONVENTION:
+            raise ValueError('周期セルの剛体には入力時の周期像を使います。rigidGroupImages に input-cartesian を指定してください。')
+        data['rigidGroupImages'] = GROUP_IMAGE_CONVENTION
+    elif 'rigidGroupImages' in raw:
+        raise ValueError('rigidGroupImages は周期セルで剛体原子団を使う場合に指定してください。')
     if 'rigidGroups' in raw:
         groups=raw['rigidGroups']; used=set(); count=0
         if not isinstance(groups,list) or len(groups)>50:
             raise ValueError('剛体原子団は50個以下にしてください。')
-        if groups and data.get('cell') and any(data['cell']['pbc']):
-            raise ValueError('剛体原子団は非周期系専用です。')
         for g in groups:
             if (not isinstance(g,list) or not 2<=len(g)<=50 or any(type(i) is not int or not 0<=i<len(data['symbols']) for i in g)
                 or len(set(g))!=len(g) or used.intersection(g)):
@@ -766,8 +816,6 @@ def validate_afir(data, normalized):
             raise ValueError('AFIRと計算条件が一致しません: '+key)
     if len(ids)<2 or any(atomic_numbers[s]>96 for s in normalized['symbols']):
         raise ValueError('AFIRは2〜500原子、H〜Cmです。')
-    if normalized['cell'] and any(normalized['cell']['pbc']):
-        raise ValueError('AFIRは非周期分子用です。')
     if not isinstance(c['fragments'], list) or not 2 <= len(c['fragments']) <= 64 or not isinstance(c['pairs'], list) or not 1 <= len(c['pairs']) <= 128:
         raise ValueError('AFIRには2〜64原子団と1〜128ペアが必要です。')
     groups = {}
@@ -887,11 +935,16 @@ def has_atomic_collision(positions, cell=None, threshold=.1):
     return bool(np.any(np.linalg.norm(p[a]-p[b],axis=1) < threshold))
 
 
-def afir_bias(positions, symbols, ids, config, prepared=None):
+def afir_bias(positions, symbols, ids, config, prepared=None, cell=None):
     terms = prepare_afir(symbols, ids, config) if prepared is None else prepared
     total, forces = 0., np.zeros_like(positions)
     for a, b, radius_sum, coefficient in terms:
         vectors = positions[a]-positions[b]
+        if cell and any(cell['pbc']):
+            # Limit the candidate-image arrays for large, skew periodic fragments.
+            for start in range(0, len(vectors), 4096):
+                block = vectors[start:start+4096]
+                block[:] = find_mic(block, cell['vectors'], cell['pbc'])[0]
         distances = np.linalg.norm(vectors, axis=1)
         if np.min(distances)<.1:
             raise ValueError('AFIRの原子団に0.1 Å未満の衝突があります。')
@@ -913,6 +966,35 @@ def dsafir_align(reactant, product):
     if np.linalg.det(u @ vh) < 0:
         u[:, -1] *= -1
     return centered @ (u @ vh) + a.mean(axis=0)
+
+
+def dsafir_product(data, reactant, product):
+    """Choose a fixed laboratory frame and a continuous image for each endpoint atom."""
+    cell = data.get('cell')
+    fixed = data.get('fixedAtoms', [])
+    if cell and any(cell['pbc']):
+        displacement = product - reactant
+        nearest, _ = find_mic(displacement, cell['vectors'], cell['pbc'])
+        if data['dsafir'].get('endpointImage', 'nearest') == 'nearest':
+            product = reactant + nearest
+        else:
+            product = product.copy()
+        # A frozen site may be represented by different lattice translations.
+        if fixed:
+            product[fixed] = reactant[fixed] + nearest[fixed]
+    elif fixed:
+        product = product.copy()
+    else:
+        product = dsafir_align(reactant, product)
+    if fixed:
+        if not np.allclose(product[fixed], reactant[fixed], rtol=0., atol=1e-8):
+            raise ValueError('DS-AFIRの両端で固定原子の位置を一致させてください。')
+        product[fixed] = reactant[fixed]
+    if np.linalg.norm(product - reactant) <= 1e-8:
+        raise ValueError('端点の座標を対応させると同一です。異なる2構造を指定してください。')
+    if np.max(np.abs(product)) > 1e4:
+        raise ValueError('DS-AFIRの生成物座標が10000 Åの範囲を超えています。')
+    return product
 
 
 def dsafir_force(q, p, reference, physical_force, delta, diagnostics=None):
@@ -953,9 +1035,10 @@ def dsafir_result(data, frames, reason):
     gap = float(np.linalg.norm(np.subtract(left[-1]['positions'], right[-1]['positions'])))
     connected = gap <= data['dsafir']['threshold']
     ordered = left + right[::-1]
-    return dict(mode='dsafir', optimizer='ds-steepest', steps=len(frames)-2,
+    return dict(mode='dsafir', optimizer='ds-steepest', cell=data.get('cell'), steps=len(frames)-2,
                 evaluations=len(frames), converged=connected, reason=reason,
                 dsafir={**data['dsafir'], 'gap':gap, 'connected':connected, 'joinIndex':len(left)-1},
+                fixedAtoms=data.get('fixedAtoms', []),
                 images=[f['positions'] for f in ordered], energies=[f['energy'] for f in ordered],
                 forces=[f['force'] for f in ordered], imageFmax=[f['fmax'] for f in ordered],
                 history=[f['advance'] for f in frames if 'advance' in f],
@@ -967,7 +1050,9 @@ def dsafir_result(data, frames, reason):
 def dsafir_search(data, calculate, progress):
     settings = data['dsafir']
     a, b = np.asarray(data['images'], dtype=float)
-    fronts = [a, dsafir_align(a, b)]
+    fronts = [a, dsafir_product(data, a, b)]
+    mobile = np.ones(len(a), dtype=bool)
+    mobile[data.get('fixedAtoms', [])] = False
     references = fronts.copy()
     branches = [[], []]
     frames = []
@@ -977,7 +1062,7 @@ def dsafir_search(data, calculate, progress):
     def evaluate(side, positions, advance=None):
         if not np.isfinite(positions).all() or np.max(np.abs(positions)) > 1e4:
             raise ValueError('DS-AFIR探索点の座標が範囲外です。')
-        if has_atomic_collision(positions):
+        if has_atomic_collision(positions, data.get('cell')):
             raise ValueError('DS-AFIR探索中に0.1 Å未満の原子衝突を検出しました。積分刻みを小さくしてください。')
         energy, force = calculate(side, positions)
         force = np.asarray(force, dtype=float)
@@ -1017,8 +1102,8 @@ def dsafir_search(data, calculate, progress):
         side = min(range(2), key=lambda i: (branches[i][-1]['energy'], len(branches[i])))
         energy = branches[side][-1]['energy']
         advance = dict(step=step+1, side=names[side], gapBefore=gap, physicalEnergyEV=energy)
-        effective = dsafir_force(fronts[side], fronts[1-side], references[side],
-                                 forces[side], settings['delta'], advance)
+        effective = dsafir_force(fronts[side][mobile], fronts[1-side][mobile], references[side][mobile],
+                                 forces[side][mobile], settings['delta'], advance)
         advance['biasedEnergyEV'] = energy + advance['artificialEnergyEV']
         length = np.linalg.norm(effective)
         if not math.isfinite(length) or length == 0:
@@ -1027,7 +1112,8 @@ def dsafir_search(data, calculate, progress):
         # Leave distinct nodes at the seam, even if a large requested step
         # points exactly down the separation vector. NEB/LUP need a tangent.
         step_length = min(settings['stepSize'], gap - .5 * settings['threshold'])
-        positions = fronts[side] + step_length * (effective / length)
+        positions = fronts[side].copy()
+        positions[mobile] += step_length * (effective / length)
         frame = evaluate(side, positions, advance)
 
 
@@ -1047,13 +1133,13 @@ def afir_relax(data, calculate, progress=lambda p:None):
         units={'length':'angstrom','energy':'eV','force':'eV/angstrom'})
     bias_terms = prepare_afir(data['symbols'], data['atomIds'], data['afir'])
     for step in range(data['maxSteps']+1):
-        if has_atomic_collision(positions):
+        if has_atomic_collision(positions, data.get('cell')):
             raise ValueError('AFIR探索中に0.1 Å未満の原子衝突を検出しました。')
         energy, force = calculate(0, positions)
         force = np.asarray(force, dtype=float)
         if not math.isfinite(energy) or force.shape!=positions.shape or not np.isfinite(force).all():
             raise ValueError('物理計算から有限のエネルギー・力を取得できません。')
-        bias, artificial = afir_bias(positions, data['symbols'], data['atomIds'], data['afir'], bias_terms)
+        bias, artificial = afir_bias(positions, data['symbols'], data['atomIds'], data['afir'], bias_terms, data.get('cell'))
         effective = force+artificial
         effective[fixed] = 0
         constraint_correction = effective - force - artificial
@@ -1634,7 +1720,9 @@ def relax(data, calculate, progress=lambda _: None):
     No saddle claim follows from a profile peak or an unrelaxed valley.
     """
     images = np.array(data['images'], float)
-    fixed, anchors = data.get('fixedAtoms', []), images.copy()
+    fixed = data.get('fixedAtoms', [])
+    anchors = images[0, fixed].copy()
+    mobile = np.flatnonzero(~np.isin(np.arange(images.shape[1]), fixed)) if fixed else slice(None)
     energies, physical = np.zeros(len(images)), np.zeros_like(images)
     velocity = np.zeros_like(images)
     mode, max_steps = data['mode'], data['maxSteps']
@@ -1673,6 +1761,12 @@ def relax(data, calculate, progress=lambda _: None):
         raise ValueError('再開時のString法の登坂設定が保存時と一致しません。')
     if resumed and resumed.get('optimizer', optimizer_method) != optimizer_method:
         raise ValueError('再開時の経路オプティマイザが保存時と一致しません。')
+    if mode in PATH_MODES:
+        # Checkpoints before 1.24 predate this field. Their job-level fixedAtoms are authoritative.
+        if resumed and 'fixedAtoms' in resumed and resumed['fixedAtoms'] != fixed:
+            raise ValueError('再開時の固定原子が保存時と一致しません。')
+        if fixed:
+            path_fields['fixedAtoms'] = fixed
     if resumed and resumed.get('pathSymmetry') != data.get('pathSymmetry'):
         raise ValueError('再開時の鏡映条件が保存時と一致しません。')
     if 'pathSymmetry' in data:
@@ -1689,7 +1783,7 @@ def relax(data, calculate, progress=lambda _: None):
         allowed = mirror.vectors(physical) if mirror else physical
         fixed_path = bool(fixed) and mode in PATH_MODES
         if fixed_path:
-            allowed = physical.copy()
+            allowed = allowed.copy()
             allowed[:, fixed] = 0.
         effective, tangents = band_forces(geometry, energies, allowed, mode, data['spring'], climbing, relax_endpoints)
         if mode == 'evaluate':
@@ -1701,6 +1795,9 @@ def relax(data, calculate, progress=lambda _: None):
         if not np.allclose(components['effective'], effective, atol=1e-12, rtol=1e-12):
             raise ValueError('有効力と力成分の整合性を検証できませんでした。')
         if mirror:
+            if fixed_path:
+                diagnostics['symmetryRemovedFmax'] = force_max(physical - mirror.vectors(physical))
+                diagnostics['fixedReactionFmax'] = force_max(physical[:, fixed])
             diagnostics['symmetryResidual'] = force_max(geometry - images)
         return effective, tangents, components, diagnostics
 
@@ -1725,6 +1822,8 @@ def relax(data, calculate, progress=lambda _: None):
                 projected = mirror.positions(coordinates)
                 drifted = np.max(np.abs(projected - coordinates), axis=(1, 2)) > 1e-13
                 coordinates[drifted] = projected[drifted]
+            if fixed:
+                images[:, fixed] = anchors
             pending=[]
             for i in range(len(images)):
                 if local_step and mode != 'optimize' and not relax_endpoints and i in (0, len(images)-1):
@@ -1796,7 +1895,7 @@ def relax(data, calculate, progress=lambda _: None):
         preliminary_converged = force_max(effective) <= data['fmax']
         if (adaptive_on and not (resumed and local_step==0) and local_step < max_steps and len(images) < adaptive['maxImages']
                 and (step % adaptive['interval'] == 0 or preliminary_converged)):
-            candidates = adaptive_intervals(images, energies, adaptive)
+            candidates = adaptive_intervals(images[:, mobile], energies, adaptive)
             interpolation_images = mirror.positions(images) if mirror else images
             additions = {}
             for left in candidates:
@@ -1830,6 +1929,8 @@ def relax(data, calculate, progress=lambda _: None):
                     if i in additions:
                         midpoint, identifier = additions[i]
                         index = len(new_images)
+                        if fixed:
+                            midpoint[fixed] = anchors
                         progress({'step': step, 'phase': 'adaptive_insertion', 'image': index+1,
                                   'images': len(images)+len(additions), 'evaluations': evaluations})
                         energy, force = calculate(index, midpoint)
@@ -1847,7 +1948,6 @@ def relax(data, calculate, progress=lambda _: None):
                                                  'left': node_ids[i], 'right': node_ids[i+1]})
                 images, energies, physical = np.array(new_images), np.array(new_energies), np.array(new_forces)
                 node_ids = new_ids
-                anchors = images.copy()
                 velocity = np.zeros_like(images)
                 dt, alpha, positive, previous_climbing = .05, .1, 0, None
                 lup_states.clear()
@@ -1870,7 +1970,7 @@ def relax(data, calculate, progress=lambda _: None):
         if mode == 'lup':
             diagnostics.update(redistributionResidual=redistribution_residual,
                 redistributionMove=redistribution_move, redistributions=lup_redistributions, cacheHits=cache_hits)
-        remaining = adaptive_intervals(images, energies, adaptive) if adaptive_on else []
+        remaining = adaptive_intervals(images[:, mobile], energies, adaptive) if adaptive_on else []
         # An unresolved interval requests a further insertion before convergence,
         # unless the node cap is reached or every interval is geometrically blocked.
         refinable = adaptive_on and len(images) < adaptive['maxImages'] and any(
@@ -2017,7 +2117,7 @@ def relax(data, calculate, progress=lambda _: None):
             if mode == 'perpendicular':
                 max_parallel_step = max(max_parallel_step, abs(float(np.sum(displacement*tangents[i]))))
             images[i] += displacement
-            images[i, fixed] = anchors[i, fixed]
+            images[i, fixed] = anchors
             velocity[i, fixed] = 0
         retry_plan = None
         if not np.isfinite(images).all() or np.max(np.abs(images)) > 1e4:
@@ -2089,12 +2189,15 @@ def group_coordinate_matrix(config):
 
 def validate_group_constraints(config, data):
     required = {'mode', 'groups', 'masses'}
-    if not isinstance(config, dict) or not required <= set(config) or set(config)-required-{'referenceCenters'}:
+    if not isinstance(config, dict) or not required <= set(config) or set(config)-required-{'referenceCenters','imageConvention'}:
         raise ValueError('原子団の重心拘束にはmode・groups・massesが必要です。')
     if data['mode'] not in ('optimize','afir','scan') or data.get('vibrations') is not None:
         raise ValueError('原子団の重心拘束はMIN・AFIR-MIN・緩和スキャン専用です。')
-    if data.get('cell') and any(data['cell']['pbc']):
-        raise ValueError('原子団の重心拘束は非周期系専用です。周期境界をまたぐ重心は扱いません。')
+    periodic = bool(data.get('cell') and any(data['cell']['pbc']))
+    if periodic and config.get('imageConvention') != GROUP_IMAGE_CONVENTION:
+        raise ValueError('周期セルの重心拘束には入力時の周期像を使います。imageConvention に input-cartesian を指定してください。')
+    if not periodic and 'imageConvention' in config:
+        raise ValueError('重心拘束の imageConvention は周期セルを使う場合に指定してください。')
     if config['mode'] not in ('relative','absolute','distances'):
         raise ValueError('重心拘束はrelativeまたはabsoluteを指定してください。')
     groups, masses, count = config['groups'], config['masses'], len(data['symbols'])
@@ -2113,6 +2216,8 @@ def validate_group_constraints(config, data):
         raise ValueError('重心の計算に使う全原子の質量が必要です。')
     masses = [number(m, '原子質量 (u)', .1, 400) for m in masses]
     result = dict(mode=config['mode'], groups=copy.deepcopy(groups), masses=masses)
+    if periodic:
+        result['imageConvention'] = GROUP_IMAGE_CONVENTION
     centers = group_centers(data['images'][0], result)
     reference = config.get('referenceCenters', centers.tolist())
     if (not isinstance(reference, list) or len(reference)!=len(groups) or
@@ -2254,6 +2359,24 @@ def internal_coordinate_jacobian(positions, coordinates, cell=None, columns=None
     return result
 
 
+def rigid_fit(centered_reference, positions):
+    center = positions.mean(axis=0)
+    left, _, right = np.linalg.svd(centered_reference.T @ (positions-center))
+    left[:,-1] *= np.sign(np.linalg.det(left @ right))
+    rotation = left @ right
+    return centered_reference @ rotation + center, rotation
+
+
+def rigid_basis(centered, normals=False):
+    """Rigid translations and rotations, or their orthogonal complement."""
+    matrix = np.empty((len(centered),3,6))
+    matrix[:,:,:3] = np.eye(3)
+    matrix[:,:,3:] = np.stack([np.cross(axis,centered) for axis in np.eye(3)],axis=-1)
+    u, singular, _ = np.linalg.svd(matrix.reshape(-1,6),full_matrices=normals)
+    rank = np.count_nonzero(singular > singular[0]*1e-10)
+    return u[:,rank:] if normals else u[:,:rank]
+
+
 def rigid_only_constraint(data):
     """Exact rigid retraction and six-column Euclidean tangent projection.
 
@@ -2272,10 +2395,7 @@ def rigid_only_constraint(data):
             bases=[]
             for g in groups:
                 q=positions[g]-positions[g].mean(axis=0)
-                matrix=np.empty((len(g),3,6));matrix[:,:,:3]=np.eye(3)
-                matrix[:,:,3:]=np.stack([np.cross(axis,q) for axis in np.eye(3)],axis=-1)
-                u,s,_=np.linalg.svd(matrix.reshape(-1,6),full_matrices=False)
-                bases.append(u[:,s>s[0]*1e-10])
+                bases.append(rigid_basis(q))
             self.cached=(positions.copy(),bases)
             return bases
         def get_removed_dof(self,atoms):
@@ -2284,10 +2404,7 @@ def rigid_only_constraint(data):
         def project(self,positions):
             out=np.array(positions,copy=True)
             for g,ref in zip(groups,centered):
-                target=out[g];center=target.mean(axis=0)
-                u,_,vt=np.linalg.svd(ref.T@(target-center))
-                correction=np.eye(3);correction[-1,-1]=np.linalg.det(u@vt)
-                out[g]=ref@(u@correction@vt)+center
+                out[g], _ = rigid_fit(ref, out[g])
             return out
         def adjust_positions(self,atoms,newpositions):
             delta=newpositions-atoms.positions
@@ -2322,10 +2439,16 @@ def internal_coordinate_constraint(data):
     if data.get('rigidGroups') and not any(data.get(k) for k in ('fixedAtoms','fixedComponents','internalConstraints','groupConstraints')):
         return rigid_only_constraint(data)
     coordinates = copy.deepcopy(data.get('internalConstraints', []))
-    for group_indices in data.get('rigidGroups',[]):
-        for ii,i in enumerate(group_indices):
-            for j in group_indices[ii+1:]:
-                coordinates.append({'type':'distance','atoms':[i,j],'value':float(np.linalg.norm(np.array(data['images'][0][i])-data['images'][0][j]))})
+    # A rigid body keeps its input images, including distances beyond half a cell.
+    # Fitting the proper rotation also gives a regular tangent for planar and
+    # linear groups, where pair-distance Jacobians alone admit spurious bending.
+    rigid_reference = np.asarray(data.get('_rigidReference', data['images'][0]))
+    rigid = []
+    for indices in data.get('rigidGroups',[]):
+        indices = np.asarray(indices,int)
+        centered = rigid_reference[indices] - rigid_reference[indices].mean(axis=0)
+        normals = rigid_basis(centered,normals=True).T.reshape(-1,len(indices),3)
+        rigid.append((indices, centered, normals))
     fixed = data.get('fixedAtoms', [])
     anchors = np.array(data['images'][0], dtype=float)
     cell = data.get('cell')
@@ -2351,9 +2474,14 @@ def internal_coordinate_constraint(data):
     # COM derivatives are constant: factorize once for COM-only optimizations.
 
     involved = set(i for c in coordinates for i in c['atoms'])
+    for indices, _, _ in rigid:
+        involved.update(indices)
     if group: involved.update(i for g in group['groups'] for i in g)
     active = free & np.repeat([i in involved for i in range(len(anchors))],3)
-    constant = not coordinates and not distance_groups
+    constant = not coordinates and not rigid and not distance_groups
+    lookup = np.full(anchors.size,-1,int)
+    lookup[active] = np.arange(np.count_nonzero(active))
+    rigid_columns = [lookup[(indices[:,None]*3+np.arange(3)).ravel()] for indices, _, _ in rigid]
     # Only atoms touched by a coupled constraint occur in this compressed Jacobian.
     active_indices = np.flatnonzero(active)
     constrained_columns = [(np.searchsorted(active_indices, 3*i), projector)
@@ -2372,9 +2500,29 @@ def internal_coordinate_constraint(data):
             self.factor_cache=(positions.copy(),scales,u,s,vt)
             return scales,u,s,vt
 
+        rigid_cache = None
+        def rigid_system(self, positions):
+            if self.rigid_cache is not None and np.array_equal(self.rigid_cache[0],positions):
+                return self.rigid_cache[1:]
+            jacobians, residuals = [], []
+            for (indices, ref, normals), columns in zip(rigid, rigid_columns):
+                fitted, rotation = rigid_fit(ref, positions[indices])
+                rotated = (normals @ rotation).reshape(len(normals),-1)
+                residuals.append(rotated @ (positions[indices]-fitted).ravel())
+                rows = np.zeros((len(normals),np.count_nonzero(active)))
+                movable = columns>=0
+                rows[:,columns[movable]] = rotated[:,movable]
+                rows[np.abs(rows)<1e-14] = 0.
+                jacobians.append(rows)
+            self.rigid_cache = (positions.copy(), np.vstack(jacobians), np.concatenate(residuals))
+            return self.rigid_cache[1:]
+
         def jacobian(self, positions):
-            matrix = np.vstack((internal_coordinate_jacobian(positions, coordinates, cell, active),
-                                (group_distance_jacobian(positions,group) if distance_groups else linear)[:,active]))
+            rows = [internal_coordinate_jacobian(positions, coordinates, cell, active)]
+            if rigid:
+                rows.append(self.rigid_system(positions)[0])
+            groups = group_distance_jacobian(positions,group) if distance_groups else linear
+            matrix = np.vstack([*rows, groups[:,active]])
             for start, projector in constrained_columns:
                 matrix[:,start:start+3] = matrix[:,start:start+3] @ projector
             return matrix
@@ -2383,7 +2531,11 @@ def internal_coordinate_constraint(data):
             return int(fixed_mask.sum()) + fractional_rank + len(self.factor(atoms.positions)[2])
 
         def residual(self, positions):
-            return np.concatenate((internal_coordinate_residual(internal_coordinate_values(positions, coordinates, cell), coordinates), (group_coordinates(group_centers(positions,group),group) if distance_groups else linear@np.asarray(positions).ravel())-targets))
+            rows = [internal_coordinate_residual(internal_coordinate_values(positions, coordinates, cell), coordinates)]
+            if rigid:
+                rows.append(self.rigid_system(positions)[1])
+            groups = group_coordinates(group_centers(positions,group),group) if distance_groups else linear@np.asarray(positions).ravel()
+            return np.concatenate([*rows, groups-targets])
 
         @measured('constraint')
         def project(self, positions):
@@ -2521,7 +2673,7 @@ def constrained_minimize(data, calculate, directory=None, progress=lambda p: Non
     def evaluate(index, positions):
         energy, force = calculate(index, positions)
         force = np.asarray(force,dtype=float)
-        bias, artificial = afir_bias(positions,data['symbols'],data['atomIds'],data['afir'],bias_terms) if afir else (0.,np.zeros_like(force))
+        bias, artificial = afir_bias(positions,data['symbols'],data['atomIds'],data['afir'],bias_terms,data.get('cell')) if afir else (0.,np.zeros_like(force))
         last.update(positions=positions.copy(),energy=float(energy),force=force.copy(),bias=float(bias),artificial=artificial)
         return energy+bias, force+artificial
 
@@ -2581,6 +2733,8 @@ def constrained_minimize(data, calculate, directory=None, progress=lambda p: Non
                  'constraintProjection':projection,'componentFmax':summary['componentFmax'],
                  'fixedComponents':data.get('fixedComponents',[]),'rigidGroups':data.get('rigidGroups',[]),
                  'optimizerState':optimizer_state()}
+        if 'rigidGroupImages' in data:
+            saved['rigidGroupImages'] = data['rigidGroupImages']
         if group:
             saved['groupConstraints'] = copy.deepcopy(group)
         progress({**summary,'phase':'optimization','checkpoint':saved,
@@ -2612,6 +2766,8 @@ def constrained_minimize(data, calculate, directory=None, progress=lambda p: Non
         fixedComponents=data.get('fixedComponents',[]),rigidGroups=data.get('rigidGroups',[]),
         forceComponents=force_components,forceComponentImageIndices=[0],
         units={'length':'angstrom','energy':'eV','force':'eV/angstrom','angle':'degree'})
+    if 'rigidGroupImages' in data:
+        result['rigidGroupImages'] = data['rigidGroupImages']
     if group:
         result.update(groupConstraints=copy.deepcopy(group),groupConstraintError=group_constraint_error(result['images'][0],group))
     if afir:
@@ -2662,8 +2818,9 @@ def relaxed_scan(data, calculate, directory, progress=lambda p: None):
         forceComponents={key:[] for key in ('physical','artificial','effective','constraintCorrection')},
         scan={**copy.deepcopy(config),'nodes':[],'totalNodes':len(plan),'order':'serpentine','plan':copy.deepcopy(plan)},
         units={'length':'angstrom','energy':'eV','force':'eV/angstrom','angle':'degree'},validation='constrained-minima-not-ts')
-    if data.get('groupConstraints'):
-        result['groupConstraints'] = copy.deepcopy(data['groupConstraints'])
+    for key in ('groupConstraints', 'rigidGroups', 'rigidGroupImages', 'fixedComponents'):
+        if data.get(key):
+            result[key] = copy.deepcopy(data[key])
     seed = copy.deepcopy(data['images'][0])
     resume = data.get('_scanResume')
     if resume:
@@ -2705,6 +2862,8 @@ def relaxed_scan(data, calculate, directory, progress=lambda p: None):
         constraints = copy.deepcopy(data.get('internalConstraints',[]))+[
             {'type':c['type'],'atoms':c['atoms'],'value':value} for c,value in zip(coordinates,targets)]
         node_data = {**data,'mode':'optimize','images':[seed],'internalConstraints':constraints}
+        if data.get('rigidGroups'):
+            node_data['_rigidReference'] = data['images'][0]
         def node_progress(value):
             public = {k:v for k,v in value.items() if k not in ('checkpoint','structureCheckpoint')}
             public.update(phase='scan',scanNode=index,scanTotal=len(plan),scanTargets=targets)
@@ -2757,8 +2916,10 @@ def ase_optimize(data, calculate, progress=lambda p: None):
             from sella import Sella
         except ImportError as error:
             raise ValueError('SellaをこのPython環境に導入してください: python -m pip install "sella>=2.6,<3"') from error
+        # Periodic rotations are physical. A pinned slab also breaks global translation.
+        projections = dict(proj_rot=False, proj_trans=not bool(data.get('fixedAtoms'))) if any(atoms.pbc) else {}
         optimizer = Sella(atoms, order=1, method=data['optimizer'].removeprefix('sella-'),
-                          delta0=data['trustRadius'], internal=False, logfile=None, trajectory=None)
+                          delta0=data['trustRadius'], internal=False, logfile=None, trajectory=None, **projections)
     else:
         from ase.optimize import LBFGS, BFGS
         optimizer = (LBFGS if data['optimizer']=='lbfgs' else BFGS)(atoms, maxstep=data['maxMove'], logfile=None)
@@ -2795,11 +2956,12 @@ def ase_optimize(data, calculate, progress=lambda p: None):
         units={'length':'angstrom', 'energy':'eV', 'force':'eV/angstrom'})
 
 
-def vibration_analysis(data, calculate, directory, progress=lambda p: None):
-    """Central force differences; ASE mass-weighted Hessian, all 3N modes retained."""
+def finite_difference_vibrations(data, calculate, directory, progress):
+    """Fixed-cell Cartesian force differences for exactly the movable atoms."""
     from ase.vibrations import Vibrations
     settings = data['vibrations']
-    total = 1 + len(data['symbols'])*3*settings['nfree']
+    movable = [i for i in range(len(data['symbols'])) if i not in data.get('fixedAtoms', [])]
+    total = 1 + len(movable)*3*settings['nfree']
     done = 0
 
     def evaluate(index, positions):
@@ -2810,7 +2972,8 @@ def vibration_analysis(data, calculate, directory, progress=lambda p: None):
         return answer
 
     atoms = ase_atoms(data, evaluate)
-    vibrations = Vibrations(atoms, name=str(Path(directory)/'vibrations'), delta=settings['delta'], nfree=settings['nfree'])
+    vibrations = Vibrations(atoms, indices=movable, name=str(Path(directory)/'vibrations'),
+                            delta=settings['delta'], nfree=settings['nfree'])
     try:
         if hasattr(calculate,'prepare_vibrations'):calculate.prepare_vibrations(atoms.positions)
         if getattr(calculate,'workers',1)>1:
@@ -2831,30 +2994,103 @@ def vibration_analysis(data, calculate, directory, progress=lambda p: None):
                     progress({'phase':'vibrations','vibrationDone':done,'vibrationTotal':total})
         else:
             vibrations.run()
-        modes = vibrations.get_vibrations()
-        frequencies, energies = modes.get_frequencies(), modes.get_energies()
-        vectors = modes.get_modes(all_atoms=True)
-        if not np.isfinite(frequencies).all() or not np.isfinite(energies).all() or not np.isfinite(vectors).all():
-            raise ValueError('振動解析の結果が非有限値です。')
-        imaginary = frequencies.imag>0
-        result = dict(schema='molecule-vibrations/1', status='completed', settings=settings,
-            frequenciesCM=[float(abs(f)) for f in frequencies], imaginary=imaginary.tolist(),
-            quantaMEV=[float(abs(e)*1000) for e in energies], modes=vectors.tolist(), masses=atoms.get_masses().tolist(),
-            significantImaginaryCount=int(np.sum(frequencies.imag>settings['imaginaryThreshold'])),
-            evaluations=done, positions=atoms.positions.tolist(), symbols=data['symbols'],
-            units={'frequency':'cm^-1', 'quantum':'meV', 'displacement':'ASE Cartesian normal modes'},
-            note='全3Nモード。並進・回転を射影除去していません。表示振幅は任意で、虚振動の動画は実時間の振動ではありません。')
-        # Keep the 3N ASE indices for Cartesian mode vectors and old exports.
-        # Only internal curvatures determine the order of a molecular saddle.
-        quanta, geometry, removed = projected_vibrational_quanta(result)
-        frequencies_cm = quanta / ase_units.invcm
-        result['projected'] = dict(geometry=geometry, removedRigidMotions=removed,
-            frequenciesCM=frequencies_cm.tolist(),
-            significantImaginaryCount=int(np.count_nonzero(frequencies_cm < -settings['imaginaryThreshold'])))
-        return result
+        return atoms, vibrations.get_vibrations(), done
     finally:
         if hasattr(calculate,'finish_vibrations'):calculate.finish_vibrations()
         vibrations.clean()
+
+
+class GammaCoordinates:
+    """Orthonormal coordinates in movable mass-weighted space at fixed lattice."""
+    def __init__(self, atoms, indices):
+        from scipy.linalg import null_space
+        self.indices = np.asarray(indices, dtype=int)
+        self.mass_sqrt = np.repeat(np.sqrt(atoms.get_masses()[self.indices]), 3)
+        if len(indices) == len(atoms):
+            translations = np.tile(np.eye(3), (len(atoms), 1)) * self.mass_sqrt[:, None]
+            self.basis = null_space(translations.T)
+        else:
+            # When atoms are fixed, rigid translations of just the movable region cost energy.
+            self.basis = None
+
+    def reduce(self, cartesian):
+        weighted = cartesian / self.mass_sqrt
+        return weighted if self.basis is None else self.basis.T @ weighted
+
+    def expand(self, weighted):
+        vector = weighted if self.basis is None else self.basis @ weighted
+        return (vector / self.mass_sqrt).reshape(-1, 3)
+
+    def hessian(self, cartesian):
+        weighted = cartesian / np.outer(self.mass_sqrt, self.mass_sqrt)
+        return weighted if self.basis is None else self.basis.T @ weighted @ self.basis
+
+
+def gamma_quanta(eigenvalues):
+    from ase import units
+    conversion = units._hbar * units.m / np.sqrt(units._e * units._amu)
+    return conversion * np.sqrt(eigenvalues.astype(complex))
+
+
+def gamma_harmonic_thermo(energies, settings):
+    """Independent oscillators in this supercell, using only retained positive frequencies."""
+    from ase.units import invcm, kB
+    real = energies.imag == 0
+    retained = real & (energies.real > settings['cutoffCM'] * invcm)
+    quanta = energies.real[retained]
+    kT = kB * settings['temperatureK']
+    x = quanta / kT
+    # exp(-x) and expm1 remain well-conditioned at both large and small x.
+    denominator = -np.expm1(-x)
+    log_partition_term = np.log(denominator)
+    zpe = .5 * quanta.sum()
+    entropy = kB * np.sum(x * np.exp(-x) / denominator - log_partition_term)
+    return dict(**settings, includedModes=int(retained.sum()), omittedImaginary=int((~real).sum()),
+                omittedLowOrZero=int((real & ~retained).sum()), zpeEV=float(zpe),
+                vibrationalHelmholtzEV=float(zpe + kT*log_partition_term.sum()),
+                entropyEVPerK=float(entropy))
+
+
+def vibration_analysis(data, calculate, directory, progress=lambda p: None):
+    from ase.units import invcm
+    settings = data['vibrations']
+    atoms, modes, done = finite_difference_vibrations(data, calculate, directory, progress)
+    metadata = {}
+    if any(atoms.pbc):
+        coords = GammaCoordinates(atoms, modes.get_indices())
+        eigenvalues, eigenvectors = np.linalg.eigh(coords.hessian(modes.get_hessian_2d()))
+        energies = gamma_quanta(eigenvalues)
+        frequencies = energies / invcm
+        vectors = np.zeros((len(energies), len(atoms), 3))
+        for i, axis in enumerate(eigenvectors.T):
+            vectors[i, coords.indices] = coords.expand(axis)
+        projected = 3 if coords.basis is not None else 0
+        metadata = dict(spectrum='gamma', activeAtoms=coords.indices.tolist(), projectedTranslations=projected)
+        if 'harmonicThermo' in settings:
+            metadata['harmonicThermo'] = gamma_harmonic_thermo(energies, settings['harmonicThermo'])
+        note = '固定セルのΓ点。可動原子のHessianを使用し、全原子可動時は剛体並進3方向を除きます。'
+    else:
+        frequencies, energies = modes.get_frequencies(), modes.get_energies()
+        vectors = modes.get_modes(all_atoms=True)
+        note = '全3Nモード。並進・回転を射影除去していません。表示振幅は任意です。'
+    if not np.isfinite(frequencies).all() or not np.isfinite(energies).all() or not np.isfinite(vectors).all():
+        raise ValueError('振動解析の結果が非有限値です。')
+    result = dict(schema='molecule-vibrations/1', status='completed', settings=settings,
+        frequenciesCM=np.abs(frequencies).tolist(), imaginary=(frequencies.imag>0).tolist(),
+        quantaMEV=(np.abs(energies)*1000).tolist(), modes=vectors.tolist(), masses=atoms.get_masses().tolist(),
+        significantImaginaryCount=int(np.sum(frequencies.imag>settings['imaginaryThreshold'])),
+        evaluations=done, positions=atoms.positions.tolist(), symbols=data['symbols'],
+        units={'frequency':'cm^-1', 'quantum':'meV', 'displacement':'ASE Cartesian normal modes'},
+        note=note, **metadata)
+    if not any(atoms.pbc):
+        # Keep the 3N ASE indices for Cartesian mode vectors and old exports.
+        # Only internal curvatures determine the order of a molecular saddle.
+        quanta, geometry, removed = projected_vibrational_quanta(result)
+        frequencies_cm = quanta / invcm
+        result['projected'] = dict(geometry=geometry, removedRigidMotions=removed,
+            frequenciesCM=frequencies_cm.tolist(),
+            significantImaginaryCount=int(np.count_nonzero(frequencies_cm < -settings['imaginaryThreshold'])))
+    return result
 
 
 @lru_cache(maxsize=1)
@@ -3330,20 +3566,67 @@ def validate_irc_settings(data, normalized):
             raise ValueError('irc設定はIRC計算専用です。')
         return
     settings = data.get('irc', {})
-    if not isinstance(settings, dict) or set(settings)-{'direction', 'stepSize', 'relaxEndpoints'}:
+    if not isinstance(settings, dict) or set(settings)-{'direction', 'stepSize', 'relaxEndpoints', 'imaginaryThreshold'}:
         raise ValueError('IRC設定が不正です。')
     direction = settings.get('direction', 'both')
     if direction not in ('both', 'forward', 'reverse') or type(settings.get('relaxEndpoints', True)) is not bool:
         raise ValueError('IRC方向はboth/forward/reverse、端点緩和は真偽値で指定してください。')
     if len(normalized['images']) != 1 or len(normalized['symbols']) > 200:
         raise ValueError('IRCは200原子以下の単一TS候補構造から開始します。')
-    if normalized.get('fixedAtoms') or data.get('internalConstraints') or data.get('constraints') or data.get('afir') or data.get('vibrations'):
+    cell = normalized.get('cell')
+    periodic = bool(cell and any(cell['pbc']))
+    if (normalized.get('fixedAtoms') and not periodic) or data.get('internalConstraints') or data.get('constraints') or data.get('afir') or data.get('vibrations'):
         raise ValueError('IRCには拘束・人工力・同時振動解析を指定できません。')
-    if normalized.get('cell') and any(normalized['cell']['pbc']):
-        raise ValueError('IRCは非周期分子用です。')
     normalized['irc'] = dict(direction=direction,
         stepSize=number(settings.get('stepSize', .1), 'IRCステップ幅 (Å√amu)', .005, .5),
         relaxEndpoints=settings.get('relaxEndpoints', True))
+    if periodic:
+        normalized['irc']['imaginaryThreshold'] = number(settings.get('imaginaryThreshold', 20), 'Γ点虚振動閾値', 0, 1000)
+    elif 'imaginaryThreshold' in settings:
+        raise ValueError('IRCの虚振動閾値指定は周期セルのΓ点検証用です。')
+
+
+def periodic_irc_optimizer(atoms, modes, initial_hessian, settings):
+    """Run Sella IRC in a Euclidean basis of physical mass-weighted displacements.
+
+    ASE's solver-facing triples are coordinates in that basis. Every energy and
+    force is evaluated on the complete original structure with its original cell.
+    """
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator, all_changes
+    from sella import IRC
+
+    origin = atoms.positions.copy()
+    weighted = Atoms(numbers=[1]*(len(initial_hessian)//3))
+    weighted.set_masses(np.ones(len(weighted)))
+
+    def synchronize():
+        atoms.positions[modes.indices] = origin[modes.indices] + modes.expand(weighted.positions.ravel())
+
+    class WeightedCalculator(Calculator):
+        implemented_properties = ['energy', 'forces']
+
+        def calculate(self, atoms=None, properties=('energy','forces'), system_changes=all_changes):
+            super().calculate(atoms, properties, system_changes)
+            synchronize()
+            self.results = dict(energy=physical.get_potential_energy(),
+                                forces=modes.reduce(physical.get_forces()[modes.indices].ravel()).reshape(-1, 3))
+
+    physical = atoms
+    weighted.calc = WeightedCalculator()
+
+    class PeriodicIRC(IRC):
+        def converged(self, forces=None):
+            if self.first:
+                return False
+            synchronize()
+            curvatures = self.pes.H.evals
+            return (curvatures is not None and curvatures[0] > 0 and
+                    force_max(physical.get_forces()) <= self.fmax)
+
+    optimizer = PeriodicIRC(weighted, dx=settings['stepSize'], ninner_iter=50, keep_going=False,
+                            hessian_function=lambda _: initial_hessian.copy(), logfile=None, trajectory=None)
+    return optimizer, synchronize
 
 
 def irc_calculation(data, calculate, directory, progress=lambda p: None):
@@ -3360,9 +3643,11 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
     force0 = np.asarray(force0, dtype=float)
     if not math.isfinite(energy0) or force0.shape != initial.shape or not np.isfinite(force0).all():
         raise ValueError('IRC初期構造のエネルギー・力が不正です。')
-    if force_max(force0) > data['fmax']:
+    movable = [i for i in range(len(initial)) if i not in data.get('fixedAtoms', [])]
+    origin_fmax = force_max(force0[movable])
+    if origin_fmax > data['fmax']:
         raise ValueError('IRC初期構造の最大力が収束閾値を超えています。先にTS最適化を収束させてください。')
-    origin = dict(positions=initial.tolist(), energy=float(energy0), force=force0.tolist(), fmax=force_max(force0), phase='ts')
+    origin = dict(positions=initial.tolist(), energy=float(energy0), force=force0.tolist(), fmax=origin_fmax, phase='ts')
     branch_frames = {direction:[copy.deepcopy(origin)] for direction in directions}
     branches, history = {}, []
     atoms = ase_atoms(data, calculate)
@@ -3370,8 +3655,31 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
     # branches. Calling irun again restores the TS Hessian and coordinates
     # before applying the opposite sign to that same initial mode.
     atoms.set_masses(atoms.get_masses())
-    optimizer = IRC(atoms, dx=settings['stepSize'], ninner_iter=50,
-                    keep_going=False, logfile=None, trajectory=None)
+    periodic = any(atoms.pbc)
+    hessian_evaluations = 0
+    if periodic:
+        from ase.units import invcm
+        gamma_settings = dict(nfree=2, delta=.004, imaginaryThreshold=settings['imaginaryThreshold'])
+
+        def curvature_at_current_geometry(stage):
+            nonlocal hessian_evaluations
+            vib_input = {**data, 'images':[atoms.positions.tolist()], 'vibrations':gamma_settings}
+            _, vibrations, count = finite_difference_vibrations(
+                vib_input, calculate, directory, lambda update: progress({**update, 'ircGammaStage':stage}))
+            hessian_evaluations += count
+            coordinates = GammaCoordinates(atoms, vibrations.get_indices())
+            hessian = coordinates.hessian(vibrations.get_hessian_2d())
+            frequencies = gamma_quanta(np.linalg.eigvalsh(hessian)) / invcm
+            imaginary = frequencies.imag[frequencies.imag > settings['imaginaryThreshold']]
+            return coordinates, hessian, imaginary.tolist()
+
+        coordinates, hessian, saddle_imaginary = curvature_at_current_geometry('saddle')
+        if len(saddle_imaginary) != 1:
+            raise ValueError(f'周期IRCには有意なΓ点虚振動が1本のTSが必要です（検出 {len(saddle_imaginary)} 本）。')
+        optimizer, synchronize = periodic_irc_optimizer(atoms, coordinates, hessian, settings)
+    else:
+        optimizer = IRC(atoms, dx=settings['stepSize'], ninner_iter=50,
+                        keep_going=False, logfile=None, trajectory=None)
 
     def force_diagnostics(force):
         maximum = force_max(force)
@@ -3387,29 +3695,32 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
         endpoints = sorted(set((0, len(frames)-1)))
         return dict(mode='irc', images=[f['positions'] for f in frames], energies=[f['energy'] for f in frames],
             forces=[f['force'] for f in frames], imageFmax=[f['fmax'] for f in frames],
-            effectiveFmax=max(end_forces), steps=sum(len(items)-1 for items in branch_frames.values()), evaluations=1+atoms.calc.evaluations,
+            effectiveFmax=max(end_forces), steps=sum(len(items)-1 for items in branch_frames.values()), evaluations=1+atoms.calc.evaluations+hessian_evaluations,
             converged=reason == 'converged', reason=reason, climbingImage=None, tsIndex=ts_index,
-            history=copy.deepcopy(history), branches=copy.deepcopy(branches), irc=settings, fixedAtoms=[],
+            history=copy.deepcopy(history), branches=copy.deepcopy(branches), irc=settings, fixedAtoms=data.get('fixedAtoms', []),
             diagnostics=copy.deepcopy(history[-1]['diagnostics']) if history else force_diagnostics(force0),
             forceComponents={'physical':[frames[i]['force'] for i in endpoints]}, forceComponentImageIndices=endpoints,
             forceComponentNote='物理力のみ。IRCの質量重み付き経路追跡による更新方向ではありません。',
             framePhases=[f['phase'] for f in frames], masses=atoms.get_masses().tolist(),
             validation='irc-from-stationary-saddle-candidate-endpoint-identities-not-verified',
+            **({'saddleGammaImaginaryCM':saddle_imaginary, 'gammaDisplacementA':gamma_settings['delta']} if periodic else {}),
             units={'length':'angstrom', 'energy':'eV', 'force':'eV/angstrom', 'ircStep':'angstrom*sqrt(amu)'})
 
     def checkpoint():
+        if periodic and phase == 'irc':
+            synchronize()
         p = atoms.positions.tolist()
-        f, e = atoms.get_forces(), float(atoms.get_potential_energy())
+        f, e = atoms.get_forces(apply_constraint=False), float(atoms.get_potential_energy())
         if p == branch_frames[direction][-1]['positions']:
             return
-        maximum = force_max(f)
+        maximum = force_max(f[movable])
         previous = branch_frames[direction][-1]
         diagnostics = force_diagnostics(f)
         diagnostics.update(energyChangeEV=abs(e-previous['energy']),
             maxDisplacement=force_max(np.asarray(p)-previous['positions']))
         branch_frames[direction].append(dict(positions=p, energy=e, force=f.tolist(), fmax=maximum, phase=phase))
         history.append(dict(step=len(history)+1, phase=phase, direction=direction,
-            fmax=maximum, energies=[e], evaluations=1+atoms.calc.evaluations, diagnostics=diagnostics))
+            fmax=maximum, energies=[e], evaluations=1+atoms.calc.evaluations+hessian_evaluations, diagnostics=diagnostics))
         partial = assembled()
         progress({**history[-1], 'structureCheckpoint':partial,
             **({'preview':dict(step=partial['steps'], images=partial['images'], energies=partial['energies'])} if data.get('livePreview') else {})})
@@ -3421,7 +3732,7 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
         # Sella initializes an approximate Hessian before returning the iterator.
         # A slightly off-stationary molecule may have negative *rotational*
         # curvature. Launch only along the internal part of the saddle mode.
-        if direction == directions[0]:
+        if not periodic and direction == directions[0]:
             basis, _ = molecular_vibrational_basis(initial, atoms.get_masses())
             weighted_mode = optimizer.sqrtm * optimizer.v0ts
             internal_mode = basis @ (basis.T @ weighted_mode)
@@ -3454,6 +3765,8 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
             if type(error).__name__ == 'IRCInnerLoopConvergenceFailure':
                 raise ValueError('IRCの内部反復が収束しませんでした。直前までの経路を保持しています。TSの収束と虚振動を確認し、IRCステップ幅を調整して再実行してください。') from error
             raise
+        if periodic:
+            synchronize()
         irc_steps = len(branch_frames[direction])-1
         # Endpoint minimization is separate from the IRC and clearly tagged.
         endpoint_converged = bool(converged)
@@ -3470,8 +3783,14 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
             endpointConverged=endpoint_converged, endpointSteps=endpoint_steps,
             endpoint=copy.deepcopy(branch_frames[direction][-1]),
             endpointVerifiedMinimum=False)
+        if periodic and endpoint_converged and irc_steps:
+            _, _, endpoint_imaginary = curvature_at_current_geometry(direction)
+            branches[direction].update(endpointGammaImaginaryCM=endpoint_imaginary,
+                                       endpointVerifiedMinimum=not endpoint_imaginary)
         progress({'phase':'irc', 'direction':direction, 'structureCheckpoint':assembled()})
-    completed = all(branches[d]['converged'] for d in directions)
+    completed = all(branches[d]['converged'] and branches[d]['endpointConverged'] for d in directions)
+    if periodic and completed and not all(branches[d]['endpointVerifiedMinimum'] for d in directions):
+        return assembled('endpoint_not_minimum')
     return assembled('converged' if completed else 'step_limit')
 
 
@@ -3734,6 +4053,7 @@ class RDKitEngine:
 
 class TBLiteEngine:
     def __init__(self, data, config, directory):
+        check_tblite_pbc(data.get('cell'))
         from tblite.interface import Calculator
         self.Calculator, self.data, self.config = Calculator, data, config
         self.calculators, self.results = {}, {}
@@ -4156,8 +4476,17 @@ class LLMLIPEngine:
         return energy, force.copy()  # Already eV and -dE/dR in eV/angstrom.
 
 
+def uma_model_tasks(model):
+    return UMA_TASKS if model in ('uma-s-1p2', 'uma-s-1p2p1') else UMA_BASE_TASKS
+
+
 def job_config(data, config):
     result = dict(config)
+    if config['engine'] == 'uma':
+        task = data.get('umaTask', config.get('umaTask', 'omol'))
+        if task not in uma_model_tasks(config['umaModel']):
+            raise ValueError('このUMAモデルは選択したタスクに対応していません。OC22・OC25はUMA-S 1.2系を指定してください。')
+        result['umaTask'] = task
     if config['engine'] == 'rdkit' and 'forceField' in data:
         result['rdkitModel'] = data['forceField']['model']
     if config['engine'] == 'llmlip':
@@ -4364,7 +4693,7 @@ class SolvatedUMAEngine:
 def uma_settings(config):
     # A fixed numerical surface across MIN, AFIR, CI-NEB, TS and finite differences.
     # Do not use the changing upstream default/turbo presets or direct-force models.
-    return dict(tf32=False, compile=False, merge_mole=False,
+    return dict(tf32=False, compile=False, merge_mole=False, auto_add_default_untrained_tasks=False,
                 base_precision_dtype=config['umaPrecision'], execution_mode='general',
                 torch_num_threads=config['threads'])
 
@@ -4387,11 +4716,13 @@ def uma_packages(config):
     return torch, FAIRChemCalculator, pretrained_mlip, InferenceSettings
 
 
-def uma_failure(error):
+def uma_failure(error, local=False):
     # Upstream HTTP errors can contain credentials/URLs. Never send those to the UI/export.
     name = type(error).__name__
     if 'outofmemory' in name.lower() or 'out of memory' in str(error).lower():
         return 'UMAのメモリが不足しました。原子数を減らすか、--uma-device cpu を選んで再起動してください。'
+    if local:
+        return '指定のUMAチェックポイントとモデル名、fairchem-core、PyTorch、デバイスの対応を確認してください。'
     return ('UMAのモデル読み込み・計算に失敗しました。Hugging Faceのfacebook/UMA利用承認と、'
             '同じ端末環境での hf auth login、モデルのキャッシュ・通信・PyTorchの導入を確認してください。'
             '認証情報はページへ入力しないでください。')
@@ -4405,17 +4736,25 @@ class UMAEngine:
         torch.set_num_threads(config['threads'])
         os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
         try:
-            self.predictor = pretrained.get_predict_unit(config['umaModel'],
-                device=config.get('umaRuntimeDevice', config['umaDevice']), inference_settings=Settings(**uma_settings(config)))
+            options = dict(device=config.get('umaRuntimeDevice', config['umaDevice']),
+                           inference_settings=Settings(**uma_settings(config)))
+            if config.get('umaCheckpoint'):
+                self.predictor = pretrained.load_predict_unit(config['umaCheckpoint'], **options)
+            else:
+                self.predictor = pretrained.get_predict_unit(config['umaModel'], **options)
         except Exception as error:
-            raise ValueError(uma_failure(error)) from error
+            raise ValueError(uma_failure(error, bool(config.get('umaCheckpoint')))) from error
+        self.local_checkpoint = bool(config.get('umaCheckpoint'))
         self.Atoms, self.Calculator, self.data = Atoms, Calculator, data
-        self.task = config.get('umaTask', 'omol')
-        self.atoms = {}
+        self.reset(data, config, directory)
 
     def reset(self, data, config, directory):
         """Keep the predictor, discard all geometry/charge-dependent ASE state."""
         self.data, self.atoms = data, {}
+        self.task = data.get('umaTask', config.get('umaTask', 'omol'))
+        available = getattr(self.predictor, 'dataset_to_tasks', None)
+        if isinstance(available, dict) and self.task not in available:
+            raise ValueError(f'指定した重みにUMAタスク {self.task} が含まれていません。')
 
     def fork_state(self,data,config,directory):
         other=copy.copy(self)
@@ -4450,8 +4789,10 @@ class UMAEngine:
             force = np.asarray(atoms.get_forces(), dtype=float)
             if lattice is not None:
                 stress = np.asarray(atoms.get_stress(voigt=False), dtype=float)
+        except NotImplementedError as error:
+            raise ValueError('このUMAチェックポイント・タスクには要求した物理量がありません。応力には対応するOMatまたはOMCの重みが必要です。') from error
         except Exception as error:
-            raise ValueError(uma_failure(error)) from error
+            raise ValueError(uma_failure(error, self.local_checkpoint)) from error
         if not math.isfinite(energy) or force.shape != (len(self.data['symbols']), 3) or not np.isfinite(force).all():
             raise ValueError('UMAが不正なエネルギー・力を返しました。計算を停止しました。')
         if lattice is not None:
@@ -4507,6 +4848,7 @@ def residency_key(data, config):
     c = job_config(data, config)
     s = c.get('solvation')
     identity = {'engine':c['engine'], 'model':c.get('umaModel'), 'task':c.get('umaTask', 'omol') if c['engine']=='uma' else None, 'device':c.get('umaDevice'),
+                **({'umaCheckpointSHA256':c['umaCheckpointSHA256']} if c.get('umaCheckpointSHA256') else {}),
                 'llmlip':c.get('llmlipSelection'), 'llmlipHash':c.get('llmlipCapabilities', {}).get('sha256'),
                 'modelF':bool(data.get('modelF')),
                 'precision':c.get('umaPrecision'), 'threads':c['threads'],
@@ -4783,6 +5125,7 @@ def provenance(config, data=None):
         **({'cpuPlan':cpu_plan(data,config)} if data is not None else {}),
         'numpyVersion':np.__version__, 'sellaVersion':sella_version(),
         **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
+                   **({'checkpointSHA256':config['umaCheckpointSHA256']} if config.get('umaCheckpointSHA256') else {}),
                    'inference':uma_settings(config), 'fairchemVersion':package_version('fairchem-core'),
                    'torchVersion':package_version('torch')}} if config['engine']=='uma' else {}),
         **({'anysolv':{**s, 'version':package_version('anysolv'), 'precision':config['umaPrecision'],
@@ -5317,7 +5660,7 @@ class Jobs:
             result.setdefault('history', [])
         result['conditionId'] = hashlib.sha256(json.dumps({'data':data, 'identity':job.get('configFingerprint') or calculation_identity(data, self.config)}, sort_keys=True).encode()).hexdigest()
         result.update(mode=data['mode'], symbols=data['symbols'], cell=result.get('cell',data['cell']), charge=data['charge'], multiplicity=data['multiplicity'],
-            **self._record_identity(job), units={'length':'angstrom','energy':'eV','force':'eV/angstrom'})
+            **self._record_identity(job), units={**result.get('units', {}), 'length':'angstrom','energy':'eV','force':'eV/angstrom'})
         result['fixedAtoms'] = data.get('fixedAtoms', [])
         if 'forceField' in data:
             result['forceField'] = copy.deepcopy(data['forceField'])
@@ -5332,7 +5675,7 @@ class Jobs:
         last = frames[-1]
         return dict(mode=data['mode'], optimizer=data.get('optimizer','fire'), **self._record_identity(job),
             fixedAtoms=data.get('fixedAtoms', []),
-            **{k:copy.deepcopy(last[k]) for k in ('internalConstraints','groupConstraints','constraintProjection','optimizerState','fixedComponents','rigidGroups') if k in last},
+            **{k:copy.deepcopy(last[k]) for k in ('internalConstraints','groupConstraints','constraintProjection','optimizerState','fixedComponents','rigidGroups','rigidGroupImages') if k in last},
             **({'atomIds':data['atomIds']} if 'atomIds' in data else {}),
             symbols=data['symbols'], cell=last.get('cell',data['cell']), charge=data['charge'], multiplicity=data['multiplicity'],
             **{k:copy.deepcopy(last[k]) for k in ('cells','stresses','cellOptimization','stressResidual','enthalpies') if k in last},
@@ -5352,7 +5695,7 @@ class Jobs:
         energies, biases = [p['energy'] for p in frames], [p['bias'] for p in frames]
         return dict(schema='molecule-afir-trajectory/1', mode='afir', **self._record_identity(job),
             fixedAtoms=data.get('fixedAtoms', []),
-            **{k:copy.deepcopy(frames[-1][k]) for k in ('internalConstraints','groupConstraints','constraintProjection','optimizerState','fixedComponents','rigidGroups') if k in frames[-1]},
+            **{k:copy.deepcopy(frames[-1][k]) for k in ('internalConstraints','groupConstraints','constraintProjection','optimizerState','fixedComponents','rigidGroups','rigidGroupImages') if k in frames[-1]},
             atomIds=data['atomIds'],
             symbols=data['symbols'], cell=data['cell'], charge=data['charge'], multiplicity=data['multiplicity'],
             images=[p['positions'] for p in frames], energies=energies, biasEnergies=biases,
@@ -5407,12 +5750,22 @@ class Jobs:
             data.pop('_pathWarningResume', None)
             data.pop('_scfRetriesResume', None)
             data.pop('_initialSymmetryCorrectionResume', None)
+            if self.config['engine'] == 'uma' and 'umaTask' not in data:
+                saved_task = (job.get('calculationProvenance') or {}).get('uma', {}).get('task')
+                if saved_task:
+                    data['umaTask'] = saved_task
             if job.get('configFingerprint') != calculation_identity(data, self.config):
                 raise RuntimeError('保存時とエンジン・モデル・パッケージ・計算設定が異なります。同じ環境で再開するか、結果を新しい入力として実行してください。')
             # Revalidate stored public settings; no arbitrary paths or code can be restored.
             data = validate(data, self.config['engine'], uma_task=self.config.get('umaTask', 'omol'))
             result, kind = job.get('result'), 'restart'
             if result and data['mode'] in ('optimize','afir','ts', *PATH_MODES):
+                if data['mode'] == 'ts' and data.get('fixedAtoms'):
+                    fixed = data['fixedAtoms']
+                    anchors = np.asarray(data['images'][0])[fixed]
+                    saved = np.asarray(result['images'][-1])[fixed]
+                    if not np.allclose(saved, anchors, rtol=0., atol=1.e-10):
+                        raise ValueError('前回のTS構造で固定原子が移動しています。元の入力構造から再実行してください。')
                 data['images'] = copy.deepcopy(result['images'] if data['mode'] in PATH_MODES else [result['images'][-1]])
                 if data['mode'] in PATH_MODES and result.get('nodeIds'):
                     data['nodeIds'] = copy.deepcopy(result['nodeIds'])
@@ -5549,8 +5902,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.response(200, {'version': VERSION, 'engine': config['engine'],
                     'method': engine_method(config),
                     **({'binarySHA256':config['binarySHA256']} if config.get('binarySHA256') else {}),
-                    'periodic': config['engine'] == 'tblite' or config.get('umaTask', 'omol') != 'omol', 'maxAtoms': 500, 'maxImages': 100,
+                    'periodic': config['engine'] in ('tblite', 'uma'), 'maxAtoms': 500, 'maxImages': 100,
                     **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
+                               'tasks':list(uma_model_tasks(config['umaModel'])), 'stressTasks':list(UMA_STRESS_TASKS),
+                               **({'checkpointSHA256':config['umaCheckpointSHA256']} if config.get('umaCheckpointSHA256') else {}),
                                'precision':config['umaPrecision'], 'tf32':False, 'compile':False, 'mergeMole':False},
                         'devices':config.get('devices', []),
                         'anysolv':{'enabled':bool(config.get('anysolv')), 'models':list(config.get('anysolvPaths', {})),
@@ -5558,13 +5913,14 @@ class Handler(BaseHTTPRequestHandler):
                                    'checkpointSHA256':config.get('anysolvHashes', {}),
                                    'device':config.get('anysolvDevice'), 'precision':config['umaPrecision']},
                         'maxMultiplicity':100, 'maxAtomicNumber':83} if config['engine']=='uma' else {}),
-                    'molecularDynamics':md_capabilities(config),
-                    'sellaVersion':sella_version(), 'vibrations':1, 'vibrationProjection':True, 'maxVibrationAtoms':200, 'pathCheckpoint':1, 'fixedAtoms':True, 'fractionalConstraints':True,
-                    'irc':bool(sella_version()), 'thermochemistry':True, 'internalConstraints':True, 'groupConstraints':True, 'scan':True, 'resourceOptimization':1, 'evaluationWorkers':config.get('workers',1), 'advancedOptimization':True, 'optimizerRestart':True, 'cellOptimization':config['engine']=='tblite' or config.get('umaTask') in UMA_STRESS_TASKS,
+                    'molecularDynamics':md_capabilities({**config, 'umaTask':'omat'} if config['engine']=='uma' else config),
+                    'sellaVersion':sella_version(), 'vibrations':1, 'vibrationProjection':True, 'periodicGammaPoint':config['engine'] in ('tblite','uma'), 'maxVibrationAtoms':200, 'pathCheckpoint':1, 'fixedAtoms':True, 'fixedAtomModes':list(FIXED_ATOM_MODES),
+                    'fractionalConstraints':True, 'fractionalFixedComponents':True, 'periodicGroupImages':GROUP_IMAGE_CONVENTION,
+                    'irc':bool(sella_version()), 'thermochemistry':True, 'internalConstraints':True, 'groupConstraints':True, 'scan':True, 'resourceOptimization':1, 'evaluationWorkers':config.get('workers',1), 'advancedOptimization':True, 'optimizerRestart':True, 'cellOptimization':config['engine'] in ('tblite','uma'),
                     'adaptiveNEB':True, 'pathSplit':True, 'history':True, 'queue':True, 'residentModels':True,
                     'modelF':{'version':1,'models':['amf'],'surfaces':['lower','upper'],'defaultAlphaKJMol':30,'sameCharge':True,'stateSelection':'multiplicity'},
                     'lup':True, 'pathOptimizers':{'neb':['band-lbfgs','fire'], 'cineb':['band-lbfgs','fire'], 'lup':['band-lbfgs','lbfgs','fire']},
-                    'plainString': True, 'pathFixedAtoms': True, 'pathEndpointModes':['fixed','relax'], 'pathSymmetryTypes':['mirror'],
+                    'fixedMirrorPaths': True, 'periodicAFIR': True, 'periodicDSAFIR': True, 'plainString': True, 'pathFixedAtoms': True, 'pathEndpointModes':['fixed','relax'], 'pathSymmetryTypes':['mirror'],
                     'persistentHistory':bool(self.server.jobs.history_dir), 'jobQueue':True, 'modelResidency':True,
                     'modes': MODES, 'compactPolling':1, 'livePreview': 1, 'optimizationTrajectory': 1, 'maxSteps': 10000, 'maxAFIRSteps': 10000, 'jobTimeout': config['jobTimeout'],
                     'engineVersion': package_version('fairchem-core' if config['engine']=='uma' else 'tblite') if config['engine']!='gxtb' else 'locally configured binary',
@@ -5572,16 +5928,14 @@ class Handler(BaseHTTPRequestHandler):
                         'threads':config['threads'], 'maxThreads':config.get('llmlipMaxThreads', config['threads']),
                         'workers':config.get('workers',1), 'backend':'direct', 'device':'cpu'},
                         'engineVersion':package_version('llmlip'), 'modelF':None, 'cellOptimization':md_capabilities(config)['pressureMeasurement'],
+                        'periodicGammaPoint':any(m.get('periodic')!='none' and 'float64' in m.get('dtypes', []) for m in config['llmlipModels'] if m['available']),
                         'periodic':any(m.get('periodic')!='none' for m in config['llmlipModels'] if m['available']),
                         'maxAtomicNumber':118} if config['engine']=='llmlip' else {}),
-                    **({'modelF':None, 'irc':False, 'vibrations':False, 'thermochemistry':False,
-                        'maxMultiplicity':1, 'sellaVersion':None,
-                        'modes':[m for m in MODES if m not in ('afir','dsafir','ts','irc','vibrations')]}
-                        if config['engine']=='uma' and config.get('umaTask','omol')!='omol' else {}),
                     **({'forceFields':list(RDKIT_FORCE_FIELDS), 'engineVersion':package_version('rdkit'),
                         'modes':['evaluate','optimize','md'], 'minimizationOptimizers':['fire','lbfgs','bfgs'], 'maxAtomicNumber':118, 'maxMultiplicity':1, 'periodic':False,
                         'modelF':None, 'vibrations':False, 'vibrationProjection':False, 'irc':False, 'thermochemistry':False,
-                        'fixedAtoms':True, 'internalConstraints':False, 'groupConstraints':False,
+                        'fixedAtoms':True, 'fixedAtomModes':['optimize','md'], 'internalConstraints':False, 'groupConstraints':False,
+                        'fractionalConstraints':False, 'fractionalFixedComponents':False, 'periodicGroupImages':None,
                         'scan':False, 'adaptiveNEB':False, 'pathSplit':False, 'lup':False,
                         'advancedOptimization':False, 'pathOptimizers':{}, 'pathSymmetryTypes':[],
                         'residentModels':False} if config['engine']=='rdkit' else {})})
@@ -5617,7 +5971,7 @@ class Handler(BaseHTTPRequestHandler):
         extensions = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
             '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.data': 'application/octet-stream',
             '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
-            '.xyz': 'chemical/x-xyz', '.sdf': 'chemical/x-mdl-sdfile', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.py': 'text/plain; charset=utf-8', '.gz': 'application/gzip'}
+            '.xyz': 'chemical/x-xyz', '.vasp': 'text/plain; charset=utf-8', '.sdf': 'chemical/x-mdl-sdfile', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.py': 'text/plain; charset=utf-8', '.gz': 'application/gzip'}
         if not target.is_relative_to(root) or any(p.startswith('.') for p in target.relative_to(root).parts) or not target.is_file() or (target.suffix not in extensions and not re.search(r'\.gz\.part[0-9]+$', target.name)):
             self.response(404, {'error': 'Not found'})
             return
@@ -5689,7 +6043,8 @@ def main():
     parser.add_argument('--method', choices=('GFN1-xTB', 'GFN2-xTB', 'IPEA1-xTB'), help='tblite only; default GFN2-xTB')
     parser.add_argument('--binary', help='Absolute path to the locally installed xtb with --gxtb --grad support')
     parser.add_argument('--uma-model', choices=UMA_MODELS, help='UMA only; default uma-s-1p2p1')
-    parser.add_argument('--uma-task', choices=UMA_TASKS, help='UMA domain fixed for this service: omol (default), omat, omc or oc20')
+    parser.add_argument('--uma-task', choices=UMA_TASKS, help='Default UMA task for jobs without an explicit selection (default omol)')
+    parser.add_argument('--uma-checkpoint', type=Path, help='Trusted local .pt matching --uma-model; do not download weights')
     parser.add_argument('--uma-device', type=device_name, help='UMA only; cpu (default), cuda:0, cuda:1, ...')
     parser.add_argument('--uma-precision', choices=('float32', 'float64'), help='UMA only; default float64 for TS/finite differences; float32 uses less memory')
     parser.add_argument('--anysolv', action='store_true', help='Enable optional AnySolv solvent correction for UMA')
@@ -5713,8 +6068,8 @@ def main():
         parser.error('--method is for tblite only. UMA uses --uma-model and --uma-task.')
     if args.engine != 'gxtb' and args.binary is not None:
         parser.error('--binary is for gxtb only. UMA uses the locally installed fairchem-core package.')
-    if args.engine != 'uma' and any(x is not None for x in (args.uma_model, args.uma_device, args.uma_precision, args.uma_task)):
-        parser.error('--uma-model/--uma-device/--uma-precision/--uma-task require --engine uma')
+    if args.engine != 'uma' and any(x is not None for x in (args.uma_model, args.uma_device, args.uma_precision, args.uma_task, args.uma_checkpoint)):
+        parser.error('--uma-model/--uma-device/--uma-precision/--uma-task/--uma-checkpoint require --engine uma')
     if args.anysolv and args.uma_task not in (None, 'omol'):
         parser.error('--anysolv requires molecular --uma-task omol')
     if args.anysolv and args.engine != 'uma':
@@ -5758,6 +6113,17 @@ def main():
     if args.engine == 'uma':
         config.update(umaModel=args.uma_model or 'uma-s-1p2p1', umaDevice=args.uma_device or 'cpu',
                       umaPrecision=args.uma_precision or 'float64', umaTask=args.uma_task or 'omol')
+        if config['umaTask'] not in uma_model_tasks(config['umaModel']):
+            parser.error('--uma-task is unsupported for the selected --uma-model')
+        if args.uma_checkpoint:
+            path = args.uma_checkpoint.expanduser().resolve()
+            if not path.is_file() or path.suffix.lower() != '.pt':
+                parser.error('--uma-checkpoint requires a readable local .pt file')
+            digest = hashlib.sha256()
+            with path.open('rb') as stream:
+                for block in iter(lambda: stream.read(4 * 1024 * 1024), b''):
+                    digest.update(block)
+            config.update(umaCheckpoint=str(path), umaCheckpointSHA256=digest.hexdigest())
         config['method'] = engine_method(config)
         try:
             torch, *_ = uma_packages(config)  # No weights or molecular inference at startup.

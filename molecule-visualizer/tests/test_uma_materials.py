@@ -51,7 +51,7 @@ class MaterialTaskTests(unittest.TestCase):
             b.validate(copper, 'uma', uma_task=task)  # An odd atomic number is valid.
             for extra in ({'charge':1}, {'multiplicity':2}, {'modelF':{'surface':'lower'}},
                           {'solvation':{'model':'model_compact'}}, {'cell':None},
-                          {'cell':{**copper['cell'], 'pbc':[True, True, False]}}):
+                          {'cell':{**copper['cell'], 'pbc':[True, False, False]}}):
                 with self.subTest(task=task, extra=extra), self.assertRaises(ValueError):
                     b.validate({**copper, **extra}, 'uma', uma_task=task)
             self.assertEqual(b.provenance(config)['uma']['task'], task)
@@ -72,12 +72,19 @@ class MaterialTaskTests(unittest.TestCase):
             info = json.loads(connection.getresponse().read())
             self.assertEqual(info['uma']['task'], 'omat')
             self.assertTrue(info['periodic'] and info['cellOptimization'])
-            self.assertIsNone(info['modelF'])
+            self.assertIn('omol', info['uma']['tasks'])
+            self.assertEqual(set(info['uma']['stressTasks']), {'omat','omc'})
             with patch.object(server.jobs, 'start', return_value={'id':'test'}) as submit:
                 connection.request('POST', '/api/jobs', json.dumps(structure_input(bulk('Cu'))), headers)
                 response = connection.getresponse()
                 self.assertIn(response.status, (200, 202), response.read())
                 self.assertTrue(all(submit.call_args.args[0]['cell']['pbc']))
+                self.assertEqual(submit.call_args.args[0]['umaTask'], 'omat')
+                slab = structure_input(fcc111('Cu', (2,2,2), vacuum=8))
+                connection.request('POST', '/api/jobs', json.dumps(dict(slab, umaTask='oc20')), headers)
+                response = connection.getresponse()
+                self.assertIn(response.status, (200, 202), response.read())
+                self.assertEqual(submit.call_args.args[0]['umaTask'], 'oc20')
             connection.close()
         finally:
             server.shutdown()

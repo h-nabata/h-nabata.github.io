@@ -20,6 +20,29 @@ def anchored(ensemble='nve', **md):
 
 
 class FixedDynamics(unittest.TestCase):
+    def test_anchored_asymmetric_load_retains_mobile_com_and_reaction_force(self):
+        # A fixed site balances two unequal site forces. The mobile COM accelerates.
+        forces = np.array([[3., 0., 0.], [-1., 0., 0.], [-2., 0., 0.]])
+        velocity = [[0., 0., 0.], [.01, 0., 0.], [.01, 0., 0.]]
+        raw = dict(symbols=['Ne', 'He', 'Ar'], fixedAtoms=[0], mode='md', maxSteps=2,
+                   images=[[[0., 0., 0.], [2., 0., 0.], [4., 0., 0.]]],
+                   md=dict(ensemble='nve', removeCOM=True, timestepFs=.25, sampleEvery=1,
+                           initialVelocitiesAngstromPerFs=velocity))
+        data = b.validate(raw, 'tblite')
+        def site_forces(index, positions):
+            return -float(np.vdot(positions, forces)), forces
+        result = b.molecular_dynamics(data, site_forces)
+        masses = np.array(result['masses'][1:])
+        mobile = np.array(result['velocitiesAngstromPerFs'][1:])
+        elapsed_fs = result['trajectory']['timeFs'][-1]
+        expected_com = .01 + forces[1:, 0].sum() * elapsed_fs * units.fs**2 / masses.sum()
+        self.assertAlmostEqual(np.average(mobile[:, 0], weights=masses), expected_com, places=14)
+        self.assertEqual(result['degreesOfFreedom'], 6)
+        self.assertEqual(result['imageFmax'], [3.])
+        self.assertEqual(result['effectiveFmax'], 2.)
+        tr = result['trajectory']
+        np.testing.assert_allclose(tr['temperatureK'], 2*np.array(tr['kineticEV'])/(6*units.kB))
+
     def test_nve_matches_ase_fixatoms_with_reaction_forces(self):
         velocity = [[0., 0., 0.], [.008, .002, -.004]]
         raw = anchored(initialVelocitiesAngstromPerFs=velocity)

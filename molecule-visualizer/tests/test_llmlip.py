@@ -50,6 +50,19 @@ class FakeModel:
 
 
 class Contract(unittest.TestCase):
+    def test_spin_independent_periodic_head_accepts_odd_electron_cell(self):
+        raw = {'symbols':['O', 'H'], 'images':[[[0., 0., 0.], [1., 0., 0.]]],
+               'cell':{'vectors':(18*np.eye(3)).tolist(), 'pbc':[True, True, False]}}
+        singlet = b.validate(raw, 'llmlip')
+        self.assertFalse(b.job_config(singlet, config())['llmlipSpin'])
+        spin_model = config({**MODEL, 'spin':True})
+        with self.assertRaisesRegex(ValueError, '電子数'):
+            b.job_config(singlet, spin_model)
+        doublet = b.validate({**raw, 'multiplicity':2}, 'llmlip')
+        self.assertTrue(b.job_config(doublet, spin_model)['llmlipSpin'])
+        with self.assertRaisesRegex(ValueError, 'スピン'):
+            b.job_config(doublet, config())
+
     def test_pressure_requires_selected_periodic_stress_model_and_head(self):
         cell = {'vectors':(12*np.eye(3)).tolist(), 'pbc':[True]*3}
         for settings in ({'ensemble':'npt'}, {'ensemble':'nvt', 'recordPressure':True}):

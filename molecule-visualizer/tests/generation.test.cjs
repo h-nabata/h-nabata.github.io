@@ -78,3 +78,21 @@ test('distance path seed preserves shared fixed layers through jitter and smooth
   b.atoms[1].z=.1;
   assert.throws(()=>G.path(a,b,options),/両端で同じ座標/);
 });
+
+test('periodic interpolation uses a common rounded cell and keeps frozen substrate coordinates at every node',()=>{
+  const input='3\nLattice="10 0 0 2 8.123456789012 0 0 0 18" pbc="T T F"\nC 0 0 2\nC 1.5 0 2\nLi 9.1 1 4\n';
+  const start=IO.parseXYZToState(input);
+  const end=IO.parseXYZToState(input.replace('8.123456789012','8.1234567890').replace('9.1 1 4','.9 1 4'));
+  const locks=ctx.window.MoleculeVisualizer.Constraints;
+  locks.attach(start,[0,1]);
+  const result=G.path(start,end,{count:5,method:'distance',minimumImage:true}).state.metadata.trajectory;
+  assert.equal(result.length,5);
+  for(const frame of result){
+    assert.deepEqual(frame.metadata.cell.vectors,start.metadata.cell.vectors);
+    assert.deepEqual(xyz(frame).slice(0,2),xyz(start).slice(0,2));
+    assert.deepEqual(Array.from(locks.indices(frame)),[0,1]);
+  }
+  near(result.at(-1).atoms[2].x,10.9);
+  end.atoms[0].z+=.2;
+  assert.throws(()=>G.path(start,end,{count:5,method:'linear',minimumImage:true}),/固定原子/);
+});

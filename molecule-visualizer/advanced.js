@@ -28,7 +28,7 @@
     if(s.metadata.groupConstraints?.enabled){app().setStatus('重心拘束付きの緩和は「原子団の重心」から「この拘束で最適化を設定」を使用してください。');return;}
     const j=start('構造を整える','結合距離・角度・近接反発を調整しています…');if(!j)return;
     try{
-      j.worker=new Worker('./relax-worker.js?v=audit-20261201');
+      j.worker=new Worker('./relax-worker.js?v=periodic-124');
       j.worker.onmessage=e=>{
         if(job!==j)return;
         if(e.data.error){finish(j,'error');app().setStatus(e.data.error);return;}

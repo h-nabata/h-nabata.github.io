@@ -51,11 +51,12 @@ class PeriodicWinding(unittest.TestCase):
         # Use the shipped browser operation. This test potential does not call a
         # learned or semiempirical calculator and the normal axis is unbounded.
         script = """
-          global.window = {MoleculeVisualizer: {IO: {}, Model: {}}};
-          require('./periodic.js');
-          require('./path-refinement.js');
-          const {images, cell} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-          const result = window.MoleculeVisualizer.PathRefinement.unwrapImages(images, cell);
+          const fs = require('node:fs'), vm = require('node:vm');
+          const browser = vm.createContext({window: {MoleculeVisualizer: {IO: {}, Model: {}}}});
+          for (const file of ['periodic.js', 'path-refinement.js'])
+            vm.runInContext(fs.readFileSync(file, 'utf8'), browser, {filename: file});
+          const {images, cell} = JSON.parse(fs.readFileSync(0, 'utf8'));
+          const result = browser.window.MoleculeVisualizer.PathRefinement.unwrapImages(images, cell);
           process.stdout.write(JSON.stringify(result));
         """
         raw = subprocess.check_output(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],

@@ -40,6 +40,12 @@
   }
   function pressureSupport(info,cell,model){
     if(!info)return '圧力を扱うには、周期系の応力を計算できるエンジンに接続してください。';
+    if(info.uma){
+      // Older bridges fix the task at startup; only task-aware bridges have
+      // a per-job selector. A hidden default must not override the server.
+      const task=(info.uma.tasks&&$('engineUMATask')?.value)||info.uma.task||'omol';
+      if(!(info.uma.stressTasks||['omat','omc']).includes(task))return 'UMAで圧力を扱うにはOMat（無機結晶）またはOMC（分子結晶）を選択してください。';
+    }
     if(!info.molecularDynamics?.pressureMeasurement)return '接続中のエンジンは圧力計算に対応していません。';
     if(info.llmlip){
       const m=info.llmlip.models.find(m=>m.id===model?.model);
