@@ -22,7 +22,40 @@
   function parseMolToState(input){return MV.Molfile.parse(input);}
   function stateToMolText(s,version){return MV.Molfile.write(s,version);}
   function stateToProjectText(s){return JSON.stringify({format:'molecule-studio',version:1,atoms:s.atoms,bonds:s.bonds,metadata:s.metadata,viewSettings:s.viewSettings},null,2);}
-  function parseProject(t){const p=JSON.parse(t);if(p.format!=='molecule-studio'||p.version!==1||!Array.isArray(p.atoms)||!Array.isArray(p.bonds))throw Error('対応するプロジェクトファイルではありません。');size(p.atoms.length);const ids=new Set();p.atoms.forEach(a=>{element(a.element);if(typeof a.id!=='string'||ids.has(a.id)||![a.x,a.y,a.z].every(Number.isFinite)||!Number.isInteger(a.charge||0)||Math.abs(a.charge||0)>15)throw Error('プロジェクトの原子データが不正です。');ids.add(a.id);});const seen=new Set(),bondIds=new Set();p.bonds.forEach(b=>{const k=[b.atom1,b.atom2].sort().join(':');if(typeof b.id!=='string'||bondIds.has(b.id)||!ids.has(b.atom1)||!ids.has(b.atom2)||b.atom1===b.atom2||seen.has(k)||![1,2,3,4].includes(b.order)||!['covalent','coordination_candidate','hydrogen'].includes(b.type))throw Error('プロジェクトの結合データが不正です。');seen.add(k);bondIds.add(b.id);});if(p.metadata?.title!=null&&typeof p.metadata.title!=="string")throw Error("構造名が不正です。");if(p.metadata?.suppressedBondKeys!=null&&!Array.isArray(p.metadata.suppressedBondKeys))throw Error("結合除外データが不正です。");const result=M.createState(p);if(!["stickball","stick","wire","vdw"].includes(result.viewSettings.style))result.viewSettings.style="stickball";return result;}
+  // A project can override the display controls that it actually saved. Structure formats only supply coordinates and metadata.
+  const projectViews = new WeakMap();
+  function parseProject(t){
+    const p=JSON.parse(t);
+    if(p.format!=='molecule-studio'||p.version!==1||!Array.isArray(p.atoms)||!Array.isArray(p.bonds))throw Error('対応するプロジェクトファイルではありません。');
+    size(p.atoms.length);
+    const ids=new Set();
+    p.atoms.forEach(a=>{
+      element(a.element);
+      if(typeof a.id!=='string'||ids.has(a.id)||![a.x,a.y,a.z].every(Number.isFinite)||!Number.isInteger(a.charge||0)||Math.abs(a.charge||0)>15)throw Error('プロジェクトの原子データが不正です。');
+      ids.add(a.id);
+    });
+    const seen=new Set(),bondIds=new Set();
+    p.bonds.forEach(b=>{
+      const k=[b.atom1,b.atom2].sort().join(':');
+      if(typeof b.id!=='string'||bondIds.has(b.id)||!ids.has(b.atom1)||!ids.has(b.atom2)||b.atom1===b.atom2||seen.has(k)||![1,2,3,4].includes(b.order)||!['covalent','coordination_candidate','hydrogen'].includes(b.type))throw Error('プロジェクトの結合データが不正です。');
+      seen.add(k);bondIds.add(b.id);
+    });
+    if(p.metadata?.title!=null&&typeof p.metadata.title!=="string")throw Error("構造名が不正です。");
+    if(p.metadata?.suppressedBondKeys!=null&&!Array.isArray(p.metadata.suppressedBondKeys))throw Error("結合除外データが不正です。");
+
+    const saved={...p.viewSettings};
+    if(Object.hasOwn(saved,'showIndexLabels')&&!Object.hasOwn(saved,'showElementLabels')){
+      // Earlier projects used a single flag to show both the number and the element.
+      saved.showElementLabels=Boolean(saved.showIndexLabels);
+    }
+    if(Object.hasOwn(saved,'style')&&!['stickball','stick','wire','vdw'].includes(saved.style))saved.style='stickball';
+    for(const key of ['atomOpacity','bondOpacity']){
+      if(Object.hasOwn(saved,key)&&(!Number.isFinite(saved[key])||saved[key]<0||saved[key]>1))saved[key]=1;
+    }
+    const result=M.createState({...p,viewSettings:saved});
+    projectViews.set(result,saved);
+    return result;
+  }
   function parseAuto(t){if(String(t).trim().startsWith('{'))return parseProject(t);if(/V[23]000/.test(t))return parseMolToState(t);return parseXYZToState(t);}
-  MV.IO={ELEMENTS,normalizeXYZText,parseXYZAtoms,parseXYZToState,parseMolToState,atomsToXYZText,stateToXYZText,stateToMolText,stateToSDFText:s=>stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n',stateToProjectText,parseProject,parseAuto};
+  MV.IO={ELEMENTS,normalizeXYZText,parseXYZAtoms,parseXYZToState,parseMolToState,atomsToXYZText,stateToXYZText,stateToMolText,stateToSDFText:s=>stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n',stateToProjectText,parseProject,parseAuto,projectViewSettings:s=>projectViews.get(s)};
 })(window);

@@ -19,9 +19,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await clickWorkspaceCommand(page, '#btnAFIR');await page.check('#afirLive');await page.click('#afirClose');
  // Canvas height changes must preserve the molecule, view and coordinate draft.
  async function clickViewControl(selector) {
-  await openDetails(page, '#viewportTools');
+  const isMenuControl=await page.locator(selector).evaluate(control=>Boolean(control.closest('#viewportTools')));
+  if(isMenuControl)await openDetails(page, '#viewportTools');
   await page.click(selector);
-  await page.locator('#viewportTools > summary').click();
+  if(isMenuControl)await page.locator('#viewportTools > summary').click();
  }
  const shell=page.locator('.mv-viewer-shell'),resize=page.locator('#viewerResizeHandle');
  const initialHeight=(await shell.boundingBox()).height;
@@ -132,7 +133,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const q=await page.evaluate(()=>[...MoleculeVisualizer.App.renderer().orientation]);if(!referenceRotation)referenceRotation=q;q.forEach((v,i)=>assert.ok(Math.abs(v-referenceRotation[i])<1e-8,'center and edge drags must rotate identically'));
  }
  assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms)),unchanged);
- assert.match(await page.locator('#rotationHint').textContent(),/どこでも同じ感度/);
+ assert.match(await page.locator('#rotationHint').textContent(),/Shift.*画面に垂直な軸/);
  await page.locator('#viewer').screenshot({path:'test-artifacts/free-rotation.png'});
  await clickViewControl('#btnViewXY');
  // Pointer capture keeps delivering drag motion outside the canvas. Measure the

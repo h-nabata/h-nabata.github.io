@@ -18,8 +18,8 @@
       if (button.dataset.engineMethod) {
         global.MoleculeVisualizer.EngineUI.prepareMethod(button.dataset.engineMethod);
       }
-      // Leave controls for camera orientation, zoom and size available for repeated adjustments.
-      if (menu.id === 'viewportTools' && button.id !== 'btnDataDock') return;
+      // Keep camera orientation and canvas size controls open for repeated adjustments.
+      if (menu.id === 'viewportTools' || button.id === 'loadDatabaseSample') return;
 
       close(menu, menu.contains(document.activeElement));
       if (button.id === 'btnAFIR' && !document.getElementById('afirPanel').hidden) {

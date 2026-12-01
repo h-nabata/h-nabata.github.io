@@ -52,7 +52,8 @@
         const next=MV.IO.parseMolToState(text);
         if(next.atoms.filter(a=>a.element==='C').length!==sample[3]||next.atoms.filter(a=>a.element==='H').length!==sample[4])throw Error('サンプルの組成を検証できませんでした。');
         next.metadata.title=name;next.metadata.sourceSmiles=smiles;cache.set(id,text);
-        app().change('complex sample',()=>next,true);finish(j,'completed');app().setStatus(`${name}（${next.atoms.length}原子）を読み込みました。「戻す」で以前の構造に戻れます。`);
+        app().change('complex sample',current=>{next.viewSettings=current.viewSettings;return next;},true);
+        finish(j,'completed');app().setStatus(`${name}（${next.atoms.length}原子）を読み込みました。「戻す」で以前の構造に戻れます。`);
         $('viewer').scrollIntoView({block:'center'});
       }catch(e){finish(j,'error');app().setStatus(e.message);}
     };
@@ -63,7 +64,10 @@
   function init(){
     for(const [id,name] of samples){const option=document.createElement('option');option.value=id;option.textContent=name;$('complexSample').appendChild(option);}
     $('loadComplexSample').addEventListener('click',loadSample);$('btnRelax').addEventListener('click',relax);$('cancelAdvanced').addEventListener('click',cancel);
-    function camera(){const state=app().getState();state.viewSettings.projection=$('projectionMode').value;state.viewSettings.fov=Number($('cameraFov').value);app().setState(state,true);sync();}
+    function camera(){
+      app().setViewSettings({projection:$('projectionMode').value,fov:Number($('cameraFov').value)});
+      sync();
+    }
     $('projectionMode').addEventListener('change',camera);$('cameraFov').addEventListener('input',camera);
     const render=app().renderer().renderState;app().renderer().renderState=function(...args){const r=render.apply(this,args);sync();return r;};sync();
   }

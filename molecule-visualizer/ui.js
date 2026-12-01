@@ -8,6 +8,16 @@
   const IO = MV.IO;
   const History = MV.History;
   const Renderer3DMol = MV.Renderer3DMol;
+  const viewToggles = [
+    ["btnToggleElement", "showElementLabels", "元素記号"],
+    ["btnToggleIndex", "showIndexLabels", "原子番号"],
+    ["btnToggleAxes", "showAxes", "XYZ座標軸"]
+  ];
+
+  const transparencyControls = [
+    ["atomTransparency", "atomOpacity"],
+    ["bondTransparency", "bondOpacity"]
+  ];
 
   let state = Model.createState();
   let renderer = null;
@@ -49,7 +59,33 @@
   function numberInput(id, min=-1e6, max=1e6) {const el=byId(id), value=Number(el.value);if(el.value.trim()==="" || !Number.isFinite(value) || value<min || value>max)throw Error("数値が空欄または範囲外です。");return value;}
   function additive(event){return Boolean(event&&(event.ctrlKey||event.metaKey||event.shiftKey))||byId("multiSelect").checked;}
   let saveTimer;
-  function saveLocal(){clearTimeout(saveTimer);if(bondKeyEdit)return;saveTimer=setTimeout(()=>{try{localStorage.setItem("molecule-studio-v1",IO.stateToProjectText(state));byId("saveState").textContent="この端末に保存済み";}catch(e){byId("saveState").textContent="自動保存できません。ファイルで保存してください。";}},350);}
+  function saveLocal(){
+    clearTimeout(saveTimer);
+    if(bondKeyEdit)return;
+    saveTimer=setTimeout(()=>{
+      const status=byId("saveState");
+      try{
+        localStorage.setItem("molecule-studio-v1",IO.stateToProjectText(state));
+        status.textContent="この端末に保存済み";
+        status.removeAttribute("data-error");
+      }catch(error){
+        status.textContent="自動保存できません。ファイルで保存してください。";
+        status.setAttribute("data-error","");
+      }
+    },350);
+  }
+  function syncViewControls(){
+    for(const [id,key] of viewToggles)byId(id)?.setAttribute("aria-pressed",String(Boolean(state.viewSettings[key])));
+    byId("styleSelect").value=state.viewSettings.style;
+    for(const [id,key] of transparencyControls){
+      const input=byId(id);
+      if(!input)continue;
+      const percent=Math.round(100*(1-state.viewSettings[key]));
+      input.value=String(percent);
+      input.setAttribute("aria-valuetext",percent+"%");
+      byId(id+"Value").textContent=percent+"%";
+    }
+  }
   function syncUI(){
     const selected=selectedAtoms();byId("structureStats").textContent=`${state.atoms.length} 原子 · ${state.bonds.length} 結合`;
     if(document.activeElement!==byId("structureTitle"))byId("structureTitle").value=state.metadata.title||"無題の構造";
@@ -62,8 +98,7 @@
     byId("btnAddBond").disabled=selected.length!==2;
     ["btnUpdateBond","btnDeleteBond"].forEach(id=>byId(id).disabled=!state.selectedBondIds.size);
     [["Distance",2],["Angle",3],["Dihedral",4]].forEach(([name,n])=>["Apply","Measure"].forEach(action=>byId("btn"+action+name).disabled=selected.length!==n));
-    byId("btnToggleAxes").setAttribute("aria-pressed",String(Boolean(state.viewSettings.showAxes)));
-    byId("styleSelect").value=state.viewSettings.style;byId("btnToggleIndex").setAttribute("aria-pressed",String(state.viewSettings.showIndexLabels));
+    syncViewControls();
     const values=selected;
     try{setMeasure(values.length===2?`${Geometry.distance(...values).toFixed(3)} Å`:values.length===3?`${Geometry.angle(...values).toFixed(2)}°`:values.length===4?`${Geometry.dihedral(...values).toFixed(2)}°`:"2 / 3 / 4 原子を順に選択してください");}catch(e){setMeasure(e.message);}
   }
@@ -109,8 +144,9 @@
     if(renderer?.previewOnly)throw Error('プレビュー中の座標は参照用です。入力へ反映するには計算結果を適用してください。');
     if(xyzDirty&&IO.stateToXYZText(state)!==xyzBase)throw Error('構造が変更されています。編集内容を控え、「現在の構造を再表示」で更新してください。');
     const input=byId('dataText').value,parsed=IO.parseAuto(input,byId('inputFormat').value||'auto'),isMol=['mol','sdf'].includes(parsed.metadata.sourceFormat);
-    if(parsed.metadata.trajectory||parsed.metadata.sourceFormat!=='xyz'){
-      pushHistory('structure import');xyzDirty=false;parsed.viewSettings={...state.viewSettings};
+    const projectView=IO.projectViewSettings(parsed);
+    if(projectView||parsed.metadata.trajectory||parsed.metadata.sourceFormat!=='xyz'){
+      pushHistory('structure import');xyzDirty=false;parsed.viewSettings={...state.viewSettings,...projectView};
       byId('coordinateFormat').value=isMol&&!parsed.metadata.cell?'mol3000':'xyz';byId('inputFormat').value='auto';
       setState(parsed,false);setStatus(`${parsed.atoms.length}原子 / ${parsed.metadata.trajectory?.length||1}構造を読み込みました。`+(parsed.metadata.importWarnings||[]).join(' '));return;
     }
@@ -131,8 +167,12 @@
         (parsed.metadata.optimization?.fixedComponents||[]).map(row=>({...row,atomId:ids.get(row.atomId)}))};
       next.metadata.selectiveImported=true;
     }
-    if(/^\s*\d+\s*\n/.test(input))next.metadata.title=parsed.metadata.title;
-    if(parsed.metadata.cell){if(next.metadata.cell&&!/\bLattice=/.test(input))parsed.metadata.cell.pbc=next.metadata.cell.pbc.slice();next.metadata.cell=parsed.metadata.cell;}
+    const xyzHeader=IO.normalizeXYZInput(input).match(/^\s*\d+[ \t]*\n([^\n]*)/);
+    if(xyzHeader)next.metadata.title=parsed.metadata.title;
+    if(parsed.metadata.cell){
+      if(next.metadata.cell&&!/\b(?:Lattice|pbc)="/i.test(xyzHeader?.[1]||''))parsed.metadata.cell.pbc=next.metadata.cell.pbc.slice();
+      next.metadata.cell=parsed.metadata.cell;
+    }
     if(!isMol&&!same)Bonding.refreshInferredBonds(next);
     pushHistory('structure text');xyzDirty=false;byId('inputFormat').value='auto';setState(next,true);setStatus('座標・構造データを適用しました。「戻す」で復元できます。');
   }
@@ -233,7 +273,7 @@
 
   function loadText(text) { loadImportedState(IO.parseAuto(text)); }
   function loadImportedState(nextState) {
-    pushHistory("load");nextState.viewSettings=Object.assign({},state.viewSettings,nextState.viewSettings);
+    pushHistory("load");nextState.viewSettings={...state.viewSettings,...IO.projectViewSettings(nextState)};
     setState(nextState,false);setStatus(`${state.atoms.length} 原子 / ${state.metadata.trajectory?.length||1}構造を読み込みました。`+(state.metadata.importWarnings||[]).join(" "));
     byId("importError").textContent="";byId("importDialog").close();
   }
@@ -244,20 +284,18 @@
     setMode(moveMode ? "select" : "move");
   }
 
-  function toggleIndexLabels() {
-    state.viewSettings.showIndexLabels = !state.viewSettings.showIndexLabels;
-    const btn = byId("btnToggleIndex");
-    if (btn) btn.textContent = "原子番号";
-    renderer.updateSelection(state);
-    syncUI(); saveLocal();
-    setStatus(state.viewSettings.showIndexLabels ? "Index labels ON" : "Index labels OFF");
+  function setViewSettings(values, scheduleDraw=false) {
+    Object.assign(state.viewSettings, values);
+    // Display controls also work during a calculation or vibration preview.
+    if(renderer.previewOnly)Object.assign(renderer.state.viewSettings, values);
+    if(scheduleDraw&&renderer.requestDraw)renderer.requestDraw();
+    else renderer.draw();
+    syncViewControls();
+    saveLocal();
   }
 
   function onStyleChange() {
-    state.viewSettings.style = byId("styleSelect").value;
-    renderer.updateSelection(state);
-    syncUI(); saveLocal();
-    setStatus(`Style: ${state.viewSettings.style}`);
+    setViewSettings({style:byId("styleSelect").value});
   }
 
   function copyText(text, okMessage) {
@@ -1023,7 +1061,13 @@
     bind("toolSelect", "click", () => setMode("select"));
     bind("toolBond", "click", () => setMode("bond"));
     bind("toolMove", "click", () => setMode("move"));
-    bind("btnToggleIndex", "click", toggleIndexLabels);
+    for(const [id,key,label] of viewToggles)bind(id,"click",()=>{
+      const value=!state.viewSettings[key];
+      setViewSettings({[key]:value});
+      if(!value&&key!=="showAxes"&&getDisplayedState().viewSettings.afirOverlay){
+        setStatus(`AFIR編集中は原子番号と元素記号を表示します。編集を終えると${label}が非表示になります。`);
+      }else setStatus(label+(value?"を表示しました。":"を非表示にしました。"));
+    });
     bind("btnCopyXYZ", "click", copyXYZ);
     bind("btnDownloadXYZ", "click", downloadXYZ);
     bind("btnCopyMol", "click", copyMol);
@@ -1042,6 +1086,9 @@
     bind("btnSelectInvert", "click", selectInvert);
     bind("btnSelectByElem", "click", selectByElement);
     bind("styleSelect", "change", onStyleChange);
+    for(const [id,key] of transparencyControls)bind(id,"input",event=>{
+      setViewSettings({[key]:1-Number(event.target.value)/100},true);
+    });
     bind("btnAddBond", "click", addBondFromSelection);
     bind("btnUpdateBond", "click", updateSelectedBonds);
     bind("btnDeleteBond", "click", deleteSelectedBonds);
@@ -1120,7 +1167,7 @@
     bind('btnDownloadMol3000','click',()=>downloadText(IO.stateToMolV3000Text(getDisplayedState()),'structure.mol'));
     bind('btnExportText','click',()=>byId('exportText').value=IO.stateToXYZText(freezeDisplayedStructure()));
     bind('btnSaveProject','click',()=>{downloadText(IO.stateToProjectText(getDisplayedState()),safeFilename()+'.json');setStatus('プロジェクトを保存しました。');});
-    bind('btnNew','click',()=>{pushHistory('new');state=Model.createState();setMode('select');render(false);setStatus('新規構造です。原子追加またはサンプルから始めてください。');});
+    bind('btnNew','click',()=>{pushHistory('new');state=Model.createState({viewSettings:state.viewSettings});setMode('select');render(false);setStatus('新規構造です。原子追加またはサンプルから始めてください。');});
     bind('structureTitle','change',()=>{pushHistory('rename');state.metadata.title=byId('structureTitle').value.trim()||'無題の構造';saveLocal();syncUI();});
     const readFiles=async files=>{
       if(!files?.length)return;const request=++importRequest,before=IO.stateToProjectText(state),draft=byId('dataText').value;
@@ -1133,7 +1180,12 @@
     app.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();app.classList.add('drag-over');}});
     app.addEventListener('dragleave',e=>{if(!app.contains(e.relatedTarget))app.classList.remove('drag-over');});
     app.addEventListener('drop',async e=>{e.preventDefault();app.classList.remove('drag-over');try{await readFiles(e.dataTransfer.files);}catch(error){report(error);}});
-    document.querySelectorAll('[data-example]').forEach(el=>el.addEventListener('click',()=>{pushHistory('sample');setState(exampleState(el.dataset.example),false);setStatus('サンプルを読み込みました。以前の構造は「戻す」で復元できます。');}));
+    document.querySelectorAll('[data-example]').forEach(el=>el.addEventListener('click',()=>{
+      const sample=exampleState(el.dataset.example);
+      sample.viewSettings={...state.viewSettings};
+      pushHistory('sample');setState(sample,false);
+      setStatus('サンプルを読み込みました。以前の構造は「戻す」で復元できます。');
+    }));
     const tabs=[...document.querySelectorAll('[data-tab]')];
     function activate(tab){tabs.forEach(t=>{const active=t===tab;t.setAttribute('aria-selected',String(active));t.tabIndex=active?0:-1;byId('pane-'+t.dataset.tab).hidden=!active;});}
     tabs.forEach((tab,i)=>{tab.tabIndex=i===0?0:-1;tab.addEventListener('click',()=>activate(tab));tab.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;activate(tabs[next]);tabs[next].focus();});});
@@ -1159,11 +1211,15 @@
     bind('dataReset' ,'click',()=>{if(renderer.previewOnly){MV.VibrationUI?.restore();byId('profileRestore').click();}else xyzDirty=false;syncXYZEditor();});
     bind('cellLowerTriangular','click',()=>{try{if(xyzDirty)applyXYZEditor();MV.App.change('lower triangular cell',s=>{MV.Periodic.lowerTriangular(s);},true);setStatus('原子と格子を一緒に回転し、TVを下三角化しました。');}catch(error){report(error);}});
     bind('dataApply','click',()=>{try{applyXYZEditor();}catch(error){byId('xyzEditStatus').textContent=error.message;report(error);}});
-    bind('btnDataDock','click',()=>{MV.PanelLayout?.showInspector('coordinates');byId('dataText').focus();byId('dataText').scrollIntoView?.({block:'center',behavior:'smooth'});});
+    bind('btnDataDock','click',()=>{
+      MV.PanelLayout?.showInspector('coordinates');
+      const editor=byId('dataText');
+      editor.focus({preventScroll:true});
+      editor.scrollIntoView?.({block:'nearest'});
+    });
     bind('btnTranslate','click',()=>{const delta=['translateX','translateY','translateZ'].map(id=>numberInput(id));if(!state.selectedAtomIds.size)return;pushHistory('translate');selectedAtoms().forEach(a=>['x','y','z'].forEach((k,i)=>a[k]+=delta[i]));renderAfterEdit(true);setStatus('選択原子を平行移動しました。');});
     bind('btnFit','click',()=>renderer.fit());
     bind('btnResetCamera','click',()=>{renderer.resetCamera();setStatus('カメラの向き・拡大率・表示位置をリセットしました。');});
-    bind('btnToggleAxes','click',()=>{state.viewSettings.showAxes=!state.viewSettings.showAxes;render(true);setStatus(state.viewSettings.showAxes?'XYZ座標軸を表示しました。':'XYZ座標軸を非表示にしました。');});
     bind('btnCenterOrigin','click',()=>{try{MV.App.change('center of mass to origin',s=>{const c=Geometry.centerOfMass(s.atoms);s.atoms.forEach(a=>{a.x-=c.x;a.y-=c.y;a.z-=c.z;});},true);setStatus('全原子の質量重心を原点へ移動しました。格子ベクトルは維持されます。「戻す」で復元できます。');}catch(error){report(error);}});
     bind('btnZoomIn','click',()=>{renderer.zoom=Math.min(12,renderer.zoom*1.2);renderer.draw();});
     bind('btnZoomOut','click',()=>{renderer.zoom=Math.max(.1,renderer.zoom/1.2);renderer.draw();});
@@ -1214,8 +1270,9 @@
     init,
     getState: function () { return state; },
     getDisplayedState, freezeDisplayedStructure, useDisplayedStructure, removeCell,
+    hasCoordinateDraft: () => xyzDirty,
     save: saveLocal,
-    setState,
+    setState, setViewSettings,
     renderer: () => renderer,
     change(label, fn, fit=false) { const next=Model.cloneEditableState(state); const result=fn(next)||next; pushHistory(label); setState(result,!fit); },
     setStatus, loadText
