@@ -20,10 +20,11 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 | GRRM .log | # Geometry of、# NODE、# ITR.、# STEPで始まるCartesianブロック。EQ/TS一覧・経路。エネルギー・勾配は取り込まない |
 | GRRM INP4GEN.rrm | NATOM、NFROZENATOMに基づく構造と固定原子。計算条件は取り込まない |
 | Gaussian .gjf / .gau / .com | Cartesian、Link1、電荷・多重度、Units=Bohr/AU、固定フラグ -1、D/T・Iso指定、3本のTV |
-| Gaussian .log / .out | Standard orientationを優先。存在しない場合はInput、次いでZ-Matrix orientationのCartesian表。ファイル内の選択された表をフレーム化。最後の不完全な表は警告して除外 |
+| Gaussian .log / .out | 座標だけのログはStandard orientationを優先して構造列を読み込む。単独で開いた振動解析ログからは振動数・変位・記録済みのIR強度、分極率ログからはテンソルと対応する座標系を読み込む |
 | ORCA .inp / .in | * xyz、%coords CTyp xyz、$new_job、電荷・多重度、Bohrs指定 |
 | ORCA xyzfile | 入力と参照XYZを一緒に選択。同名の参照ファイルを端末内で解決し、XYZを重複フレームとして追加しない。自動ダウンロード・任意パスの参照はしない |
 | ORCA .out / .log | CARTESIAN COORDINATES (ANGSTROEM)を優先し、ない場合は(A.U.)。電荷・多重度・収束状態は別途確認 |
+| ORCA .hess | 原子座標・振動数・正常振動ベクトル。対応するIR強度表があれば仮想IRスペクトルを表示する |
 | XYZ / extXYZ / .txt | 複数フレーム、ヘッダーあり・なし、TV、格子・PBC・追加列 |
 | MOL / SDF / SD | V2000 / V3000、複数レコード、結合・同位体・形式電荷・立体指定等 |
 | CDXML | 単独で開くと「2D描画 / SMILES」に読み込みます。編集可能なCDXMLと、図としてのSVG・PNGを書き出せます。3D初期座標が必要な場合は、取り込んだ分子を確認してから3D生成を実行します。 |
@@ -37,7 +38,7 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 | GROMACS .gro | 固定幅・可変精度の座標、連結フレーム、3/9成分のbox、nm→Å。速度は対象外。元素は原子名から推定するためCA等は要確認 |
 | Gaussian .fchk / .fch / .fck | 原子座標、電荷・多重度。単独で開くと、対応する基底関数とMO係数からα・β軌道を描画できます。 |
 | Gaussian .chk | 設定済みのローカルブリッジに接続して単独で開きます。Gaussianの`formchk`で変換します。 |
-| CUBE / CUB | 原子座標。単独で開くと、1列または複数列の体積データを等値面で表示します。格子座標は標準のBohrと、負の格子数でÅを指定する形式に対応します。 |
+| CUBE / CUB | 原子座標と1列または複数列の体積データの等値面。静電ポテンシャルのデータ列をvdW面やSASの色付けにも利用可能。格子座標は標準のBohrと、負の格子数でÅを指定する形式に対応 |
 | Molden / MLD | [GEOMETRIES] XYZを優先して全フレーム。なければ[Atoms] Angs/AU、次いで[FR-COORD] Bohr。軌道・振動変位は対象外 |
 | TURBOMOLE coord | $coord（既定Bohr / angs）、原子固定 f。fracや周期セル定義は対象外 |
 | Q-Chem .in / .inp | $molecule Cartesian、fragment区切り、@@@、INPUT_BOHR。read・Z-matrixは対象外 |
@@ -50,6 +51,7 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 | XCrySDen .xsf / .axsf | ATOMSまたは3次元PRIMVEC / PRIMCOORD、アニメーション。SLAB / POLYMERは対象外 |
 | FHI-aims geometry.in | atom / atom_frac、3本のlattice_vector。混在座標・部分周期は対象外。constrain_relaxation等は適用せず警告 |
 | プロジェクト .json | 本アプリのプロジェクトを復元。他ファイルと混ぜず単独で開く |
+| 振動解析結果 .json | `molecule-vibrations/1`と、その結果を含む`molecule-engine-result.json`を単独で読み込み、分子・周期Γ点モードを表示する |
 
 ## 複数ファイル・文字コード・制限
 

@@ -13,6 +13,8 @@
     global.MoleculeVisualizer.VibrationUI?.init();
     global.MoleculeVisualizer.PathRefinement?.init();
     global.MoleculeVisualizer.MeasurementUI?.init();
+    global.MoleculeVisualizer.BuriedVolumeUI?.init();
+    global.MoleculeVisualizer.PolarizabilityUI?.init();
     global.MoleculeVisualizer.AFIRUI?.init();
     global.MoleculeVisualizer.ConstraintUI?.init();
     global.MoleculeVisualizer.GroupConstraintUI?.init();

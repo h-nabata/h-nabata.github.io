@@ -690,6 +690,13 @@ test('normal-mode rows, arrows and animation stay transient; explicit displaceme
  assert.equal(app.renderer().previewOnly,true);assert.ok(app.renderer().projectedModeArrows.length>0);assert.equal(app.renderer().vibrationVectors.color,'#c62828');
  const beforeScale=JSON.stringify(app.renderer().state.atoms);nodes.get('vibrationVectorScale').value='2';nodes.get('vibrationVectorScale').fire('input');
  assert.equal(app.renderer().vibrationVectors.vectors[0][0],2);assert.equal(app.renderer().vibrationVectors.vectors[1][0],-1);assert.equal(JSON.stringify(app.renderer().state.atoms),beforeScale);assert.equal(nodes.get('vibrationAmplitude').value,'0.15');
+ const master=nodes.get('vibrationShowVectors'), atomToggle=nodes.get('vibrationVectorAtoms').children[1].children[0];
+ atomToggle.checked=false;atomToggle.fire('change');assert.equal(app.renderer().vibrationVectors.vectors[0],null);assert.equal(app.renderer().vibrationVectors.vectors[1][0],-1);
+ master.checked=false;master.fire('change');assert.equal(app.renderer().vibrationVectors,null);
+ master.checked=true;master.fire('change');assert.equal(app.renderer().vibrationVectors.vectors[0],null);
+ nodes.get('vibrationVectorsAll').click();assert.equal(app.renderer().vibrationVectors.vectors[0][0],2);
+ nodes.get('vibrationVectorsNone').click();assert.ok(app.renderer().vibrationVectors.vectors.every(v=>v===null));
+ nodes.get('vibrationVectorsAll').click();assert.equal(JSON.stringify(app.renderer().state.atoms),beforeScale);
  nodes.get('vibrationRows').children[1].click();assert.equal(app.renderer().vibrationVectors.color,'#176cb0');assert.equal(JSON.stringify(app.getState().atoms),original);
  nodes.get('vibrationPlay').click();assert.match(nodes.get('vibrationPlay').textContent,/停止/);assert.equal(JSON.stringify(app.getState().atoms),original);
  nodes.get('vibrationAmplitude').value='.04';nodes.get('vibrationAmplitude').fire('input');nodes.get('vibrationPlus').click();

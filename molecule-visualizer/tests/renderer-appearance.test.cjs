@@ -108,6 +108,21 @@ test('point styles pick the closest atom center even when another center is in f
   assert.equal(renderer.pickAtom(rear.x,rear.y).id,'front','overlapping rendered spheres still pick the front surface');
 });
 
+test('molecular surfaces cover atom spheres while labels remain above the surface',()=>{
+  const {renderer,commands,mv}=fixture({style:'stickball'});
+  let mesh={};
+  mv.OrbitalsUI={getMesh:()=>mesh,extent:()=>0,draw:()=>commands.push({op:'surface'})};
+  commands.length=0;
+  renderer.draw();
+  assert.ok(commands.findIndex(d=>d.op==='surface')<commands.findIndex(d=>d.op==='sprite'));
+  mesh={mode:'sas'};
+  commands.length=0;
+  renderer.draw();
+  const surface=commands.findIndex(d=>d.op==='surface');
+  assert.ok(commands.findLastIndex(d=>d.op==='sprite')<surface);
+  assert.ok(surface<commands.findIndex(d=>d.op==='label'));
+});
+
 
 test('camera motion reuses periodic bond offsets, with invalidation on coordinate and cell edits', () => {
   const {renderer,mv}=fixture({style:'wire'});

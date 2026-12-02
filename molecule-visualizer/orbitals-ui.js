@@ -4,9 +4,14 @@
   const $=id=>document.getElementById(id);
   const eligible=/\.(?:cube|cub|fchk|fch|fck|chk)$/i;
   const binaryHelp='GaussianのバイナリCHKを開くには、formchkを設定したローカルエンジンに接続するか、端末で「formchk input.chk output.fchk」を実行してからFCHKを開いてください。';
-  const workerURL='./orbitals-worker.js?v=20261202';
+  const workerURL='./orbitals-worker.js?v=surfaces-20261202';
   const maxBytes=50*1024*1024;
   let active=null, pendingOpen=null, documentSequence=0;
+  let geometrySession=null;
+  const molecular={mesh:null,geometry:null,sequence:0,running:false,fitRequested:false};
+  const mode=()=>$('orbitalsMode')?.value||'iso';
+  const displayed=()=>MV.App?.getDisplayedState?.()||MV.App?.getState();
+  const periodic=state=>Boolean(state?.metadata.cell?.pbc?.some(Boolean));
 
   function workerSession() {
     const worker=new Worker(workerURL);
@@ -53,6 +58,9 @@
   function isAttached(state=MV.App?.getState()) {
     return Boolean(active && state?.metadata.orbitalDocumentId===active.documentId && matches(state,active.geometry));
   }
+  function canColorEsp(state) {
+    return active?.details.format==='cube' && isAttached(state);
+  }
   function canOpen(file) {
     return Boolean(file && eligible.test(file.name));
   }
@@ -64,6 +72,7 @@
   function show() {
     const dialog=$('orbitalsDialog');
     if (!dialog.open) dialog.show();
+    syncControls();
   }
   function busy() {
     return MV.EngineUI?.isBusy?.() || MV.AFIRUI?.isBusy?.() || MV.WorkflowUI?.isBusy?.() || $('cancelAdvanced')?.disabled===false;
@@ -106,6 +115,22 @@
     const index=Number($('orbitalsField').value);
     return active?.details.fields[index];
   }
+  function syncControls() {
+    const state=displayed(), current=mode(), isIso=current==='iso';
+    const surfaceControls=$('orbitalsSurfaceControls'),probeControls=$('orbitalsProbeControls'),isoControls=$('orbitalsIsoControls');
+    if (surfaceControls) surfaceControls.hidden=isIso;
+    if (probeControls) probeControls.hidden=current!=='sas';
+    if (isoControls) isoControls.hidden=!isIso;
+    const color=$('orbitalsColor'), esp=color?.querySelector('option[value="esp"]');
+    if (esp) {
+      esp.disabled=!canColorEsp(state);
+      if (esp.disabled && color.value==='esp') color.value='uniform';
+    }
+    $('orbitalsField').disabled=!(active?.details.fields.length && (isIso||color?.value==='esp'));
+    $('orbitalsOpacity').disabled=isIso?!active?.details.fields.length:!state?.atoms.length||periodic(state);
+    const legend=$('orbitalsColorLegend');
+    if (legend && (isIso || $('orbitalsColor')?.value!=='esp')) legend.hidden=true;
+  }
   function populate() {
     const select=$('orbitalsField');
     select.replaceChildren();
@@ -117,7 +142,8 @@
     }
     select.value=String(active.details.defaultField);
     const enabled=active.details.fields.length>0;
-    select.disabled=$('orbitalsIso').disabled=$('orbitalsVisible').disabled=$('orbitalsOpacity').disabled=!enabled;
+    $('orbitalsIso').disabled=!enabled;
+    syncControls();
     if (enabled) $('orbitalsIso').value=String(displayField().isovalue);
   }
   function bounds(mesh) {
@@ -130,7 +156,10 @@
     return Number.isFinite(min[0])?{min,max}:null;
   }
   function getMesh(state=MV.App?.getState()) {
-    return isAttached(state) && $('orbitalsVisible')?.checked ? active.mesh : null;
+    if (!$('orbitalsVisible')?.checked) return null;
+    if (mode()==='iso') return isAttached(state) ? active.mesh : null;
+    if (molecular.mesh?.mode!==mode() || periodic(state)||!matches(state,molecular.geometry)) return null;
+    return molecular.mesh;
   }
   function extent(state,center) {
     const mesh=getMesh(state);
@@ -144,22 +173,31 @@
     const xyz=mesh.bounds.min.map((value,i)=>(value+mesh.bounds.max[i])/2);
     return {x:xyz[0],y:xyz[1],z:xyz[2]};
   }
-  function draw(renderer,origin,scale,width,height) {
-    const mesh=getMesh(renderer.state);
+  function draw(renderer,origin,scale,width,height,mesh=getMesh(renderer.state)) {
     if (mesh) MV.OrbitalRenderer.draw(mesh,renderer,origin,scale,width,height,Number($('orbitalsOpacity').value)/100);
   }
 
   function redraw() {
     MV.App?.renderer()?.requestDraw();
   }
-  async function refresh(fit=false) {
+  function refresh(fit=false) {
+    syncControls();
+    redraw();
+    return mode()==='iso'?refreshIso(fit):refreshMolecular(fit);
+  }
+  async function refreshIso(fit=false) {
     const volume=active;
-    if (!volume?.details.fields.length) return;
+    if (!volume?.details.fields.length) {
+      message('CUBEまたはFCHKを読み込むと等値面を表示できます。');
+      redraw();
+      return;
+    }
     if (!isAttached()) {
       message('座標が読み込み時と異なるため等値面を隠しています。元の座標に戻すと再表示できます。');
       return;
     }
     const field=Number($('orbitalsField').value), isovalue=Number($('orbitalsIso').value);
+    const polarity=$('orbitalsPolarity')?.value||'both';
     // All input changes supersede the running request, even an invalid value.
     const sequence=++volume.sequence;
     volume.fitRequested ||= fit;
@@ -177,24 +215,80 @@
     message('等値面を計算しています。');
     volume.running=true;
     try {
-      const mesh=await volume.session.request('surface',{field,isovalue});
-      if (volume!==active || sequence!==volume.sequence) return;
+      const mesh=await volume.session.request('surface',{field,isovalue,polarity});
+      if (volume!==active || sequence!==volume.sequence || mode()!=='iso') return;
       mesh.bounds=bounds(mesh);
       volume.mesh=mesh;
       if (!mesh.bounds) message('この等値では面がありません。値を小さくして確認してください。');
       else {
         const notes=[mesh.coarsened?'表示用に格子を間引きました':'',mesh.touchesBounds?'等値面が格子の端に達しています':''].filter(Boolean);
-        message(displayField().name+' の等値面 ±'+isovalue+(notes.length?'（'+notes.join('。')+'）':''));
+        const sign={both:'±',positive:'+',negative:'−'}[polarity];
+        message(displayField().name+' の等値面 '+sign+isovalue+(notes.length?'（'+notes.join('。')+'）':''));
       }
       if (volume.fitRequested && mesh.bounds && isAttached()) {
         volume.fitRequested=false;
         MV.App.renderer()?.fit();
       } else redraw();
     } catch (error) {
-      if (volume===active && sequence===volume.sequence) message(error.message,true);
+      if (volume===active && sequence===volume.sequence && mode()==='iso') message(error.message,true);
     } finally {
       volume.running=false;
-      if (volume===active && sequence!==volume.sequence) refresh();
+      if (volume===active && sequence!==volume.sequence && mode()==='iso') refreshIso();
+    }
+  }
+
+  async function refreshMolecular(fit=false) {
+    const state=displayed(), current=mode(), sequence=++molecular.sequence;
+    molecular.fitRequested ||= fit;
+    molecular.mesh=null;
+    const legend=$('orbitalsColorLegend');
+    if (legend) legend.hidden=true;
+    redraw();
+    if (!state?.atoms.length || periodic(state)) {
+      message('vdW面とSASには非周期の分子構造が必要です。',true);
+      return;
+    }
+    const esp=$('orbitalsColor')?.value==='esp';
+    if (esp && !canColorEsp(state)) {
+      message('座標が対応するESPのCUBEを読み込み、データ列を選んでください。',true);
+      return;
+    }
+    const probe=$('orbitalsProbe')?.valueAsNumber??1.4, spacing=$('orbitalsSpacing')?.valueAsNumber??0.28;
+    if (molecular.running) return;
+    const name=current==='sas'?'SAS（プローブ中心）':'van der Waals面';
+    message(name+'を計算しています。');
+    molecular.running=true;
+    const geometry=signature(state);
+    const session=esp?active.session:(geometrySession ||= workerSession());
+    const atoms=state.atoms.map(({element,x,y,z})=>({element,x,y,z}));
+    const field=Number($('orbitalsField').value);
+    try {
+      const mesh=await session.request('molecular',{atoms,mode:current,probe,spacing,esp,field});
+      if (sequence!==molecular.sequence || mode()!==current) return;
+      if (!matches(displayed(),geometry) || (esp && !canColorEsp(displayed()))) {
+        message('計算中に座標が変わりました。現在の構造から再計算してください。');
+        return;
+      }
+      mesh.bounds=bounds(mesh);
+      molecular.mesh=mesh;
+      molecular.geometry=geometry;
+      const notes=mesh.coarsened?[`格子間隔を${mesh.spacing.toFixed(2)} Åに調整`]:[];
+      if (mesh.missingPotential) notes.push('CUBEの格子外は灰色');
+      message(`${name}${current==='sas'?'（半径 '+probe+' Å）':''}${notes.length?'。'+notes.join('。'):''}`);
+      if (legend && mesh.potential) {
+        const range=mesh.potentialRange.toPrecision(3);
+        legend.textContent=`ESP（CUBEの値）　赤 ${mesh.potentialRange?'−':''}${range}　白 0　青 ${mesh.potentialRange?'+':''}${range}`;
+        legend.hidden=false;
+      }
+      if (molecular.fitRequested && mesh.bounds) {
+        molecular.fitRequested=false;
+        MV.App.renderer()?.fit();
+      } else redraw();
+    } catch (error) {
+      if (sequence===molecular.sequence && mode()===current) message(error.message,true);
+    } finally {
+      molecular.running=false;
+      if (sequence!==molecular.sequence && mode()!=='iso') refreshMolecular();
     }
   }
 
@@ -220,6 +314,7 @@
       next.metadata.orbitalDocumentId=documentId;
       active?.session.stop();
       active={session,details,documentId,geometry:signature(next),mesh:null,sequence:0,running:false,fitRequested:false};
+      if ($('orbitalsMode')) $('orbitalsMode').value='iso';
       app.change('open orbitals',()=>next,true);
       populate();
       if (details.fields.length) {
@@ -241,7 +336,8 @@
     const select=$('orbitalsField'), file=$('orbitalsFile'), opacity=$('orbitalsOpacity');
     $('btnOrbitals').addEventListener('click',()=>{
       show();
-      if (active?.details.fields.length && !isAttached()) {
+      if (mode()!=='iso' && !getMesh() && $('orbitalsVisible')?.checked) refresh();
+      else if (active?.details.fields.length && !isAttached()) {
         message('座標が読み込み時と異なるため等値面を隠しています。元の座標に戻すと再表示できます。');
       }
     });
@@ -257,7 +353,16 @@
       refresh();
     });
     $('orbitalsIso').addEventListener('change',()=>refresh());
-    $('orbitalsVisible').addEventListener('change',redraw);
+    $('orbitalsMode')?.addEventListener('change',()=>refresh(true));
+    $('orbitalsPolarity')?.addEventListener('change',()=>refresh());
+    $('orbitalsColor')?.addEventListener('change',()=>refresh());
+    $('orbitalsProbe')?.addEventListener('change',()=>refresh());
+    $('orbitalsSpacing')?.addEventListener('change',()=>refresh());
+    $('orbitalsRebuild')?.addEventListener('click',()=>refresh());
+    $('orbitalsVisible').addEventListener('change',()=>{
+      if ($('orbitalsVisible').checked && !getMesh()) refresh();
+      else redraw();
+    });
     opacity.addEventListener('input',()=>{
       if ($('orbitalsOpacityValue')) $('orbitalsOpacityValue').textContent=opacity.value+'%';
       opacity.setAttribute('aria-valuetext',opacity.value+'%');

@@ -106,11 +106,15 @@
     syncViewControls();
     const values=selected;
     try{setMeasure(values.length===2?`${Geometry.distance(...values).toFixed(3)} Å`:values.length===3?`${Geometry.angle(...values).toFixed(2)}°`:values.length===4?`${Geometry.dihedral(...values).toFixed(2)}°`:"2 / 3 / 4 原子を順に選択してください");}catch(e){setMeasure(e.message);}
+    MV.BuriedVolumeUI?.sync();
+    MV.PolarizabilityUI?.sync();
   }
   let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null;
+  function coordinateDraftText(){return xyzDirty?(xyzPreviewDraft?.text??byId('dataText').value):null;}
   function preserveCoordinateDraft(){
-    if(!xyzDirty)return;
-    byId('previousXYZDraft').value=xyzPreviewDraft?.text??byId('dataText').value;
+    const draft=coordinateDraftText();
+    if(draft===null)return;
+    byId('previousXYZDraft').value=draft;
     byId('previousXYZDraftPanel').hidden=false;
     xyzDirty=false;xyzPreviewDraft=null;
     byId('inputFormat').value='auto';
@@ -307,6 +311,7 @@
   function loadText(text) { loadImportedState(IO.parseAuto(text)); }
   function loadImportedState(nextState) {
     preserveCoordinateDraft();
+    MV.VibrationUI?.clear?.();
     pushHistory("load");nextState.viewSettings={...state.viewSettings,...IO.projectViewSettings(nextState)};
     setState(nextState,false);setStatus(`${state.atoms.length} 原子 / ${state.metadata.trajectory?.length||1}構造を読み込みました。`+(state.metadata.importWarnings||[]).join(" "));
     byId("importError").textContent="";byId("importDialog").close();
@@ -1238,11 +1243,45 @@
       const request=++importRequest;
       if(files.length===1&&MV.OrbitalsUI?.canOpen(files[0]))return MV.OrbitalsUI.openFile(files[0]);
       if(files.length===1&&/\.cdxml$/i.test(files[0].name))return MV.Studio.openDrawingFile(files[0]);
-      const before=IO.stateToProjectText(state),draft=byId('dataText').value;
-      setStatus('構造ファイルを読み込んでいます…');const next=await MV.Formats.readFiles(files);
+      const before=IO.stateToProjectText(state),draft=coordinateDraftText();
+      setStatus('構造ファイルを読み込んでいます…');
+      let next, vibration, tensorRecords=[];
+      const analysisWarnings=[];
+      const file=files[0];
+      if(files.length===1&&/\.(?:log|out|txt|hess|json)$/i.test(file.name)&&(MV.VibrationImport||MV.Polarizability)){
+        const record=await MV.Formats.readText(file);
+        try{vibration=MV.VibrationImport?.parse(record.text,record.name);}
+        catch(error){analysisWarnings.push('振動解析: '+error.message);}
+        if(/\.(?:log|out|txt)$/i.test(file.name)){
+          try{tensorRecords=MV.Polarizability?.parseGaussianLog(record.text)??[];}
+          catch(error){analysisWarnings.push('分極率: '+error.message);}
+        }
+        if(!vibration&&!tensorRecords.length&&analysisWarnings.length)throw Error(analysisWarnings.join(' / '));
+        if(vibration)next=vibration.state;
+        else if(tensorRecords.length){
+          const geometry=tensorRecords.findLast(tensor=>tensor.geometry)?.geometry;
+          if(geometry){
+            try{next=MV.Formats.parse(record.text,'auto',{filename:record.name});}
+            catch{
+              const atoms=geometry.symbols.map((element,i)=>{const [x,y,z]=geometry.positions[i];return {element,x,y,z};});
+              next=Model.createState({atoms,metadata:{title:record.name,sourceFile:record.name,sourceFormat:'gaussian-log'}});
+              Bonding.refreshInferredBonds(next);
+            }
+          }
+        }else next=MV.Formats.parse(record.text,'auto',{filename:record.name});
+      }else next=await MV.Formats.readFiles(files);
       if(request!==importRequest)return;
-      if(IO.stateToProjectText(state)!==before||byId('dataText').value!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
-      loadImportedState(next);
+      if(IO.stateToProjectText(state)!==before||coordinateDraftText()!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
+      if(next)loadImportedState(next);
+      if(tensorRecords.length)MV.PolarizabilityUI?.setRecords(tensorRecords,file.name,{show:!vibration});
+      if(vibration){
+        MV.VibrationUI.set(vibration.vibrations,state,vibration.summary);
+        MV.VibrationUI.show();
+      }else if(tensorRecords.length&&!next)setStatus('分極率テンソルを読み込みました。');
+      if(analysisWarnings.length){
+        setStatus(analysisWarnings.join(' / '),true);
+        if(!vibration)byId('polarizabilityStatus').textContent+=' '+analysisWarnings.join(' / ');
+      }
     };
     bind('fileInput','change',async e=>{try{await readFiles(e.target.files);}catch(error){report(error);}finally{e.target.value='';}});
     const app=document.querySelector('.mv-app');
@@ -1301,7 +1340,7 @@
 
   function init() {
     renderer = new Renderer3DMol("viewer");
-    renderer.onStateRendered=syncXYZEditor;
+    renderer.onStateRendered=()=>{syncXYZEditor();MV.OrbitalsUI?.sync?.();};
     renderer.ensureViewer();
     renderer.onAtomContextSelect = atomId => {
       const wasSelected=state.selectedAtomIds.has(atomId);
