@@ -2,7 +2,7 @@
 (function(global){
   'use strict';
   const MV=global.MoleculeVisualizer,$=id=>document.getElementById(id);
-  const statusText={waiting:'待機',running:'計算中',converged:'収束',step_limit:'未収束・上限',failed:'失敗',cancelled:'中止',not_run:'未実行',unknown:'状態不明'};
+  const statusText={waiting:'待機',running:'計算中',converged:'収束',step_limit:'未収束・上限',failed:'失敗',cancelled:'中止',interrupted:'サービス停止',not_run:'未実行',unknown:'状態不明'};
   let batch=null,loading=false;
   const message=t=>{$('engineMessage').textContent=t;};
   function prepare(){

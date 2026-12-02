@@ -198,6 +198,63 @@ async function cancelIndependentTarget(page) {
   assert.equal(await nativeSnapshot(page, 'reshiki'), target, 'the independently edited destination must survive cancellation');
 }
 
+function editorIsEmpty(page, engine) {
+  return page.evaluate(async engine => {
+    const editor = await MoleculeVisualizer.DrawingEditors.get(engine);
+    return (await editor.inspect()).empty;
+  }, engine);
+}
+
+async function clearEditor(page, engine) {
+  await page.evaluate(async engine => (await MoleculeVisualizer.DrawingEditors.get(engine)).clear(), engine);
+  assert.equal(await editorIsEmpty(page, engine), true, `${engine} must accept its native empty document`);
+}
+
+async function synchronizedDeletion(page) {
+  await clearEditor(page, 'ketcher');
+  await chooseEditor(page, 'reshiki');
+  assert.equal(await editorIsEmpty(page, 'reshiki'), true, 'switching must not revive the synchronized Ketcher drawing after deletion');
+  await drawSmiles(page, 'CCO');
+  await chooseEditor(page, 'ketcher');
+  await chooseEditor(page, 'reshiki');
+  await clearEditor(page, 'reshiki');
+  await chooseEditor(page, 'ketcher');
+  assert.equal(await editorIsEmpty(page, 'ketcher'), true, 'switching must not revive the synchronized ReShiki drawing after deletion');
+}
+
+async function interruptedTransfer(page) {
+  await drawSmiles(page, 'CCCN');
+  const source = await nativeSnapshot(page, 'ketcher');
+  const target = await nativeSnapshot(page, 'reshiki');
+  const before = await modelState(page);
+  const workerUrl = /\/chem-worker\.js\?/;
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const delayWorker = async route => {
+    await hold;
+    await route.continue().catch(() => {});
+  };
+  const workerRequest = page.waitForRequest(workerUrl, { timeout: 45_000 });
+  await page.route(workerUrl, delayWorker);
+  try {
+    await page.locator('#chemEditorChoice').selectOption('reshiki');
+    await workerRequest;
+    await page.locator('#chemDialog [data-close="chemDialog"]').click();
+    await page.waitForFunction(() => {
+      const choice = document.querySelector('#chemEditorChoice');
+      return !choice.disabled && choice.value === 'ketcher';
+    });
+    assert.equal(await nativeSnapshot(page, 'ketcher'), source);
+    assert.equal(await nativeSnapshot(page, 'reshiki'), target, 'closing the dialog during validation must roll back the imported drawing');
+    assert.deepEqual(await modelState(page), before);
+  } finally {
+    release();
+    await page.unroute(workerUrl, delayWorker);
+  }
+  await clickWorkspaceCommand(page, '#btnKetcher');
+  assert.equal(await readSmiles(page), 'CCCN');
+}
+
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -314,6 +371,17 @@ async function run() {
     assert.deepEqual(await modelState(page), original, '2D editor operations must preserve the 3D project and its unapplied draft');
     await drawSmiles(page, mappedLactate);
     await chooseEditor(page, 'reshiki');
+    await page.locator('#chemDialog [data-close="chemDialog"]').click();
+    await page.evaluate(() => {
+      const { App, EnergyProfile, Periodic } = MoleculeVisualizer;
+      const base = Periodic.snapshot(App.getState());
+      EnergyProfile.set({ title: 'Coordinate draft preview', kind: 'path', energies: [0, 1], base: () => base,
+        positions: frame => base.atoms.map(atom => [atom.x + 2 * frame, atom.y, atom.z]) });
+      EnergyProfile.select(1);
+    });
+    await clickWorkspaceCommand(page, '#btnKetcher');
+    await chooseEditor(page, 'reshiki');
+    assert.notEqual(await page.locator('#dataText').inputValue(), original.draft, 'the displayed preview should temporarily conceal the unapplied coordinate text');
     await page.locator('#chemTo3D').click();
     await page.waitForFunction(() => {
       return MoleculeVisualizer.App.getState().metadata.sourceFormat === 'reshiki' ||
@@ -333,15 +401,21 @@ async function run() {
       elements: ['C', 'C', 'C', 'H', 'H', 'H', 'H', 'H', 'O', 'O', 'O'], nonplanar: true,
       mappings: [[7, 13], [8, 0]], charges: [['O', -1]]
     }, await page.locator('#chemMessage').textContent());
-    assert.equal(await page.locator('#previousXYZDraft').inputValue(), original.draft, 'explicit generation keeps the prior unapplied coordinate draft recoverable');
+    assert.equal(await page.locator('#previousXYZDraft').inputValue(), original.draft, 'explicit generation keeps the concealed coordinate draft recoverable');
     await clickWorkspaceCommand(page, '#btnKetcher');
     await chooseEditor(page, 'ketcher');
+    await interruptedTransfer(page);
+    await synchronizedDeletion(page);
+    await drawSmiles(page, 'CCO');
     await cancelIndependentTarget(page);
+    await clearEditor(page, 'ketcher');
+    await chooseEditor(page, 'reshiki');
+    assert.equal(await readSmiles(page), 'CCBr', 'switching from an empty drawing must preserve an independently edited target');
     assert.ok(!requests.includes('/api/drawings/reshiki'), 'embedded drawing and export must work without the local bridge');
     assert.deepEqual(pageErrors, []);
     await page.close();
     await startupFailure(browser);
-    console.log('Embedded ReShiki loading and recovery, automatic molecular/reaction/annotation transfer, guarded overwrite, format exports, and 3D generation passed.');
+    console.log('Embedded ReShiki loading, synchronized edits and deletion, interrupted transfer, guarded overwrite, format exports, and 3D generation passed.');
   } finally {
     await browser.close();
   }

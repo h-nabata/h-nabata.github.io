@@ -45,6 +45,18 @@ async function pickAtom(page, index, expected) {
   assert.deepEqual(selected, expected);
 }
 
+async function exercisePointPicking(page) {
+  await openFile(page, file('point-picking.xyz', xyz('Point picking', [[0,0,-.6],[.04,0,.6]], ['C','C'])));
+  await hasTitle(page, 'Point picking');
+  await openDetails(page, '#viewportTools');
+  await page.locator('#btnViewXY').click();
+  await page.locator('#viewportTools > summary').click();
+  await page.locator('#styleSelect').selectOption('wire');
+  await pickAtom(page, 0, [0]);
+  await pickAtom(page, 1, [1]);
+  await page.locator('#styleSelect').selectOption('stickball');
+}
+
 function assertPoint(actual, expected, tolerance = 1e-8) {
   assert.equal(actual.length, expected.length);
   assert.ok(Math.hypot(...actual.map((value, k) => value - expected[k])) < tolerance,
@@ -187,6 +199,27 @@ async function waitForOrbitalMesh(page) {
   });
 }
 
+async function exerciseOrbitalRequestReplacement(page, dialog, fields) {
+  const iso=dialog.locator('#orbitalsIso');
+  await page.evaluate(()=>{window.testOrbitalSurface.hold=true;});
+  await iso.fill('0.02');
+  await iso.dispatchEvent('change');
+  await page.waitForFunction(()=>window.testOrbitalSurface.responses.length===1);
+  await iso.fill('0');
+  await iso.dispatchEvent('change');
+  const status=dialog.locator('#orbitalsStatus');
+  assert.match(await status.textContent(),/正の有限値/);
+  await page.evaluate(()=>{
+    const delayed=window.testOrbitalSurface;
+    delayed.hold=false;
+    delayed.responses.splice(0).forEach(respond=>respond());
+  });
+  assert.match(await status.textContent(),/正の有限値/,'a superseded worker reply must not replace the invalid-input message');
+  assert.equal(await page.evaluate(()=>MoleculeVisualizer.OrbitalsUI.getMesh()),null);
+  await fields.selectOption({index:0});
+  await waitForOrbitalMesh(page);
+}
+
 async function exerciseOrbitals(page) {
   await openFile(page, file('two-orbitals.cube', orbitalCube()));
   const dialog = page.locator('#orbitalsDialog');
@@ -207,6 +240,7 @@ async function exerciseOrbitals(page) {
     return mesh?.positive.length && mesh.negative.length &&
       JSON.stringify([...mesh.positive.slice(0, 9)]) !== JSON.stringify(before);
   }, previousMesh);
+  await exerciseOrbitalRequestReplacement(page, dialog, fields);
   const initial = await currentCoordinates(page);
   assertPoint(initial[0], [0, 0, 0]);
   assertPoint(initial[1], [1.058354421806, 0, 0]);
@@ -314,9 +348,23 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(()=>{
+      const OriginalWorker=window.Worker;
+      const delayed=window.testOrbitalSurface={hold:false,responses:[]};
+      window.Worker=class extends OriginalWorker {
+        constructor(url,options){super(url,options);this.isOrbital=String(url).includes('orbitals-worker.js');}
+        set onmessage(callback){
+          super.onmessage=event=>{
+            if(this.isOrbital && delayed.hold && event.data?.result?.positive)delayed.responses.push(()=>callback(event));
+            else callback(event);
+          };
+        }
+      };
+    });
     await page.goto(url);
     await page.locator('#viewer canvas').waitFor();
 
+    await exercisePointPicking(page);
     await exerciseAlignment(page);
     await exerciseComparison(page);
     await exerciseOrbitals(page);

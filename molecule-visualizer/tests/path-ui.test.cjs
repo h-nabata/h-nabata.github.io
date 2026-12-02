@@ -20,7 +20,7 @@ async function boot(version=currentBridgeVersion){
  for(const f of ['model','optimization','bonding','geometry','io','molfile','periodic','constraints','structure-analysis','trajectory','research-ui','engine-ui','path-refinement'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../'+f+'.js'),'utf8'),ctx,{filename:f+'.js'});
  const M=window.MoleculeVisualizer;let state=M.Model.createState({atoms:[{id:'o',element:'O',x:0,y:0,z:0},{id:'h1',element:'H',x:.96,y:0,z:0},{id:'h2',element:'H',x:-.24,y:.93,z:0}]});
  state.metadata.pathNodeId='n0';state.metadata.trajectory=[0,.1,.2].map((shift,i)=>{const f=M.Periodic.snapshot(state);f.atoms[1].x+=shift;f.metadata.pathNodeId='n'+i;return f;});state.metadata.frameIndex=0;
- M.App={getState:()=>state,getDisplayedState:()=>state,useDisplayedStructure(){},freezeDisplayedStructure(){},change(_label,fn){state=fn(state)||state;}};M.EnergyProfile={reset(){}};M.Studio={stop(){}};M.App.setStatus=()=>{};
+ M.App={getState:()=>state,getDisplayedState:()=>state,hasCoordinateDraft:()=>false,preserveCoordinateDraft(){},useDisplayedStructure(){},freezeDisplayedStructure(){},change(_label,fn){state=fn(state)||state;}};M.EnergyProfile={reset(){}};M.Studio={stop(){}};M.App.setStatus=()=>{};
  // Row editors are unrelated here; their existing browser contracts cover init.
  M.ResearchUI.init=()=>{};M.EngineUI.init();nodes.get('engineURL').value='http://127.0.0.1:8766';nodes.get('engineToken').value='fixture-only';await nodes.get('engineConnect').click();assert.ok(M.EngineUI.getConnection());
  return {M,nodes,info,select(mode){nodes.get('engineMode').value=mode;M.EngineUI.settings();}};
@@ -161,10 +161,10 @@ test('connected DS-AFIR result stages the selected path solver, original electro
 
 test('DS-AFIR handoff rejects stale coordinates, incompatible surfaces and a completed path without internal nodes',async()=>{
  const {M,nodes,info,j,r}=await connectedDSPath(),before=M.App.getState();
- nodes.get('xyzEditStatus').textContent='編集中';
+ M.App.hasCoordinateDraft=()=>true;
  await nodes.get('dsafirRelaxPrepare').click();
  assert.match(nodes.get('dsafirRelaxHelp').textContent,/入力が変更/);assert.equal(M.App.getState(),before);
- nodes.get('xyzEditStatus').textContent='';
+ M.App.hasCoordinateDraft=()=>false;
  info.method='GFN1-xTB';await nodes.get('dsafirRelaxPrepare').click();
  assert.match(nodes.get('dsafirRelaxHelp').textContent,/同じ計算エンジン/);assert.equal(M.App.getState(),before);
  info.method=r.method;

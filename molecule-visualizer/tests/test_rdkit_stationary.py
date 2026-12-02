@@ -1,5 +1,7 @@
 """Run standard Jobs for fixed-topology MMFF94/MMFF94s/UFF single-points and minima."""
 import importlib.util
+from pathlib import Path
+import tempfile
 import unittest
 
 import numpy as np
@@ -59,6 +61,36 @@ class TestFixedTopologyEnergy(unittest.TestCase):
                         {'mode':'optimize','cell':{'vectors':np.eye(3).tolist(),'pbc':[True]*3}}]:
             with self.subTest(options=options),self.assertRaises(ValueError):
                 b.validate({**water(),**options},'rdkit')
+
+    def test_partial_minimum_retains_the_force_field_and_fixed_atom(self):
+        config = {**CONFIG, 'engine':'rdkit'}
+        data = b.validate({**water(), 'mode':'optimize', 'fixedAtoms':[0], 'maxSteps':4, 'fmax':1e-5}, 'rdkit')
+        updates = []
+        with tempfile.TemporaryDirectory() as directory:
+            calculator = b.make_calculator(data, config, directory)
+            b.calculate_job(data, calculator, directory, updates.append)
+        checkpoints = [update['checkpoint'] for update in updates if 'checkpoint' in update]
+        self.assertGreaterEqual(len(checkpoints), 2)
+        jobs = b.Jobs(config)
+        job = {'status':'interrupted', 'data':data, 'checkpoints':checkpoints[:2]}
+        jobs._recover_partial(job)
+        result = job['result']
+        self.assertEqual(result['reason'], 'interrupted')
+        self.assertEqual(result['forceField'], data['forceField'])
+        self.assertEqual(result['fixedAtoms'], [0])
+        self.assertEqual(result['images'][0][0], data['images'][0][0])
+        self.assertEqual(result['images'][0], checkpoints[1]['positions'])
+
+        # An existing checksum-protected history record may predate this result field.
+        with tempfile.TemporaryDirectory() as directory:
+            identifier = 'a' * 32
+            path = Path(directory) / f'{identifier}.json'
+            old_result = {key:value for key,value in result.items() if key != 'forceField'}
+            b.Jobs._atomic_record(path, {'schema':'molecule-job-history/1', 'id':identifier,
+                                       'status':'interrupted', 'data':data, 'result':old_result})
+            jobs = b.Jobs({**config, 'historyDir':directory})
+            self.assertEqual(jobs.get(identifier)['result']['forceField'], data['forceField'])
+            self.assertNotIn('forceField', b.Jobs._read_record(path)['result'])
 
 
 if __name__=='__main__':

@@ -5204,6 +5204,7 @@ def lock_history_directory(directory):
 
 class Jobs:
     TERMINAL = ('completed', 'cancelled', 'error', 'interrupted')
+    PARTIAL_REASONS = {'cancelled':'cancelled', 'interrupted':'interrupted'}
     SAVED_KEYS = ('id', 'status', 'progress', 'result', 'error', 'data', 'createdAt', 'updatedAt',
                   'parentId', 'resumeKind', 'archived', 'configFingerprint', 'checkpoints',
                   'bandCheckpoint', 'structureCheckpoint', 'diagnosticsHistory', 'calculationProvenance', 'method', 'engine', '_storageSeconds')
@@ -5245,6 +5246,10 @@ class Jobs:
         saved=self._read_record(path)
         if saved.get('schema')!='molecule-job-history/1' or saved.get('id')!=path.stem or not isinstance(saved.get('data'),dict):
             raise ValueError('history format')
+        field = saved['data'].get('forceField')
+        if field is not None and isinstance(saved.get('result'), dict) and 'forceField' not in saved['result']:
+            # Older partial RDKit minima omitted the immutable input topology.
+            saved['result']['forceField'] = copy.deepcopy(field)
         if 'journalBytes' in saved:
             end=saved['journalBytes']
             if type(end) is not int or end<0:raise ValueError('history journal')
@@ -5539,7 +5544,8 @@ class Jobs:
             while job['status'] == 'running':
                 if time.monotonic()-job['started'] > self.config['jobTimeout']:
                     with self.lock:
-                        job['status'], job['error'], job['terminalStatus'] = 'stopping', '計算時間の上限に達しました。', 'error'
+                        if job['status'] == 'running':
+                            job['status'], job['error'], job['terminalStatus'] = 'stopping', '計算時間の上限に達しました。', 'error'
                     break
                 try:
                     item = job['queue'].get(timeout=.2)
@@ -5552,7 +5558,8 @@ class Jobs:
                 except queue.Empty:
                     if not job['process'].is_alive():
                         with self.lock:
-                            job['status'], job['error'], job['terminalStatus'] = 'stopping', '計算プロセスが終了しました。エンジンの導入状態を確認してください。', 'error'
+                            if job['status'] == 'running':
+                                job['status'], job['error'], job['terminalStatus'] = 'stopping', '計算プロセスが終了しました。エンジンの導入状態を確認してください。', 'error'
                         break
                     continue
                 with self.lock:
@@ -5618,7 +5625,7 @@ class Jobs:
             job['result'] = self.partial_structure(job)
         elif job['data']['mode'] == 'md' and job.get('checkpoints'):
             data = job['data']
-            reason = {'cancelled':'cancelled', 'interrupted':'interrupted'}.get(job['status'], 'failed')
+            reason = self.PARTIAL_REASONS.get(job['status'], 'failed')
             result = md_result(data, job['checkpoints'], reason)
             identity = {'data':data, 'identity':job.get('configFingerprint') or calculation_identity(data, self.config)}
             job['result'] = dict(result, symbols=data['symbols'], cell=result.get('cell', data['cell']), charge=data['charge'],
@@ -5629,7 +5636,7 @@ class Jobs:
                 job['result']['atomIds'] = data['atomIds']
         elif job['data']['mode'] == 'dsafir' and len(job.get('checkpoints', [])) >= 2:
             data = job['data']
-            reason = {'cancelled':'cancelled', 'interrupted':'interrupted'}.get(job['status'], 'failed')
+            reason = self.PARTIAL_REASONS.get(job['status'], 'failed')
             result = dsafir_result(data, job['checkpoints'], reason)
             identity = {'data':data, 'identity':job.get('configFingerprint') or calculation_identity(data, self.config)}
             job['result'] = dict(result, symbols=data['symbols'], cell=data['cell'], charge=data['charge'],
@@ -5658,12 +5665,12 @@ class Jobs:
             result['evaluations'] = max(result['evaluations'], latest.get('evaluations', 0))
             if 'optimizerState' in result:
                 result['optimizerState']['scfStepRetries'] = result['scfStepRetries']
+        reason = self.PARTIAL_REASONS.get(job['status'], 'failed')
         if 'structureCheckpoint' in job and 'vibrations' in data:
-            result['vibrations'] = {'status':'cancelled' if job['status']=='cancelled' else 'failed',
+            result['vibrations'] = {'status':reason,
                                     'error':job.get('error', '振動解析を中止しました。構造の結果は保持しています。')}
         else:
-            result.update(converged=False, reason='cancelled' if job['status']=='cancelled' else 'interrupted' if job['status']=='interrupted' else 'failed',
-                          maxTangentialStep=None, error=job.get('error'))
+            result.update(converged=False, reason=reason, maxTangentialStep=None, error=job.get('error'))
             result.setdefault('history', [])
         result['conditionId'] = hashlib.sha256(json.dumps({'data':data, 'identity':job.get('configFingerprint') or calculation_identity(data, self.config)}, sort_keys=True).encode()).hexdigest()
         result.update(mode=data['mode'], symbols=data['symbols'], cell=result.get('cell',data['cell']), charge=data['charge'], multiplicity=data['multiplicity'],
@@ -5682,13 +5689,14 @@ class Jobs:
         last = frames[-1]
         return dict(mode=data['mode'], optimizer=data.get('optimizer','fire'), **self._record_identity(job),
             fixedAtoms=data.get('fixedAtoms', []),
+            **({'forceField':copy.deepcopy(data['forceField'])} if 'forceField' in data else {}),
             **{k:copy.deepcopy(last[k]) for k in ('internalConstraints','groupConstraints','constraintProjection','optimizerState','fixedComponents','rigidGroups','rigidGroupImages') if k in last},
             **({'atomIds':data['atomIds']} if 'atomIds' in data else {}),
             symbols=data['symbols'], cell=last.get('cell',data['cell']), charge=data['charge'], multiplicity=data['multiplicity'],
             **{k:copy.deepcopy(last[k]) for k in ('cells','stresses','cellOptimization','stressResidual','enthalpies') if k in last},
             images=[last['positions']], energies=[last['energy']], forces=[last['force']],
             imageFmax=[last['fmax']], effectiveFmax=last['fmax'], steps=len(frames)-1, evaluations=len(frames),
-            converged=False, reason='cancelled' if job['status']=='cancelled' else 'failed', error=job.get('error'),
+            converged=False, reason=self.PARTIAL_REASONS.get(job['status'], 'failed'), error=job.get('error'),
             climbingImage=None, maxTangentialStep=None,
             trajectory={'images':[p['positions'] for p in frames], 'energies':[p['energy'] for p in frames], **({'cells':[p['cell'] for p in frames]} if 'cellOptimization' in last else {}), **checkpoint_components(frames)},
             **checkpoint_components([last]),
@@ -5710,7 +5718,7 @@ class Jobs:
             biasedEnergies=[e+b for e,b in zip(energies,biases)], forces=[p['force'] for p in frames],
             imageFmax=[p['fmax'] for p in frames], physicalFmax=[p['physicalFmax'] for p in frames],
             effectiveFmax=frames[-1]['fmax'], steps=len(frames)-1, evaluations=len(frames),
-            converged=False, reason='cancelled' if job['status']=='cancelled' else 'failed',
+            converged=False, reason=self.PARTIAL_REASONS.get(job['status'], 'failed'),
             error=job.get('error'), validation='biased-trajectory-not-ts',
             history=copy.deepcopy(job.get('diagnosticsHistory', [])),
             conditionId=hashlib.sha256(json.dumps({'data':data, 'identity':job.get('configFingerprint') or calculation_identity(data, self.config)}, sort_keys=True).encode()).hexdigest(),

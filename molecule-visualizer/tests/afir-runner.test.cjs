@@ -36,6 +36,27 @@ test('10000-step jobs retain the budget in transport and old bridges get an upda
  link.info.maxAFIRSteps=10000;await MV.AFIRRunner.run(j,()=>{});
  assert.equal(calls[0].body.maxSteps,10000);assert.equal(calls[0].body.afir.maxSteps,10000);
 });
+test('AFIR service interruption is terminal with or without an evaluated partial trajectory',async()=>{
+ const MV=boot(),link={url:'http://127.0.0.1:8766',info:{modes:['afir'],maxAFIRSteps:10000}};
+ MV.EngineUI.getConnection=()=>link;
+ MV.EngineUI.request=async()=>({id:'a'.repeat(32)});
+ for(const reason of ['interrupted','failed',null]){
+   const {j,r}=sample();let polls=0;
+   const partial=reason?{...r,reason,error:'サービスが終了しました。'}:null;
+   MV.EngineUI.pollJob=async()=>{assert.equal(++polls,1,'an interrupted job must not be polled again');return {status:'interrupted',result:partial};};
+   const returned=await MV.AFIRRunner.run(j,()=>{});
+   if(partial){
+     assert.equal(returned.reason,'interrupted');assert.equal(returned.converged,false);
+     assert.equal(returned.images,r.images);assert.equal(returned.biasEnergies,r.biasEnergies);
+   }else{
+     assert.equal(returned,null);assert.equal(j.terminalStatus,'interrupted');
+   }
+ }
+ const {j,r}=sample();
+ MV.EngineUI.pollJob=async()=>({status:'interrupted',result:{...r,reason:'converged',converged:true}});
+ await assert.rejects(()=>MV.AFIRRunner.run(j,()=>{}),/停止状態が一致しません/);
+ assert.throws(()=>MV.AFIRRunner.validateResult({...r,reason:'interrupted',converged:true},j),/検証状態/);
+});
 test('optimization history acceptance rejects mismatched endpoints, step counts, energies and incomplete new-bridge results',()=>{
  const MV=boot(),j={frames:[{}],data:{mode:'optimize',maxSteps:2,symbols:['He'],cell:null,images:[[[0,0,0]]]},connection:{info:{optimizationTrajectory:1}}};
  const r={mode:'optimize',steps:2,symbols:['He'],cell:null,units:{energy:'eV',length:'angstrom'},images:[[[.2,0,0]]],energies:[2],effectiveFmax:1,imageFmax:[1],trajectory:{images:[[[0,0,0]],[[.1,0,0]],[[.2,0,0]]],energies:[0,1,2]}};

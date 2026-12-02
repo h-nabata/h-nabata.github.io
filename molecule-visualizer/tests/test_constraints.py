@@ -73,9 +73,12 @@ class FixedAtoms(unittest.TestCase):
             self.assertAlmostEqual(r['imageFmax'][k],np.linalg.norm((force+artificial)[1]),places=12)
             self.assertAlmostEqual(r['biasedEnergies'][k],energy+bias,places=12)
             self.assertGreater(r['physicalFmax'][k],10)
-        partial=b.Jobs(CONFIG).partial_afir({'data':data,'checkpoints':[p['checkpoint'] for p in points][:2],'status':'cancelled'})
-        self.assertEqual(partial['fixedAtoms'],[0,2]);self.assertFalse(partial['converged'])
-        np.testing.assert_array_equal(np.array(partial['images'])[:,[0,2]],np.array(r['images'])[:2,[0,2]])
+        for status, reason in [('cancelled', 'cancelled'), ('interrupted', 'interrupted'), ('error', 'failed')]:
+            with self.subTest(status=status):
+                partial=b.Jobs(CONFIG).partial_afir({'data':data,'checkpoints':[p['checkpoint'] for p in points][:2],'status':status})
+                self.assertEqual(partial['fixedAtoms'],[0,2]);self.assertFalse(partial['converged'])
+                self.assertEqual(partial['reason'],reason)
+                np.testing.assert_array_equal(np.array(partial['images'])[:,[0,2]],np.array(r['images'])[:2,[0,2]])
 
     def test_real_tblite_fixed_water_min_and_afir(self):
         for optimizer in ['fire','lbfgs','bfgs','afir']:

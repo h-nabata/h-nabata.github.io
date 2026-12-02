@@ -5,6 +5,32 @@ for(const name of ['model','bonding','geometry','io','molfile','periodic','forma
 const {Formats:F,IO,Model:M}=ctx.window.MoleculeVisualizer;
 const parse=(s,f='auto',name='')=>F.parse(s,f,{filename:name}),plain=x=>JSON.parse(JSON.stringify(x)),close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b),frames=s=>s.metadata.trajectory||[s];
 const file=(name,text)=>({name,size:Buffer.byteLength(text),arrayBuffer:async()=>Uint8Array.from(Buffer.from(text)).buffer});
+test('auto import distinguishes XYZ comments and POSCAR titles from format markers',()=>{
+ const first='2\nCARTESIAN COORDINATES (ANGSTROEM) V3000\nH 0 0 0\nH 0 0 .74\n';
+ const second='2\n# Geometry of EQ 2\nH 0 0 0\nH 0 0 1\n';
+ const trajectory=parse(first+second);
+ assert.equal(trajectory.metadata.sourceFormat,'xyz');
+ assert.equal(trajectory.metadata.title,'CARTESIAN COORDINATES (ANGSTROEM) V3000');
+ assert.equal(frames(trajectory)[1].metadata.title,'# Geometry of EQ 2');
+ const poscar=fixture.poscar.replace(/^[^\n]*/,'Copied from V3000');
+ assert.equal(parse(poscar).metadata.sourceFormat,'poscar');
+ assert.equal(parse(IO.stateToMolText(trajectory,'V3000')).metadata.sourceFormat,'mol');
+ assert.equal(parse(IO.stateToSDFText(trajectory)).metadata.sourceFormat,'sdf');
+});
+test('loading multiple V3000 files keeps stereogroups attached to the common atom IDs',async()=>{
+ const make=(distance,title)=>{
+   const s=IO.parseXYZToState(`5\n${title}\nC 0 0 0\nF ${distance} 0 0\nCl -.6 -1.7 0\nBr -.6 .9 -1.65\nH -.4 .45 .85\n`);
+   s.atoms[0].mol={props:{CFG:'1'}};
+   s.metadata.stereoGroups=[{type:'MDLV30/STEREL1',atomIds:[s.atoms[0].id]}];
+   return IO.stateToMolText(s,'V3000');
+ };
+ const s=await F.readFiles([file('first.mol',make(1.3,'first')),file('second.mol',make(1.4,'second'))]);
+ const [first,second]=frames(s);
+ assert.equal(second.atoms[0].id,first.atoms[0].id);
+ assert.equal(second.metadata.stereoGroups[0].atomIds[0],second.atoms[0].id);
+ const exported=IO.parseMolToState(IO.stateToMolText(second,'V3000'));
+ assert.equal(exported.metadata.stereoGroups[0].atomIds[0],exported.atoms[0].id);
+});
 test('GRRM direct COM: two endpoints, one shared frozen block, options excluded',()=>{
  const s=parse(fixture.grrm,'auto','reaction.com'),f=frames(s);assert.equal(s.metadata.sourceFormat,'grrm');assert.equal(f.length,2);
  for(const x of f){assert.equal(x.atoms.length,3);assert.deepEqual(plain(x.atoms.map(a=>a.element)),['H','H','He']);assert.equal(x.metadata.totalCharge,0);assert.equal(x.metadata.multiplicity,1);assert.deepEqual(plain(x.metadata.constraints.fixedAtomIds),[x.atoms[2].id]);}

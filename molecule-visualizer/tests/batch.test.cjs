@@ -40,6 +40,13 @@ test('cancel prevents remaining jobs and unknown transport failures never advanc
  await assert.rejects(()=>B.run(next,async()=>{calls++;throw Error('connection lost');},()=>false,()=>{}),/connection lost/);
  assert.equal(calls,1);assert.equal(next[0].status,'unknown');assert.equal(next[1].status,'waiting');
 });
+test('a service interruption retains the partial optimization and stops submitting inputs',async()=>{
+ const entries=[0,1,2].map(()=>({status:'waiting'}));
+ const result={energies:[-99]};
+ await B.run(entries,async(_entry,index)=>index===0?{status:'converged',result:{energies:[-1]}}:{status:'interrupted',result},()=>false,()=>{});
+ assert.deepEqual(entries.map(e=>e.status),['converged','interrupted','not_run']);
+ assert.equal(entries[1].result,result);assert.equal(B.minimum(entries),-1);
+});
 test('batch preserves whole-atom and fractional constraints when frame-local IDs differ',()=>{
  const first=IO.parseXYZToState(water), second=IO.parseXYZToState(other);
  second.atoms.forEach((atom,i)=>{atom.id='input-'+i;});

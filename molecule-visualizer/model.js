@@ -52,6 +52,47 @@
     }
   }
 
+  const vectorColumns = new Set(['force', 'forces', 'vel', 'velocity', 'velocities', 'velo', 'momenta']);
+
+  function rotateCartesianLocks(locked, rotation) {
+    if (!Array.isArray(locked) || locked.length !== 3 || !locked.every(flag => typeof flag === 'boolean')) {
+      throw Error('方向固定の設定が不正です。拘束一覧で指定を確認してください。');
+    }
+    return rotation.map(row => {
+      const mapped = locked.filter((_, i) => Math.abs(row[i]) > 1e-10);
+      if (mapped.some(flag => flag !== mapped[0])) {
+        throw Error('回転後のCartesian方向固定をX・Y・Zの組合せで表せません。該当する方向固定を解除してから回転してください。');
+      }
+      return mapped[0];
+    });
+  }
+
+  // Call this with new atom objects and a new metadata object, before applying a rigid rotation.
+  function rotateCartesianProperties(atoms, metadata, rotation) {
+    const fixed = metadata.optimization?.fixedComponents;
+    if (fixed?.length) {
+      const fixedComponents = fixed.map(row => row.enabled === false || row.basis === 'fractional'
+        ? row
+        : {...row, axes: rotateCartesianLocks(row.axes, rotation)});
+      metadata.optimization = {...metadata.optimization, fixedComponents};
+    }
+    for (const atom of atoms) {
+      if (!metadata.selectiveImported && metadata.sourceFormat === 'espresso' && atom.selective) {
+        atom.selective = rotateCartesianLocks(atom.selective.map(flag => flag.toUpperCase() === 'F'), rotation)
+          .map(locked => locked ? 'F' : 'T');
+      }
+      if (!atom.xyzExtras) continue;
+      for (const [name, column] of Object.entries(atom.xyzExtras)) {
+        if (!vectorColumns.has(name.toLowerCase()) || column.type !== 'R' || column.values.length !== 3) continue;
+        const vector = column.values.map(value => Number(String(value).replace(/[dD]/g, 'e')));
+        if (!vector.every(Number.isFinite)) throw Error('拡張XYZのベクトル列に有限でない値があります。');
+        const values = rotation.map(row => row.reduce((sum, x, i) => sum + x * vector[i], 0));
+        if (!values.every(Number.isFinite)) throw Error('変換後の拡張XYZのベクトル列が有限でありません。');
+        atom.xyzExtras = {...atom.xyzExtras, [name]: {...column, values: values.map(String)}};
+      }
+    }
+  }
+
   function createAtom(data) {
     const atom = {
       id: data.id || nextId("a", "atom"),
@@ -282,6 +323,7 @@
     MAX_MACROMOLECULE_ATOMS,
     createAtom,
     checkPathOrder,
+    rotateCartesianProperties,
     requireFullOccupancy,
     createBond,
     createState,

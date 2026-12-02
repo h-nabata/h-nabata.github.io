@@ -98,6 +98,68 @@ function checkPyridine(state) {
   assert.equal(state.bonds.length, 11);
 }
 
+function checkSulfonicAcid(state) {
+  const elements = {};
+  for (const {element, charge} of state.atoms) {
+    elements[element] = (elements[element] ?? 0) + 1;
+    assert.equal(charge, 0, 'neutral ethanesulfonic acid should retain its formal charges');
+  }
+  assert.deepEqual(elements, {C: 2, S: 1, O: 3, H: 6});
+  const symbols = new Map(state.atoms.map(atom => [atom.id,atom.element]));
+  assert.equal(state.bonds.filter(bond => bond.map(id=>symbols.get(id)).sort().join('')==='HO').length, 1);
+}
+
+async function checkSingleSMILESEntry(page) {
+  const project = () => page.evaluate(() => MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState()));
+  const before = await project();
+  for (const [input, expected] of [['CCO>>CC=O','分子を単独のSMILES'], ['CCO\nCC=O','SMILESを1行だけ']]) {
+    await page.locator('#smilesText').fill(input);
+    await page.locator('#chemSmilesTo3D').click();
+    await page.waitForFunction(() => !document.querySelector('#chemDialog').open || document.querySelector('#chemMessage').classList.contains('error'));
+    assert.equal(await page.locator('#chemDialog').evaluate(dialog => dialog.open), true);
+    const message = await page.locator('#chemMessage').textContent();
+    assert.ok(message.includes(expected), message);
+    assert.equal(await project(), before);
+  }
+  await page.locator('#smilesText').fill('CCO.O');
+  await page.locator('#chemSmilesTo3D').click();
+  await page.waitForFunction(() => !document.querySelector('#chemDialog').open || document.querySelector('#chemMessage').classList.contains('error'));
+  assert.equal(await page.locator('#chemDialog').evaluate(dialog => dialog.open), false, await page.locator('#chemMessage').textContent());
+  assert.equal(await page.evaluate(() => MoleculeVisualizer.App.getState().atoms.length), 12);
+  await clickWorkspaceCommand(page, '#btnKetcher');
+}
+
+async function rejectAlteredBondOrder(browser) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 950 } });
+  try {
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(url);
+    await clickWorkspaceCommand(page, '#btnKetcher');
+    await checkSingleSMILESEntry(page);
+    await page.locator('#smilesText').fill('C=C');
+    await page.locator('#chemReadSmiles').click();
+    await page.waitForFunction(() => document.querySelector('#chemMessage').textContent.includes('SMILESを描画'));
+    const { wrongProduct, before } = await page.evaluate(async () => {
+      const { DrawingEditors, IO, App } = MoleculeVisualizer;
+      const editor = await DrawingEditors.get('ketcher');
+      const drawing = IO.parseMolToState(await editor.save('mol'));
+      drawing.bonds[0].order = 1;
+      return { wrongProduct: IO.stateToMolText(drawing, 'V2000'), before: IO.stateToProjectText(App.getState()) };
+    });
+    await page.route(/\/chem-worker\.js\?/, route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `self.onmessage = () => self.postMessage({result: ${JSON.stringify(wrongProduct)}});`
+    }));
+    await page.locator('#chemTo3D').click();
+    await page.waitForFunction(() => !document.querySelector('#chemDialog').open || document.querySelector('#chemMessage').classList.contains('error'));
+    assert.equal(await page.locator('#chemDialog').evaluate(dialog => dialog.open), true);
+    assert.match(await page.locator('#chemMessage').textContent(), /元の原子や結合を確認できない/);
+    assert.equal(await page.evaluate(() => MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState())), before);
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -109,8 +171,15 @@ async function run() {
       checkLactate(await generate(browser, editor, mappedLactate));
     }
     checkPyridine(await generate(browser, 'ketcher', 'c1ccncc1'));
+    for (const editor of ['ketcher', 'reshiki']) {
+      checkSulfonicAcid(await generate(browser, editor, 'CCS(=O)(=O)O'));
+    }
+    await rejectAlteredBondOrder(browser);
     console.log('Local 3D generation preserves isotope, charge, atom maps and tetrahedral configuration from both editors and direct SMILES.');
     console.log('Ketcher pyridine 3D generation produces closed-shell C5H5N.');
+    console.log('Both editors generate neutral ethanesulfonic acid C2H6O3S with its O–H bond.');
+    console.log('Direct 3D generation accepts a single disconnected SMILES entry and rejects reactions or multiple entries.');
+    console.log('A generated bond-order mismatch leaves the previous 3D model intact.');
   } finally {
     await browser.close();
   }

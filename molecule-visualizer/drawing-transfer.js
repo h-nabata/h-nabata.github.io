@@ -53,8 +53,9 @@
   }
 
   const sorted = items => [...items].sort().join('\n');
-  const atomLabel = atom => [atom.element, atom.charge, Number(atom.mol?.props?.MASS || 0),
-    Number(atom.mol?.props?.RAD || 0), Number(atom.mol?.map || 0)].join(':');
+  const chemicalLabel = atom => [atom.element, atom.charge, Number(atom.mol?.props?.MASS || 0),
+    Number(atom.mol?.props?.RAD || 0)].join(':');
+  const atomLabel = atom => `${chemicalLabel(atom)}:${Number(atom.mol?.map || 0)}`;
 
   function checkMappings(states, expected) {
     const actual = states.flatMap(state => state.atoms.map(atom => atom.mol?.map).filter(value => value > 0));
@@ -154,23 +155,35 @@
     return sorted(signatures.slice(0,source.records.length)) === sorted(signatures.slice(source.records.length));
   }
 
-  function keep3DMetadata(source, target) {
-    const groups = source.metadata.stereoGroups ?? [];
-    const needsMapping = source.atoms.some(atom => atom.mol?.map);
-    if (!groups.length && !needsMapping) return;
+  function bondsAmong(atoms, bonds) {
+    const order = new Map(atoms.map((atom,index)=>[atom.id,index]));
+    return new Map(bonds.filter(bond=>order.has(bond.atom1)&&order.has(bond.atom2)).map(bond=>[
+      [order.get(bond.atom1),order.get(bond.atom2)].sort((a,b)=>a-b).join(':'), bond
+    ]));
+  }
 
+  function preservesBonds(source, target, reference) {
+    const expected = bondsAmong(source.atoms, source.bonds);
+    const generated = bondsAmong(reference, target.bonds);
+    return expected.size === generated.size && [...expected].every(([pair,bond])=>{
+      const next = generated.get(pair);
+      if (!next || next.type !== bond.type) return false;
+      if (bond.order === next.order) return true;
+      const [lower,higher] = [bond.order,next.order].sort((a,b)=>a-b);
+      // An aromatic order may be serialized as alternating single and double bonds.
+      return higher === 4 && (lower === 1 || lower === 2);
+    });
+  }
+
+  function keep3DMetadata(source, target) {
     const n = source.atoms.length;
     const reference = target.atoms.slice(0,n);
-    const label = atom => [atom.element,atom.charge,Number(atom.mol?.props?.MASS || 0)].join(':');
-    const bondPairs = (atoms,bonds) => {
-      const order = new Map(atoms.map((atom,index)=>[atom.id,index]));
-      return sorted(bonds.filter(bond=>order.has(bond.atom1)&&order.has(bond.atom2))
-        .map(bond=>[order.get(bond.atom1),order.get(bond.atom2)].sort((a,b)=>a-b).join(':')));
-    };
-    if (reference.length !== n || source.atoms.some((atom,index)=>label(atom) !== label(reference[index])) ||
-        bondPairs(source.atoms,source.bonds) !== bondPairs(reference,target.bonds)) {
-      throw Error('3D生成後の原子対応を確認できないため、構造を適用しませんでした。');
+    if (reference.length !== n || source.atoms.some((atom,index)=>chemicalLabel(atom) !== chemicalLabel(reference[index])) ||
+        target.atoms.slice(n).some(atom=>chemicalLabel(atom) !== 'H:0:0:0') || !preservesBonds(source,target,reference)) {
+      throw Error('3D生成後に元の原子や結合を確認できないため、構造を適用しませんでした。');
     }
+    const groups = source.metadata.stereoGroups ?? [];
+    if (!groups.length && !source.atoms.some(atom => atom.mol?.map)) return;
     const targetIds = new Map();
     source.atoms.forEach((atom,index)=>{
       const next = reference[index];

@@ -229,7 +229,7 @@
     this.cameraDistance=height/Math.max(1,Math.min(width,height))*Math.max(4.2,span*1.15)/(2*Math.tan(fov*Math.PI/360));
     const atoms = this.state.atoms || [];
     if (atoms.length === 0) {
-      this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;
+      this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;this.cartoonBackbone=null;
       if(MV.OrbitalsUI?.getMesh(this.state))MV.OrbitalsUI.draw(this,center,scale,width,height);
       else this.drawEmpty(width, height);
       if(this.state?.viewSettings.showAxes)this.drawAxes(center,scale,width,height);
@@ -273,6 +273,7 @@
     const cartoonMode = this.state.viewSettings.cartoonMode || 'overlay';
     const cartoon = cartoonMode !== 'off' ? MV.Cartoon?.prepare(atoms) : null;
     const backbone = cartoonMode === 'backbone' ? cartoon?.backboneIds : null;
+    this.cartoonBackbone = backbone;
     MV.OrbitalsUI?.draw(this,center,scale,width,height);
     if(style!=='vdw'){
       const alpha=opacity(bondOpacity);
@@ -634,12 +635,23 @@
 
   Renderer3DMol.prototype.pickAtom = function (x, y) {
     if(this.drawRequest!==null)this.draw();
-    let hit=null;
+    const {style,atomOpacity}=this.state?.viewSettings||{};
+    const drawSpheres=drawsAtomSpheres(style)&&opacity(atomOpacity)>0;
+    let sphere=null, point=null, pointDistance=Infinity;
     for(const pa of this.projectedAtoms){
-      const dx=x-pa.x,dy=y-pa.y,r=Math.max(10,pa.radius+3);
-      if(dx*dx+dy*dy<=r*r&&(!hit||pa.z>hit.z))hit=pa;
+      const d2=(x-pa.x)**2+(y-pa.y)**2;
+      const painted=drawSpheres&&!this.cartoonBackbone?.has(pa.atom.id);
+      const reach=painted?Math.max(10,pa.radius+3):10;
+      if(d2>reach*reach)continue;
+      if(painted&&d2<=pa.radius*pa.radius){
+        if(!sphere||pa.z>sphere.z)sphere=pa;
+      }else if(d2<pointDistance||(d2===pointDistance&&pa.z>point.z)){
+        point=pa;
+        pointDistance=d2;
+      }
     }
-    return hit?hit.atom:null;
+    if(point && (!sphere || pointDistance<(x-sphere.x)**2+(y-sphere.y)**2))return point.atom;
+    return sphere?.atom||null;
   };
 
   Renderer3DMol.prototype.pickBond = function (x, y) {

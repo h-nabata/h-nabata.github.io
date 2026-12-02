@@ -69,7 +69,7 @@
       try{Object.assign(entry,await execute(entry,i));}
       catch(error){entry.status='unknown';entry.error=error.message;throw error;}
       finally{update();}
-      if(entry.status==='cancelled')break;
+      if(entry.status==='cancelled'||entry.status==='interrupted')break;
     }
     entries.filter(e=>e.status==='waiting').forEach(e=>{e.status='not_run';});update();
   }

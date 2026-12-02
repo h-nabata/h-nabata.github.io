@@ -87,6 +87,7 @@ class PersistentHistory(unittest.TestCase):
             restored = b.Jobs(config)
             public = restored.get(job['id'])
             self.assertEqual(public['status'], 'interrupted')
+            self.assertEqual(public['result']['reason'], 'interrupted')
             self.assertEqual(public['result']['images'], result['images'])
             self.assertEqual(public['result']['trajectory'], result['trajectory'])
             with patch.object(restored, '_launch_next'):

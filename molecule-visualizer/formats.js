@@ -278,7 +278,7 @@
     const s=make(atoms,title,format);s.metadata.totalCharge=Number(charge);s.metadata.multiplicity=Number(multiplicity);s.metadata.importWarnings=['座標・電荷・多重度を読み込みました。計算条件は実行・適用しません。'];return s;
   }
   function detect(text){
-    if(text.trim().startsWith('{'))return 'json';if(/^\$\$\$\$/m.test(text))return 'sdf';if(/V[23]000/.test(text))return 'mol';if(/@<TRIPOS>MOLECULE/.test(text))return 'mol2';if(/^\s*data_/im.test(text)&&/^\s*_atom_site[_.]/im.test(text))return 'cif';if(/^(ATOM  |HETATM|HEADER|CRYST1)/m.test(text))return 'pdb';if(/^\s*\*\s*xyz/im.test(text))return 'orca';if(/^\s*#/m.test(text)&&!text.trim().startsWith('#\\#CIF'))return 'gaussian';
+    if(text.trim().startsWith('{'))return 'json';const ct=IO.detectCTFile(text);if(ct)return ct;if(/@<TRIPOS>MOLECULE/.test(text))return 'mol2';if(/^\s*data_/im.test(text)&&/^\s*_atom_site[_.]/im.test(text))return 'cif';if(/^(ATOM  |HETATM|HEADER|CRYST1)/m.test(text))return 'pdb';if(/^\s*\*\s*xyz/im.test(text))return 'orca';if(/^\s*#/m.test(text)&&!text.trim().startsWith('#\\#CIF'))return 'gaussian';
     const l=text.trimStart().split('\n');if(/^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(l[1]||'')&&!/^\d+\s*$/.test(l[0]))return 'poscar';return 'xyz';
   }
   function parse(text,format='auto'){

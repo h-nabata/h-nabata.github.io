@@ -22,6 +22,29 @@ test('TV editor round trip with both header counts, Unicode whitespace, and tria
  P.lowerTriangular(s);const v=s.metadata.cell.vectors;close(v[0][1],0);close(v[0][2],0);close(v[1][2],0);P.fractional(P.xyz(s.atoms[0]),s.metadata.cell).forEach((x,i)=>close(x,before[i]));close(Math.hypot(...P.xyz(s.atoms[0]).map((x,i)=>x-P.xyz(s.atoms[1])[i])),d);
 });
 
+test('lowering the cell rotates Cartesian restraints and vectors, preserving fractional locks and undo',()=>{
+  const text='2\nLattice="0 4 0 -5 1 0 2 3 6" pbc="T T F" Properties=species:S:1:pos:R:3:force:R:3:vel:R:3:move_mask:L:3:mv_fractional_move:L:3\n'
+    +'H 1 2 3 1 2 3 4 5 6 F T T T T T\nH 2 4 3 0 0 0 0 0 0 T T T T F T\n';
+  const state=IO.parseXYZToState(text), History=context.window.MoleculeVisualizer.History, history=new History();
+  state.metadata.externalCalculation={energyEV:-2};
+  const original=IO.stateToProjectText(state);
+  history.push('lower triangular cell',state);
+  P.lowerTriangular(state);
+  assert.deepEqual(Array.from(state.metadata.optimization.fixedComponents, row=>Array.from(row.axes)),[[false,true,false],[false,true,false]]);
+  assert.deepEqual(Array.from(state.atoms[0].xyzExtras.force.values, Number),[2,-1,3]);
+  assert.deepEqual(Array.from(state.atoms[0].xyzExtras.vel.values, Number),[5,-4,6]);
+  assert.deepEqual(Array.from(state.metadata.cell.pbc),[true,true,false]);
+  assert.equal(state.metadata.externalCalculation,undefined);
+  assert.equal(IO.stateToProjectText(history.undo(state)),original);
+});
+
+test('lowering the cell refuses an oblique Cartesian restraint before changing the input',()=>{
+  const state=IO.parseXYZToState('1\nLattice="3 4 0 -5 1 0 0 0 6" Properties=species:S:1:pos:R:3:move_mask:L:3\nH 1 2 3 F T T\n');
+  const original=IO.stateToProjectText(state);
+  assert.throws(()=>P.lowerTriangular(state),/Cartesian方向固定/);
+  assert.equal(IO.stateToProjectText(state),original);
+});
+
 test('XYZ editor aligns atom and TV decimals and preserves numeric precision',()=>{
  const input='3\nSlab Lattice="7.5 0 0 1.2 6.23456789012345 0 .000000000000123 0 12.1" pbc="T T F" Properties=species:S:1:pos:R:3:tag:I:1\n'
    +'Cl -123.45678901234567 1.2e-20 2.34 1\nO 3.25 -1.23456789 0 2\nH 0 14.125 -0.05 3\n';

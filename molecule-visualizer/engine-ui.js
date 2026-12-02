@@ -8,7 +8,7 @@
   const bandModes=['neb','cineb','lup'];
   const modeSettings=new Map(),relaxFields=['engineSteps','engineFmax','engineMove','engineSpring','engineClimb','engineEndpointMode','enginePathOptimizer'];
   const fingerprint=s=>JSON.stringify([s.atoms,s.bonds,s.metadata]);
-  const dirty=()=>/未適用|編集中/.test($('xyzEditStatus').textContent);
+  const dirty=()=>app().hasCoordinateDraft();
   const message=text=>{$('engineMessage').textContent=text;};
   const modeText={md:'分子動力学（MD）',dsafir:'DS-AFIR',evaluate:'エネルギー・力の評価',optimize:'単一構造の最適化',perpendicular:'接線に直交する緩和',neb:'NEB',cineb:'CI-NEB',lup:'LUP系（String / CI-String）',ts:'Sella TS最適化',vibrations:'振動解析',irc:'IRC',scan:'緩和スキャン',afir:'AFIR-MIN'};
   function methodLabel(data){
@@ -19,6 +19,9 @@
     const url=new URL(value);
     if(!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||url.username||url.password||url.search||url.hash||!['','/'].includes(url.pathname))throw Error('接続先は http://127.0.0.1:8766 など、このPCのlocalhost URLにしてください。');
     return url.origin;
+  }
+  function withTerminationReason(result,status){
+    return status==='interrupted'&&result.reason==='failed'&&result.converged===false?{...result,reason:'interrupted'}:result;
   }
   async function pollJob(j,live){
     const compact=j.connection.info?.compactPolling===1;
@@ -621,7 +624,7 @@
         (canApplyDSPath(r)?'':'経路全体の適用には構造が多いため、「構造列を保存・抽出」でノードを選んでください。'));
       return;
     }
-    message((r.reason==='endpoint_not_minimum'?'端点に有意なΓ点虚振動が残ったため、極小点を確認できませんでした。':r.reason==='no_resolved_peak'?'経路方向の極大を確認できませんでした。経路の分解能と物理エネルギーを確認してください。':r.vibrations&&r.vibrations.status!=='completed'?'振動解析は未完了です。構造の結果は保持しています。':r.reason==='failed'?'計算に失敗しました。'+(r.error||''):r.reason==='cancelled'?'計算を中止しました。':'計算が完了しました。')+(r.pathConsistencyWarning?' エネルギー変化が力からの予測を大きく外れました。':'')+' 結果を確認し、構造列の保存・抽出または「結果を構造へ適用」で反映できます。'+(j.data.mode==='optimize'&&!r.trajectory?' 旧bridgeのため最終構造のみです。全ステップの保存にはbridge.pyを更新・再接続して再計算してください。':''));
+    message((r.reason==='interrupted'?'サービス停止前に保存された途中結果を表示しています。':r.reason==='endpoint_not_minimum'?'端点に有意なΓ点虚振動が残ったため、極小点を確認できませんでした。':r.reason==='no_resolved_peak'?'経路方向の極大を確認できませんでした。経路の分解能と物理エネルギーを確認してください。':r.vibrations&&r.vibrations.status!=='completed'?'振動解析は未完了です。構造の結果は保持しています。':r.reason==='failed'?'計算に失敗しました。'+(r.error||''):r.reason==='cancelled'?'計算を中止しました。':'計算が完了しました。')+(r.pathConsistencyWarning?' エネルギー変化が力からの予測を大きく外れました。':'')+' 結果を確認し、構造列の保存・抽出または「結果を構造へ適用」で反映できます。'+(j.data.mode==='optimize'&&!r.trajectory?' 旧bridgeのため最終構造のみです。全ステップの保存にはbridge.pyを更新・再接続して再計算してください。':''));
   }
   function resultSource(r,j){
     if(r.mode==='dsafir'&&!r.dsafir.connected)throw Error('探索点が未接続のため、経路全体の取り込みはできません。途中結果はJSONで保存できます。');
@@ -683,9 +686,9 @@
       while(job===j){
         const live=j.livePreview&&MV.EnergyProfile.following();
         const state=await pollJob(j,live);
-        if(state.status==='completed'||(['cancelled','error','interrupted'].includes(state.status)&&state.result)){showResult(state.result,j);if(state.storageError)message($('engineMessage').textContent+' '+state.storageError);break;}
+        if(state.status==='completed'||(['cancelled','error','interrupted'].includes(state.status)&&state.result)){showResult(withTerminationReason(state.result,state.status),j);if(state.storageError)message($('engineMessage').textContent+' '+state.storageError);break;}
         if(state.status==='error')throw Error(state.error||'計算に失敗しました。');
-        if(['cancelled','interrupted'].includes(state.status)){MV.EnergyProfile.restore();message('計算を中止しました。構造は変更していません。');break;}
+        if(['cancelled','interrupted'].includes(state.status)){MV.EnergyProfile.restore();message(state.status==='interrupted'?'計算サービスが停止し、途中結果を取得できませんでした。':'計算を中止しました。構造は変更していません。');break;}
         if(live&&j.data.mode==='afir'&&state.preview?.positions){
           const p=state.preview;if(Number.isInteger(p.from)&&Number.isInteger(p.next)&&p.from===(j.previewCursor||0)&&Array.isArray(p.energies)&&p.energies.every(Number.isFinite)&&Array.isArray(p.biasEnergies)&&p.biasEnergies.every(Number.isFinite)){
             j.previewEnergies=(j.previewEnergies||[]).concat(p.energies);j.previewBiases=(j.previewBiases||[]).concat(p.biasEnergies);j.previewCursor=p.next;
@@ -732,16 +735,17 @@
         let previewStep=-1;
         while(true){
           const live=j.livePreview&&MV.EnergyProfile.following(),state=await pollJob(j,live);
-          if(['completed','cancelled','error'].includes(state.status)){
+          if(['completed','cancelled','interrupted','error'].includes(state.status)){
             j.id=null;MV.EnergyProfile.finish();
+            const terminalStatus={error:'failed',cancelled:'cancelled',interrupted:'interrupted'}[state.status];
             if(state.result){
               validateResult(state.result,single);
-              const {trajectory,forces,...r}=state.result;
-              if(r.mode!=='optimize'||!['converged','step_limit','cancelled','failed'].includes(r.reason)||r.converged!==(r.reason==='converged'))throw Error('最適化結果の状態が不正です。');
-              return {status:state.status==='error'?'failed':state.status==='cancelled'?'cancelled':r.reason,result:r,error:state.error||r.error||''};
+              const {trajectory,forces,...r}=withTerminationReason(state.result,state.status);
+              if(r.mode!=='optimize'||!['converged','step_limit','cancelled','interrupted','failed'].includes(r.reason)||r.converged!==(r.reason==='converged'))throw Error('最適化結果の状態が不正です。');
+              return {status:terminalStatus??r.reason,result:r,error:state.error||r.error||''};
             }
             if(state.status==='completed')throw Error('最適化結果がありません。');
-            return {status:state.status==='error'?'failed':'cancelled',error:state.error||''};
+            return {status:terminalStatus,error:state.error||''};
           }
           if(!['queued','running','stopping'].includes(state.status))throw Error('計算状態が不正です。');
           const p=state.preview;
@@ -754,7 +758,7 @@
           await new Promise(resolve=>setTimeout(resolve,600));
         }
       },()=>j.cancelRequested,()=>MV.BatchUI.render());
-      message(j.cancelRequested?'一括最適化を中止しました。完了分と取得済みの途中結果を保持しています。':'一括最適化が終了しました。結果表で収束状態とエネルギーを比較できます。');
+      message(entries.some(e=>e.status==='interrupted')?'計算サービスが停止したため、後続の最適化を中止しました。完了分と取得済みの途中結果を保持しています。':j.cancelRequested?'一括最適化を中止しました。完了分と取得済みの途中結果を保持しています。':'一括最適化が終了しました。結果表で収束状態とエネルギーを比較できます。');
     }catch(error){MV.EnergyProfile.restore();message(error.message+(j?.id?' 状態を確認できないため後続の計算を止めました。ローカル側で継続している場合は端末でCtrl+Cを押して停止してください。':''));}
     finally{if(job===j){job=null;MV.EnergyProfile.finish();busy(false);MV.BatchUI.finish();if(!$('batchResult').hidden)MV.CalculationPanel?.completed();}}
   }
@@ -786,9 +790,16 @@
       let next;
       if(updated.length===1&&j.scope==='current'&&j.original.metadata.trajectory){
         next=MV.Model.createState(updated[0]);next.metadata.trajectory=MV.Model.shareTrajectory(j.original.metadata.trajectory);next.metadata.frameIndex=j.original.metadata.frameIndex||0;next.metadata.trajectory[next.metadata.frameIndex]=updated[0];
-      }else{const index=ds?0:Number.isInteger(targetIndex)?targetIndex:j.scope==='all'?j.original.metadata.frameIndex||0:0;next=MV.Model.createState(updated[index]||updated[0]);if(updated.length>1){next.metadata.trajectory=updated;next.metadata.frameIndex=index;}}
+      }else{
+        const requestedIndex=ds?0:Number.isInteger(targetIndex)?targetIndex:j.scope==='all'?j.original.metadata.frameIndex||0:0;
+        const index=Math.max(0,Math.min(updated.length-1,requestedIndex));
+        next=MV.Model.createState(updated[index]);if(updated.length>1){next.metadata.trajectory=updated;next.metadata.frameIndex=index;}
+      }
       if(j.original.metadata.measurements)next.metadata.measurements=JSON.parse(JSON.stringify(j.original.metadata.measurements));
-      next.viewSettings={...j.original.viewSettings};app().change('external engine result',()=>next,true);$('dataReset').click();if(ds)j.appliedFingerprint=fingerprint(app().getState());$('engineApply').disabled=true;if(next.metadata.trajectory&&updated.length>1)MV.EnergyProfile.bindTrajectory(next.metadata.trajectory);$('engineDialog').close();app().setStatus(`${methodLabel(j.data)}の結果を反映しました（${ds?'経路接続':r.mode==='md'?'最終保存フレーム':r.reason==='converged'?(r.pathSymmetry?'鏡映拘束下で収束':'収束'):r.reason==='evaluated'?'評価済み':r.reason==='cancelled'?'未収束・中止':r.reason==='failed'?'未収束・計算失敗':r.reason==='endpoint_not_minimum'?'端点の有意な虚振動':r.reason==='no_resolved_peak'?'未収束・経路上の極大を確認できず':'未収束・ステップ上限'}）。「戻す」で計算前へ戻れます。`);
+      next.viewSettings={...app().getState().viewSettings};app().change('external engine result',()=>next,true);$('dataReset').click();if(ds)j.appliedFingerprint=fingerprint(app().getState());$('engineApply').disabled=true;if(next.metadata.trajectory&&updated.length>1)MV.EnergyProfile.bindTrajectory(next.metadata.trajectory);$('engineDialog').close();
+      const appliedStatus={evaluated:'評価済み',cancelled:'未収束・中止',interrupted:'サービス停止前の途中結果',failed:'未収束・計算失敗',endpoint_not_minimum:'端点の有意な虚振動',no_resolved_peak:'未収束・経路上の極大を確認できず'};
+      const status=ds?'経路接続':r.reason==='interrupted'?appliedStatus.interrupted:r.mode==='md'?'最終保存フレーム':r.reason==='converged'?(r.pathSymmetry?'鏡映拘束下で収束':'収束'):(appliedStatus[r.reason]||'未収束・ステップ上限');
+      app().setStatus(`${methodLabel(j.data)}の結果を反映しました（${status}）。「戻す」で計算前へ戻れます。`);
       return true;
     }catch(error){message(error.message);return false;}
   }
@@ -964,13 +975,14 @@
   function contextForSaved(saved){
     if(!saved?.data||!Array.isArray(saved.data.symbols)||!Array.isArray(saved.data.images))throw Error('保存された入力構造がありません。');
     const all=framesFromData(saved.data),original=MV.Model.createState(all[0]);if(all.length>1){original.metadata.trajectory=all;original.metadata.frameIndex=0;}
+    original.viewSettings={...app().getState().viewSettings};
     return {id:saved.id,data:saved.data,frames:all,original,fingerprint:fingerprint(app().getState()),scope:all.length>1?'all':'current',connection:{...connection},livePreview:false};
   }
   function restoreJob(saved,inputOnly=false){
     if(job||MV.AFIRUI?.isBusy?.())throw Error('実行中の計算の追跡を終了してから、履歴を開いてください。');
     const j=contextForSaved(saved);MV.EnergyProfile.reset();restoreInput(saved.data);clearResult();restoredInputFingerprint=null;
-    if(inputOnly){app().change('restore saved calculation input',()=>j.original,true);if(saved.data.umaTask)restorePotential(saved.data);$('dataReset').click();restoredInputFingerprint=fingerprint(app().getState());if(saved.data.mode==='md')MV.MDUI.sync();if(saved.data.mode==='dsafir'){syncEndpoints();$('dsafirStart').value=0;$('dsafirEnd').value=1;}message(saved.data.mode==='afir'?'AFIRの保存入力を復元しました。人工力を含む再計算は履歴の「保存構造から再開」を使用してください。':'保存された入力構造と計算条件を復元しました。');}
-    else if(saved.result){showResult(saved.result,j);if(saved.data.mode!=='dsafir')message('保存済みの結果を開きました。'+(saved.result.pathConsistencyWarning?' エネルギー変化と力に関する注意を確認してください。':'')+' 構造への適用・構造列の保存ができます。');}
+    if(inputOnly){app().preserveCoordinateDraft();app().change('restore saved calculation input',()=>j.original,true);if(saved.data.umaTask)restorePotential(saved.data);$('dataReset').click();restoredInputFingerprint=fingerprint(app().getState());if(saved.data.mode==='md')MV.MDUI.sync();if(saved.data.mode==='dsafir'){syncEndpoints();$('dsafirStart').value=0;$('dsafirEnd').value=1;}message(saved.data.mode==='afir'?'AFIRの保存入力を復元しました。人工力を含む再計算は履歴の「保存構造から再開」を使用してください。':'保存された入力構造と計算条件を復元しました。');}
+    else if(saved.result){const r=withTerminationReason(saved.result,saved.status);showResult(r,j);if(saved.data.mode!=='dsafir'&&r.reason!=='interrupted')message('保存済みの結果を開きました。'+(r.pathConsistencyWarning?' エネルギー変化と力に関する注意を確認してください。':'')+' 構造への適用・構造列の保存ができます。');}
     else message('結果はまだ保存されていません。実行中の計算は履歴から追跡できます。');
     $('jobHistoryDialog').close();showSettings();MV.CalculationPanel?.show(inputOnly?'setup':saved.result?'results':'setup',true);return j;
   }
@@ -1006,7 +1018,7 @@
     const a=segment.start,b=segment.end;if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b>=j.result.images.length||b<=a)throw Error('分割区間が不正です。');
     const frames=j.result.images.slice(a,b+1).map((positions,k)=>{const f=MV.Model.createState(baseFrame(j,a+k));f.atoms.forEach((atom,i)=>{[atom.x,atom.y,atom.z]=positions[i];});delete f.metadata.externalCalculation;delete f.metadata.afirCalculation;f.metadata.totalCharge=j.data.charge;f.metadata.multiplicity=j.data.multiplicity;f.metadata.pathNodeId=j.result.nodeIds?.[a+k];MV.ModelF?.attach(f,j.data);MV.Bonding.refreshInferredBonds(f);return MV.Periodic.snapshot(f);});
     if(frames.length===2){const f=MV.Model.createState(frames[0]);f.atoms.forEach((atom,i)=>{for(const axis of ['x','y','z'])atom[axis]=(frames[0].atoms[i][axis]+frames[1].atoms[i][axis])/2;});delete f.metadata.pathNodeId;frames.splice(1,0,MV.Periodic.snapshot(f));}
-    const mode=j.data.mode==='lup'?'lup':'cineb',next=MV.Model.createState(frames[0]);next.metadata.trajectory=frames;next.metadata.frameIndex=0;app().change('select path segment',()=>next,true);$('dataReset').click();prepareNEB(mode,j.data.pathSymmetry||null,j.data);message(segment.needsEndpointOptimization?`この区間の端点には未収束の谷が含まれます。「両端を極小構造へ緩和」を選ぶと、端点も${modeText[mode]}で同時に緩和できます。`:`分割した区間を${modeText[mode]}入力にしました。計算条件を確認してください。`);
+    const mode=j.data.mode==='lup'?'lup':'cineb',next=MV.Model.createState(frames[0]);next.metadata.trajectory=frames;next.metadata.frameIndex=0;next.viewSettings={...app().getState().viewSettings};app().change('select path segment',()=>next,true);$('dataReset').click();prepareNEB(mode,j.data.pathSymmetry||null,j.data);message(segment.needsEndpointOptimization?`この区間の端点には未収束の谷が含まれます。「両端を極小構造へ緩和」を選ぶと、端点も${modeText[mode]}で同時に緩和できます。`:`分割した区間を${modeText[mode]}入力にしました。計算条件を確認してください。`);
   }
   function init(){
     if(location.hostname==='127.0.0.1'||location.hostname==='localhost')$('engineURL').value=location.origin;

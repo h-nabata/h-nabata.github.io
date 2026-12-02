@@ -415,12 +415,28 @@
     return lines.join('\n')+'\n';
   }
   function lowerTriangular(s){
-    const c=s.metadata.cell;if(!c)throw Error('まずTVを3行、または単位格子ダイアログで格子を指定してください。');
-    const e1=c.vectors[0].map(x=>x/Math.hypot(...c.vectors[0]));
-    const b=c.vectors[1].map((x,i)=>x-dot(c.vectors[1],e1)*e1[i]),e2=b.map(x=>x/Math.hypot(...b)),e3=cross(e1,e2);
-    const rotate=v=>[e1,e2,e3].map(e=>dot(v,e));
-    s.atoms.forEach(a=>{[a.x,a.y,a.z]=rotate(xyz(a));});
-    const v=c.vectors.map(rotate);v[0][1]=v[0][2]=v[1][2]=0;s.metadata.cell=cell(v,c.pbc);
+    const original=s.metadata.cell;
+    if(!original)throw Error('まずTVを3行、または単位格子ダイアログで格子を指定してください。');
+    const [a,b]=original.vectors, aLength=Math.hypot(...a);
+    const e1=a.map(x=>x/aLength), shear=dot(b,e1);
+    const perpendicular=b.map((x,i)=>x-shear*e1[i]), height=Math.hypot(...perpendicular);
+    const e2=perpendicular.map(x=>x/height), rotation=[e1,e2,cross(e1,e2)];
+    const rotate=v=>rotation.map(axis=>dot(v,axis));
+    const vectors=[[aLength,0,0],[shear,height,0],rotate(original.vectors[2])];
+    const metadata={...s.metadata,cell:cell(vectors,original.pbc)};
+    const atoms=s.atoms.map(atom=>{
+      const [x,y,z]=rotate(xyz(atom));
+      if(![x,y,z].every(Number.isFinite))throw Error('回転後の座標が有限値ではありません。');
+      return {...atom,x,y,z};
+    });
+    M.rotateCartesianProperties(atoms,metadata,rotation);
+    delete metadata.externalCalculation;
+    delete metadata.afirCalculation;
+    if(metadata.trajectory){
+      metadata.trajectory=metadata.trajectory.slice();
+      metadata.trajectory[metadata.frameIndex??0]=snapshot({atoms,bonds:s.bonds,metadata});
+    }
+    Object.assign(s,{atoms,metadata});
   }
   // Import file flags once. Subsequent edits in the constraints panel take precedence.
   function importSelective(s, basis){
@@ -478,7 +494,7 @@
     module.exports={cell,prepareMinimumImage,minimumImage};
     return;
   }
-  const oldAuto=IO.parseAuto, oldProject=IO.parseProject,oldMol=IO.stateToMolText;
+  const oldProject=IO.parseProject,oldMol=IO.stateToMolText;
   IO.normalizeXYZInput=normalizeXYZInput;
   IO.parseXYZToState=parseXYZ;IO.stateToXYZText=toXYZ;
   IO.parseXYZAtoms=t=>{const s=parseXYZ(t);if(s.metadata.cell||s.metadata.trajectory)throw Error('原子団の追加は単一の非周期XYZを使用してください。');return {atoms:s.atoms,title:s.metadata.title};};
@@ -489,7 +505,7 @@
     if(s.metadata.cell)s.metadata.cell=cell(s.metadata.cell.vectors,s.metadata.cell.pbc);
     if(s.atoms.some(a=>a.xyzExtras?.move_mask||a.xyzExtras?.mv_fractional_move))readMoveMasks(s);
     if(s.metadata.trajectory){if(!Array.isArray(s.metadata.trajectory)||s.metadata.trajectory.length>200)throw Error('軌跡データが不正です。');s.metadata.trajectory=s.metadata.trajectory.map(f=>snapshot(IO.parseProject(JSON.stringify({format:'molecule-studio',version:1,...f,metadata:{...f.metadata,trajectory:undefined}}))));if(!Number.isInteger(s.metadata.frameIndex)||s.metadata.frameIndex<0||s.metadata.frameIndex>=s.metadata.trajectory.length)throw Error('フレーム番号が不正です。');}return s;};
-  IO.parseAuto=t=>String(t).trim().startsWith('{')?IO.parseProject(t):/V[23]000/.test(t)?oldAuto(t):/^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(String(t).split('\n')[1]||'')&&!/^\d+\s*$/.test(String(t).split('\n')[0])?parsePOSCAR(t):parseXYZ(t);
+  IO.parseAuto=t=>String(t).trim().startsWith('{')?IO.parseProject(t):IO.detectCTFile(t)?IO.parseMolToState(t):/^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(String(t).split('\n')[1]||'')&&!/^\d+\s*$/.test(String(t).split('\n')[0])?parsePOSCAR(t):parseXYZ(t);
   IO.stateToMolText=(s,version)=>{if(s.metadata.cell)throw Error('MOLは周期セルを保持できません。拡張XYZ・POSCAR・プロジェクトで保存してください。');return oldMol(s,version);};
   IO.stateToSDFText=s=>IO.stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n';
   MV.Periodic={cell,sameCell,continuousImages,importSelective,coordinateValue,fractional,cartesian,minimumImage,prepareMinimumImage,wrap,supercell,parsePOSCAR,toPOSCAR,snapshot,xyz,editorText,lowerTriangular};

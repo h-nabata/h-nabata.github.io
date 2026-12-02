@@ -452,6 +452,38 @@ test('malformed imported AFIR settings cannot break the editor and can be reset 
  nodes.get('btnUndo').click();assert.equal(MV.App.getState().metadata.afir.schema,'bad');assert.equal(nodes.get('afirRun').disabled,true);
 });
 
+test('AFIR shows a service interruption and preserves only the evaluated part of the result',async()=>{
+ const {MV,nodes}=boot(true,true),app=MV.App;
+ const link={info:{engine:'tblite',method:'GFN2-xTB'}};
+ MV.EngineUI={getConnection:()=>link,isBusy:()=>false,modelSummary:()=>''};
+ app.change('prepare AFIR pair',s=>{s.metadata.afir={...MV.AFIR.defaults(),fragments:[
+  {id:'a',label:'A',atomIds:[s.atoms[0].id]},{id:'b',label:'B',atomIds:[s.atoms[1].id]}],pairs:[{a:'a',b:'b',mode:'attract',gamma:100}]};});
+ const input=app.getState(),positions=input.atoms.map(a=>[a.x,a.y,a.z]);
+ const bias=MV.AFIR.evaluate(input.atoms,input.metadata.afir).energyEV;
+ const partial={engine:'tblite',method:'GFN2-xTB',reason:'interrupted',converged:false,error:'計算サービスが停止しました。',steps:0,effectiveFmax:1,
+  images:[positions],energies:[-1],biasEnergies:[bias],atomIds:input.atoms.map(a=>a.id)};
+ let returned=null;
+ MV.AFIRRunner={available:()=>true,input:()=>({}),validateResult(){},run:async j=>{j.terminalStatus='interrupted';return returned;}};
+ nodes.get('afirLive').checked=false;
+ nodes.get('profileTitle').textContent='';
+ const run=()=>nodes.get('afirRun').events.click[0]();
+ await run();
+ assert.equal(app.getState(),input);
+ assert.match(nodes.get('afirStatus').textContent,/中断.*入力構造は保持/);
+ assert.equal(nodes.get('afirResult').hidden,true);
+ returned=partial;
+ await run();
+ assert.equal(app.getState(),input);
+ assert.equal(nodes.get('afirResult').hidden,false);
+ assert.match(nodes.get('afirResultSummary').textContent,/サービス停止（途中までの構造列）/);
+ assert.match(nodes.get('afirStatus').textContent,/中断.*途中構造/);
+ nodes.get('afirApply').click();
+ assert.equal(app.getState().metadata.afirCalculation.reason,'interrupted');
+ assert.equal(app.getState().metadata.afirCalculation.converged,false);
+ assert.equal(app.getState().metadata.afirCalculation.physicalEnergyEV,-1);
+ assert.equal(app.getState().metadata.afirCalculation.biasEnergyEV,bias);
+});
+
 test('energy plot focus previews coordinates without changing input, export or undo; playback and plot stay synchronized',()=>{
  const {MV,nodes}=boot(false,true),app=MV.App,profile=MV.EnergyProfile,original=app.getState(),base=MV.Periodic.snapshot(original);
  const before=MV.IO.stateToXYZText(original),images=[0,1,2].map(dx=>original.atoms.map(a=>[a.x+dx,a.y,a.z]));

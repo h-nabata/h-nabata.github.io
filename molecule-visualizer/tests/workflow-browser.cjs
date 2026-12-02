@@ -34,6 +34,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   });
   const connect=async()=>{await page.click('#btnExternalEngine');await page.uncheck('#engineLive');await page.click('#enginePanelConnect');await page.fill('#engineURL','http://127.0.0.1:8777');await page.fill('#engineToken','contract-token-never-save');await page.click('#engineConnect');await page.waitForFunction(()=>document.getElementById('engineConnected').textContent.startsWith('接続済み'));};
   const done=async()=>{await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy());assert.equal(await page.locator('#engineResult').isVisible(),true,await page.locator('#engineMessage').textContent());};
+  const view=()=>page.evaluate(()=>{
+   const {style,showAxes,atomOpacity,bondOpacity}=MoleculeVisualizer.App.getState().viewSettings;
+   return {style,showAxes,atomOpacity,bondOpacity};
+  });
+  const changeView=async(style,atomTransparency,bondTransparency)=>{
+   await page.selectOption('#styleSelect',style);await page.click('#btnToggleAxes');
+   await openDetails(page,'#viewportTools');await page.fill('#atomTransparency',atomTransparency);await page.fill('#bondTransparency',bondTransparency);await page.click('#viewportTools > summary');
+   return view();
+  };
   await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');assert.deepEqual(errors,[],'all UI modules must initialize before starting calculations');for(const id of ['btnIRC','btnScan','btnJobHistory','analysisToggle','diagnosticsToggle'])assert.equal(await page.locator('#'+id).count(),1,'missing initialized control: '+id);await connect();
   // A running single point and a new draft have separate labels and lifetimes.
   assert.match(await page.locator('#activityConnection').innerText(), /tblite.*GFN2-xTB/);
@@ -49,6 +58,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.match(await page.locator('#activityMethod').innerText(),/単一構造の最適化/);
   assert.equal(await page.locator('#activityJobs').innerText(),runningLabel);
   assert.equal(posted.length,1);
+  const liveView=await changeView('wire','32','60');
   runningEvaluation.status='completed';hold=false;
   await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy());
   assert.equal(await page.locator('#engineTabSetup').getAttribute('aria-selected'),'true');
@@ -56,7 +66,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.equal(await page.locator('#engineTabResults').getAttribute('data-new-result'),'true');
   await openCalculationPane(page,'results');assert.ok(await page.locator('#engineResult').isVisible());
   assert.match(await page.locator('#enginePanelMethod').innerText(),/エネルギー・力の評価/);
-  await page.click('#enginePanelReturn');
+  await page.click('#engineApply');await page.waitForSelector('#engineDialog',{state:'hidden'});
+  assert.deepEqual(await view(),liveView,'applying a just-completed result preserves display settings chosen during its calculation');
+  await page.click('#btnExternalEngine');await openCalculationPane(page,'setup');
   // Unsaved field values, including last active numeric edit, must enter the request.
   await page.selectOption('#engineMode','scan');const scan=page.locator('#scanCoordinateRows .research-coordinate').first();await scan.locator('[data-field="atoms"]').fill('1, 2');await scan.locator('[data-field="start"]').fill('1.1');await scan.locator('[data-field="stop"]').fill('1.5');await scan.locator('[data-field="points"]').fill('3');
   await page.click('#scanCoordinateAdd');const scan2=page.locator('#scanCoordinateRows .research-coordinate').nth(1);await scan2.locator('[data-field="type"]').selectOption('angle');await scan2.locator('[data-field="atoms"]').fill('2,1,3');await scan2.locator('[data-field="start"]').fill('95');await scan2.locator('[data-field="stop"]').fill('105');await scan2.locator('[data-field="points"]').fill('3');await page.click('#engineRun');await done();assert.equal(posted.at(-1).scan.coordinates.length,2);assert.equal(posted.at(-1).scan.coordinates[1].start,95);assert.deepEqual(posted.at(-1).scan.coordinates[1].atoms,[1,0,2]);assert.equal(await page.locator('#engineEnergyRows tr').count(),9);assert.match(await page.locator('#researchResult').textContent(),/スキャン結果/);
@@ -77,7 +89,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.waitForFunction(()=>document.getElementById('profileRange').max==='6'&&document.getElementById('profileTitle').textContent.includes('LUP'));assert.equal(await page.evaluate(()=>MoleculeVisualizer.EngineUI.isBusy()),true);lupJob.status='completed';hold=false;await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy());await page.click('#btnExternalEngine');assert.equal(await page.locator('#engineEnergyRows tr').count(),7);assert.match(await page.locator('#researchResult').textContent(),/再分布残差/);await openCalculationPane(page,'results');await openDetails(page,'#engineEnergyDetails');assert.ok(await page.locator('#engineEnergyRows').getByRole('button',{name:/をTS入力にする$/}).count());await openCalculationPane(page,'setup');await page.uncheck('#engineLive');await openCalculationPane(page,'results');await page.click('#engineRefine');assert.match(await page.locator('#refineNEB').textContent(),/LUP系/);await page.locator('#refineDialog [data-close]').click();await page.click('#btnExternalEngine');
   await openCalculationPane(page,'results');await page.click('#engineXYZ');await page.click('#trajectoryShowAll');assert.equal((await page.locator('#trajectoryText').inputValue()).trim().split('\n').length,35);await page.selectOption('#trajectoryFormat','lup');await page.fill('#trajectoryName','lup-path');await page.click('#trajectoryShowAll');assert.match(await page.locator('#trajectoryText').inputValue(),/^# NODE 0\n/);assert.match(await page.locator('#trajectoryText').inputValue(),/# NODE 6\n/);const lupDownload=page.waitForEvent('download');await page.click('#trajectorySaveAll');const savedLUP=await lupDownload;assert.equal(savedLUP.suggestedFilename(),'lup-path_infile.log');assert.match(fs.readFileSync(await savedLUP.path(),'utf8'),/# NODE 6\n/);await page.click('#trajectoryClose');
   await page.click('#btnExternalEngine');await page.click('#engineHistory');await page.locator(`[data-job-id="${lupJob.id}"]`).getByRole('button',{name:'入力を復元',exact:true}).click();await page.waitForSelector('#engineDialog[open]');assert.equal(await page.locator('#engineMode').inputValue(),'lup');assert.equal(await page.locator('#enginePathOptimizer').inputValue(),'lbfgs');assert.equal(await page.locator('#lupRedistributeEvery').inputValue(),'3');assert.equal(await page.locator('#lupRedistributionTolerance').inputValue(),'0.0007');assert.equal(await page.locator('#engineSteps').inputValue(),'72');
-  await page.click('#engineHistory');await page.locator(`[data-job-id="${lupJob.id}"]`).getByRole('button',{name:'結果を開く',exact:true}).click();await page.waitForSelector('#engineDialog[open]');await page.locator('#researchResult').getByRole('button',{name:'この区間をLUP系入力へ',exact:true}).first().click();assert.equal(await page.locator('#engineMode').inputValue(),'lup');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.trajectory.length),4);await page.click('#engineClose');
+  await page.click('#engineHistory');await page.locator(`[data-job-id="${lupJob.id}"]`).getByRole('button',{name:'結果を開く',exact:true}).click();await page.waitForSelector('#engineDialog[open]');
+  const segmentView=await changeView('wire','44','12');
+  await page.locator('#researchResult').getByRole('button',{name:'この区間をLUP系入力へ',exact:true}).first().click();assert.equal(await page.locator('#engineMode').inputValue(),'lup');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.trajectory.length),4);
+  assert.deepEqual(await view(),segmentView,'using a saved path segment as input keeps current view settings');await page.click('#engineClose');
   // Stable selected node survives insertion before it and continues live updates.
   await page.evaluate(()=>{const M=MoleculeVisualizer,b=M.Periodic.snapshot(M.App.getState()),p=b.atoms.map(a=>[a.x,a.y,a.z]),profile=(ids)=>({title:'adaptive fixture',kind:'path',energies:ids.map((_,i)=>i),nodeIds:ids,positions:()=>p,base:()=>b});M.EnergyProfile.begin(()=>{},()=>{});M.EnergyProfile.reveal();M.EnergyProfile.set(profile(['a','b','c']),true);M.EnergyProfile.select(1);M.EnergyProfile.set(profile(['a','inserted','b','c']),true);});assert.equal(await page.locator('#profileRange').inputValue(),'2');await page.evaluate(()=>MoleculeVisualizer.EnergyProfile.reset());
   // Cross-panel queue submissions never start a second shared-profile watcher.
@@ -99,12 +114,24 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.ok((await cancellation).ok());
   assert.equal(queued.status,'cancelled');
   const running=[...jobs.values()].find(j=>j.status==='running');await page.locator(`[data-job-id="${running.id}"]`).getByRole('button',{name:'中止',exact:true}).click();await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy());hold=false;
-  await page.reload();await page.waitForSelector('canvas');await connect();await page.click('#engineHistory');await page.waitForSelector(`[data-job-id="${queued.id}"]`);await page.locator(`[data-job-id="${queued.id}"]`).getByRole('button',{name:'入力を復元',exact:true}).click();
+  await page.reload();await page.waitForSelector('canvas');await connect();const storedInputView=await changeView('stick','27','34');
+  const unsavedCoordinates='O 0.123456 0 0\nH 1 0 0\nH 0 1 0';
+  await page.evaluate(draft=>{
+   const coordinates=document.querySelector('#dataText');coordinates.value=draft;coordinates.dispatchEvent(new Event('input',{bubbles:true}));
+   if(!MoleculeVisualizer.App.hasCoordinateDraft())throw Error('Coordinate editor did not register its draft');
+  },unsavedCoordinates);
+  await page.click('#engineHistory');await page.waitForSelector(`[data-job-id="${queued.id}"]`);await page.locator(`[data-job-id="${queued.id}"]`).getByRole('button',{name:'入力を復元',exact:true}).click();
   // Restoration fetches the saved input asynchronously. Wait for its completion,
   // not the click dispatch, then verify every edited condition and reopen it.
   await page.waitForSelector('#engineDialog[open]');assert.equal(await page.locator('#engineMode').inputValue(),'optimize');assert.equal(await page.locator('#engineSteps').inputValue(),'42');assert.equal(await page.locator('#engineFmax').inputValue(),'0.04');
+  assert.deepEqual(await view(),storedInputView,'restoring calculation input from history keeps the current view settings');
+  assert.equal(await page.locator('#previousXYZDraft').inputValue(),unsavedCoordinates,'restoring saved input keeps unapplied coordinates recoverable');
   await page.click('#engineClose');await page.click('#btnExternalEngine');assert.equal(await page.locator('#engineMode').inputValue(),'optimize');assert.equal(await page.locator('#engineSteps').inputValue(),'42');assert.equal(await page.locator('#engineFmax').inputValue(),'0.04');
-  await page.click('#engineHistory');await page.locator(`[data-job-id="${queued.id}"]`).getByRole('button',{name:'結果を開く',exact:true}).click();await page.waitForSelector('#engineDialog[open]');assert.match(await page.locator('#engineMessage').textContent(),/保存済み/);await page.click('#engineHistory');await page.locator('#jobRuntimeDetails > summary').click();await page.click('#jobRuntimeUnload');await page.waitForFunction(()=>document.getElementById('jobHistoryMessage').textContent.includes('常駐モデルを解放'));assert.equal(modelLoaded,false);
+  await page.click('#engineHistory');await page.locator(`[data-job-id="${queued.id}"]`).getByRole('button',{name:'結果を開く',exact:true}).click();await page.waitForSelector('#engineDialog[open]');assert.match(await page.locator('#engineMessage').textContent(),/保存済み/);
+  const storedResultView=await changeView('vdw','53','16');
+  await page.click('#engineApply');await page.waitForSelector('#engineDialog',{state:'hidden'});
+  assert.deepEqual(await view(),storedResultView,'applying saved results from history keeps the latest view settings');
+  await page.click('#btnExternalEngine');await page.click('#engineHistory');await page.locator('#jobRuntimeDetails > summary').click();await page.click('#jobRuntimeUnload');await page.waitForFunction(()=>document.getElementById('jobHistoryMessage').textContent.includes('常駐モデルを解放'));assert.equal(modelLoaded,false);
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-artifacts/research-history-mobile.png'});await page.locator('#jobHistoryDialog [data-close]').click();await clickWorkspaceCommand(page, '#btnIRC');await page.screenshot({path:'test-artifacts/research-irc-mobile.png'});assert.ok(await page.locator('#engineDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+2));assert.deepEqual(errors,[]);assert.ok(!(await page.evaluate(()=>JSON.stringify({...localStorage}))).includes('contract-token-never-save'));
   // A failed calculation has an identifiable outcome and never applies coordinates.
   const beforeError=await page.evaluate(()=>MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState()));
@@ -124,6 +151,6 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.equal(await page.evaluate(()=>MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState())),beforeError);
   await page.click('#engineClose');assert.ok(await page.locator('#activityJobs').isVisible());
   await require('./tracked-job-history-browser.cjs')(browser);
-  console.log('Research UI: LUP live/export/history, IRC, 2D scan, thermochemistry, constraints, adaptive nodes, persistent history and queue contract passed');
+  console.log('Research UI: LUP live/export/history, IRC, 2D scan, thermochemistry, constraints, adaptive nodes, history, queue, display settings and coordinate draft recovery passed');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

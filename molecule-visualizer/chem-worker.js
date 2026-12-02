@@ -4,6 +4,9 @@ self.onmessage=async function(event){
   let mol,conv,gen;
   try{
     const {data,input,output,generate,identify}=event.data;
+    if(generate&&input==='smi'&&typeof data==='string'&&/[\r\n]/.test(data.trim())){
+      throw Error('3D生成にはSMILESを1行だけ入力してください。');
+    }
     if(identify&&(!Array.isArray(data)||!data.length||data.length>200||input!=='mol'||output!=='can'||generate||data.some(block=>typeof block!=='string'))){
       throw Error('比較するMOL構造を1件以上200件以下で指定してください。');
     }
@@ -36,7 +39,15 @@ self.onmessage=async function(event){
     }
     mol=new Module.OBMol();
     if(!conv.setInFormat('',input)||!conv.readString(mol,data)||!mol.NumAtoms())throw Error('構造を読み取れませんでした。');
-    if(generate){if(mol.NumAtoms()>200)throw Error('3D生成は200原子までです。');gen=new Module.OB3DGenWrapper();if(gen.generate3DStructure(mol,'UFF')<0)throw Error('UFFで3D座標を生成できません。この元素・結合・価数の組合せに未対応の可能性があります。');}
+    if(generate){
+      if(mol.IsReaction())throw Error('反応式からは、3Dにする分子を単独のSMILESとして入力してください。');
+      if(mol.NumAtoms()>200)throw Error('3D生成は200原子までです。');
+      // The input specifies the intended protonation and formal charges.
+      mol.SetCorrectedForPH(true);
+      mol.SetAutomaticFormalCharge(false);
+      gen=new Module.OB3DGenWrapper();
+      if(gen.generate3DStructure(mol,'UFF')<0)throw Error('UFFで3D座標を生成できません。この元素・結合・価数の組合せに未対応の可能性があります。');
+    }
     if(!conv.setOutFormat('',output))throw Error('未対応の出力形式です。');
     // The pinned Open Babel MOL V2000 writer stores atom classes only with this option.
     if(generate&&output==='mol')conv.addOption('a',outputOptions,'');

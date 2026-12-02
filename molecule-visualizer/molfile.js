@@ -89,8 +89,7 @@
     for(const [code,key] of [['CHG','charge'],['ISO','MASS'],['RAD','RAD']]){const pairs=s.atoms.map((a,i)=>[i+1,key==='charge'?a.charge:a.mol?.props?.[key]]).filter(x=>Number(x[1]));for(let i=0;i<pairs.length;i+=8){const chunk=pairs.slice(i,i+8);lines.push(`M  ${code}${pad(chunk.length,3)}`+chunk.map(([a,v])=>pad(a,4)+pad(v,4)).join(''));}}
     lines.push('M  END');return lines.join('\n')+'\n';
   }
-  const oldAuto=IO.parseAuto;
-  IO.parseMolToState=parse;IO.parseAuto=t=>/V[23]000/.test(t)?parse(t):oldAuto(t);
+  IO.parseMolToState=parse;
   IO.stateToMolV3000Text=toV3000;
   IO.stateToMolText=(s,version)=>{if(version==='V3000'||(!version&&s.metadata.molVersion==='V3000'))return toV3000(s);if(version==='V2000')return toV2000(s);try{return toV2000(s);}catch(e){return toV3000(s);}};
   MV.Molfile={parse,write:IO.stateToMolText};

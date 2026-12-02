@@ -160,13 +160,19 @@
       return;
     }
     const field=Number($('orbitalsField').value), isovalue=Number($('orbitalsIso').value);
+    // All input changes supersede the running request, even an invalid value.
+    const sequence=++volume.sequence;
+    volume.fitRequested ||= fit;
+    if (volume.mesh) {
+      volume.mesh=null;
+      redraw();
+    }
     if (!(isovalue>0 && Number.isFinite(isovalue))) {
       message('等値面の値は正の有限値で指定してください。',true);
       return;
     }
     // Coalesce edits while the worker owns a grid calculation. Only the most
     // recent field/value pair is submitted after the current request returns.
-    const sequence=++volume.sequence;
     if (volume.running) return;
     message('等値面を計算しています。');
     volume.running=true;
@@ -180,8 +186,10 @@
         const notes=[mesh.coarsened?'表示用に格子を間引きました':'',mesh.touchesBounds?'等値面が格子の端に達しています':''].filter(Boolean);
         message(displayField().name+' の等値面 ±'+isovalue+(notes.length?'（'+notes.join('。')+'）':''));
       }
-      if (fit && mesh.bounds) MV.App.renderer()?.fit();
-      else redraw();
+      if (volume.fitRequested && mesh.bounds && isAttached()) {
+        volume.fitRequested=false;
+        MV.App.renderer()?.fit();
+      } else redraw();
     } catch (error) {
       if (volume===active && sequence===volume.sequence) message(error.message,true);
     } finally {
@@ -211,7 +219,7 @@
       const documentId=global.crypto?.randomUUID?.() || ('orbital-'+Date.now()+'-'+(++documentSequence));
       next.metadata.orbitalDocumentId=documentId;
       active?.session.stop();
-      active={session,details,documentId,geometry:signature(next),mesh:null,sequence:0,running:false};
+      active={session,details,documentId,geometry:signature(next),mesh:null,sequence:0,running:false,fitRequested:false};
       app.change('open orbitals',()=>next,true);
       populate();
       if (details.fields.length) {

@@ -15,10 +15,11 @@
         const editor = frame.contentWindow?.ketcher;
         if (editor) {
           clearInterval(timer);
-          resolve({
+          resolve(editor.getKet().then(emptyDrawing => ({
             load: data => editor.setMolecule(data),
             snapshot: () => editor.getKet(),
             restore: data => editor.setMolecule(data),
+            clear: () => editor.setMolecule(emptyDrawing),
             save(format, version = 'v3000') {
               if (format === 'mol') return editor.getMolfile(version);
               if (format === 'rxn') return editor.getRxn(version);
@@ -44,7 +45,10 @@
               };
             },
             layout: () => editor.layout()
-          });
+          })).catch(error => {
+            ketcher = null;
+            throw error;
+          }));
         } else if (Date.now() - started > 90000) {
           clearInterval(timer);
           ketcher = null;
@@ -66,8 +70,10 @@
       title: 'ReShiki 分子構造描画エディタ',
       timeout: 45000
     });
+    let emptyDrawing;
     try {
       await editor.ready;
+      emptyDrawing = await editor.save('rsk');
     } catch (error) {
       editor.destroy();
       throw error;
@@ -76,6 +82,7 @@
       load: (data, format) => editor.load(data, format),
       snapshot: () => editor.save('rsk'),
       restore: data => editor.load(data, 'rsk'),
+      clear: () => editor.load(emptyDrawing, 'rsk'),
       save: format => editor.save(format),
       exportImage: format => editor.exportImage(format),
       async inspect(snapshot) {

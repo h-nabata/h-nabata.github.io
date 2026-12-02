@@ -3,15 +3,15 @@ layout: default
 title: 分子構造エディタ | Molecule Studio
 ---
 <link rel="stylesheet" href="./molecule-visualizer_style.css?v=embedded-reshiki-20261202">
-<script defer src="./model.js?v=structural-view-20261202"></script>
+<script defer src="./model.js?v=integrity-20261202"></script>
 <script defer src="./bonding.js?v=polymer-61"></script>
 <script defer src="./geometry.js?v=audit-20261201"></script>
-<script defer src="./io.js?v=structural-view-20261202"></script>
-<script defer src="./molfile.js?v=16"></script>
-<script defer src="./periodic.js?v=structural-view-20261202"></script>
+<script defer src="./io.js?v=integrity-20261202"></script>
+<script defer src="./molfile.js?v=integrity-20261202"></script>
+<script defer src="./periodic.js?v=integrity-20261202"></script>
 <script defer src="./surface-builder.js?v=audit-20261201"></script>
-<script defer src="./formats.js?v=structural-view-20261202"></script>
-<script defer src="./structure-import.js?v=structural-view-20261202"></script>
+<script defer src="./formats.js?v=integrity-20261202"></script>
+<script defer src="./structure-import.js?v=integrity-20261202"></script>
 <script defer src="./measurements.js?v=efficiency-50"></script>
 <script defer src="./history.js?v=structural-view-20261202"></script>
 <script defer src="./fragment-clipboard.js?v=clipboard-36"></script>
@@ -23,22 +23,22 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./optimization-ui.js?v=periodic-124"></script>
 <script defer src="./workflow-ui.js?v=periodic-124"></script>
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
-<script defer src="./renderer3dmol.js?v=structural-view-20261202"></script>
-<script defer src="./ui.js?v=drawing-20261202"></script>
-<script defer src="./drawing-editors.js?v=linked-drawing-20261202"></script>
-<script defer src="./drawing-transfer.js?v=linked-drawing-20261202"></script>
-<script defer src="./studio.js?v=linked-drawing-20261202"></script>
-<script defer src="./advanced.js?v=workspace-20261202"></script>
+<script defer src="./renderer3dmol.js?v=integrity-20261202"></script>
+<script defer src="./ui.js?v=integrity-20261202"></script>
+<script defer src="./drawing-editors.js?v=integrity-20261202"></script>
+<script defer src="./drawing-transfer.js?v=integrity-20261202"></script>
+<script defer src="./studio.js?v=integrity-20261202"></script>
+<script defer src="./advanced.js?v=integrity-20261202"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./trajectory.js?v=ensembles-59"></script>
 <script defer src="./trajectory-ui.js?v=audit-20261201"></script>
 <script defer src="./energy-profile.js?v=structural-view-20261202"></script>
-<script defer src="./batch.js?v=periodic-124"></script>
-<script defer src="./batch-ui.js?v=audit-20261201"></script>
+<script defer src="./batch.js?v=integrity-20261202"></script>
+<script defer src="./batch-ui.js?v=integrity-20261202"></script>
 <script defer src="./research-ui.js?v=periodic-124"></script>
 <link rel="stylesheet" href="./job-history.css?v=studio-54">
 <script defer src="./job-history-ui.js?v=ensembles-59"></script>
-<script defer src="./alignment.js?v=structural-view-20261202"></script>
+<script defer src="./alignment.js?v=integrity-20261202"></script>
 <script defer src="./structure-analysis.js?v=structural-view-20261202"></script>
 <script defer src="./structure-analysis-ui.js?v=structural-view-20261202"></script>
 <script defer src="./diagnostics-ui.js?v=md-58"></script>
@@ -51,13 +51,13 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./calculation-panel.css?v=workspace-20261202">
 <script defer src="./calculation-panel.js?v=ensembles-59"></script>
 <script defer src="./md-ui.js?v=periodic-124"></script>
-<script defer src="./engine-ui.js?v=drawing-20261202"></script>
+<script defer src="./engine-ui.js?v=integrity-20261202"></script>
 <script defer src="./vibration-ui.js?v=structural-view-20261202"></script>
 <script defer src="./path-refinement.js?v=periodic-124"></script>
 <script defer src="./afir.js?v=periodic-124"></script>
 <script defer src="./afir-search.js?v=periodic-124"></script>
-<script defer src="./afir-runner.js?v=periodic-124"></script>
-<script defer src="./afir-ui.js?v=workspace-20261202"></script>
+<script defer src="./afir-runner.js?v=integrity-20261202"></script>
+<script defer src="./afir-ui.js?v=integrity-20261202"></script>
 <script defer src="./measurement-ui.js?v=constraints-34"></script>
 <script defer src="./panel-layout.js?v=workspace-20261202"></script>
 <link rel="stylesheet" href="./workspace.css?v=structural-view-20261202">
@@ -68,7 +68,7 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./sample-catalog.js?v=20261202"></script>
 <script defer src="./cartoon.js?v=structural-view-20261202"></script>
 <script defer src="./orbitals-renderer.js?v=structural-view-20261202"></script>
-<script defer src="./orbitals-ui.js?v=structural-view-20261202"></script>
+<script defer src="./orbitals-ui.js?v=integrity-20261202"></script>
 <script defer src="./molecule-visualizer_main.js?v=group-centers-44"></script>
 
 <div class="mv-page-buffer" aria-hidden="true"></div>
@@ -620,7 +620,7 @@ H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="al
   <details class="mv-help"><summary>詳しい説明</summary><p class="mv-afir-note">環内の結合、動かす原子団が周期境界をまたぐ場合、結合軸が定義できない場合は座標を変更せず理由を表示します。距離を0.1 Å以下に縮める操作も行いません。Ctrl+Wをブラウザがタブ終了として優先する環境では、W単独または「連結分子を選択」を使用してください。macOSではCtrlの代わりに⌘も使用できます。</p></details>
   <h3>結晶面を作り、下層を固定する</h3><p>3方向周期の結晶を開き、「座標・セル」→「周期セル・スーパーセル」で面指数と厚さを入力し、「スラブを作成」を押します。厚さは指定面に垂直な格子周期の数です。1周期に複数の原子層が含まれる場合があります。外側の原子からセル端まで、上下に指定幅の真空を確保します。面内を広げる場合は、作成後にスーパーセルの反復数を例えば 2 2 1 にします。</p>
 <p>XZまたはYZで側面を表示し、「原子固定」→「矩形で原子を選ぶ」で下層をドラッグします。矩形は画面上の原子中心を基準に、奥に重なった原子もまとめて選びます。「選択原子を追加」で固定番号を確認します。結合・固定条件・セルをまとめて保存するにはプロジェクトJSONを使います。</p>
-<h3>その他の操作</h3><ul><li><b>選択：</b>クリック／タップで原子を選択。原子上の右クリックで現在の選択へ追加し、選択済みの原子を右クリックするとその原子だけ解除します。Shift・Ctrl・⌘ または「複数選択」で追加選択。</li><li><b>回転：</b>選択モードで左ドラッグすると全方向へ自由回転します。ドラッグの移動量に応じて360度を超えて回し続けられます。画面のどこでも同じ感度で回転します。原子の上からでも座標は変わりません。Shift＋左ドラッグは左右の移動量でロールし、カメラ位置と注視方向を保持します。</li><li><b>表示の移動：</b>中ボタンドラッグ。タッチでは2本指で移動・ピンチで拡大縮小。</li><li><b>原子移動：</b>モードを切り替えて原子をドラッグ。選択した原子を一緒に移動。Zキーで世界座標のZ方向に拘束。</li><li><b>範囲選択：</b>右ドラッグ、または専用モードでドラッグすると、囲んだ原子を現在の選択へ追加します。</li><li><b>原子団の操作：</b>Alt＋左ドラッグで平行移動、Alt＋右ドラッグで重心まわりに回転。選択中は選択原子群、未選択なら開始位置の原子・結合につながる部分が対象です。未選択で空白から開始した場合は動きません。座標の変更はUndoで復元できます。</li><li><b>キー操作（描画領域にフォーカス時）：</b>V 選択、M 移動、B 選択原子同士の結合をすべて削除、Shift+B 選択原子同士の未接続ペアすべてに結合を生成（2原子以上。次数・種類は「結合」の設定を使用、距離による制限なし、既存結合は保持、一度の生成は10000本まで。未選択・1原子でBは結合モード）、R 全体表示、E 隣接選択、W 分子選択、Delete 削除、Ctrl / ⌘ Z 元に戻す。</li><li><b>追加操作：</b>ダブルクリックで分子を選択。X / Y / Zで移動方向を拘束。矢印で0.01 Å（Shiftで0.1 Å）移動、PageUp / DownでZ移動。選択原子団の回転は「測定・移動」から。</li><li><b>周期系：</b>セルの3ベクトル・周期方向・スーパーセルを編集できます。選択2原子の最小像距離はセル欄、通常の距離・角度は表示座標を使います。結合推定は各原子対の最小像1本です。周期像自身との結合・全近接像は未表示です。</li><li><b>2D / 3D：</b>Ketcherで描画・SMILES入出力。SMILES欄へ入力し「SMILES → 3D / XYZ」を押すと、直接3D座標を生成してXYZ欄に反映します。UFFで水素を追加して初期3D配座を作成します。計算化学の構造最適化を代替するものではありません。</li><li><b>構造を整える：</b>現在の結合を保ったまま、結合距離・角度・近接反発を概略調整します。最大500原子、H/B/C/N/O/F/Si/P/S/Cl/Br/Iに対応。周期系はセルを固定します。中止とUndoが可能です。XYZから推定した結合次数は事前に確認してください。立体配置や二面角を固定する機能はないため、大きな変形後は形状を確認してください。</li><li><b>原子団のコピー：</b>原子を選択し、分子ビュー上の「原子団をコピー」「原子団を貼付」を使います。分子ビューにフォーカスがあるときは Ctrl / ⌘ C・V も使えます。内部の結合・形式電荷・同位体を保持し、貼付後は選択原子をドラッグして移動できます。既存構造とは自動で結合しません。別の構造にも貼付可能です。構造列では表示中のフレームを編集します。MOL / XYZの1構造も貼付可能。ブラウザがクリップボードへのアクセスを許可しない場合、ボタンはページ内のコピーを使います。</li><li><b>データ：</b>ファイルを画面へドロップ可能。編集内容はこのブラウザに自動保存されます。プロジェクト保存で結合種類・表示設定も保持できます。</li></ul><div class="mv-row mv-end"><button class="mv-btn" data-close="helpDialog">閉じる</button></div></dialog>
+<h3>その他の操作</h3><ul><li><b>選択：</b>クリック／タップで原子を選択。原子上の右クリックで現在の選択へ追加し、選択済みの原子を右クリックするとその原子だけ解除します。Shift・Ctrl・⌘ または「複数選択」で追加選択。</li><li><b>回転：</b>選択モードで左ドラッグすると全方向へ自由回転します。ドラッグの移動量に応じて360度を超えて回し続けられます。画面のどこでも同じ感度で回転します。原子の上からでも座標は変わりません。Shift＋左ドラッグは左右の移動量でロールし、カメラ位置と注視方向を保持します。</li><li><b>表示の移動：</b>中ボタンドラッグ。タッチでは2本指で移動・ピンチで拡大縮小。</li><li><b>原子移動：</b>モードを切り替えて原子をドラッグ。選択した原子を一緒に移動。Zキーで世界座標のZ方向に拘束。</li><li><b>範囲選択：</b>右ドラッグ、または専用モードでドラッグすると、囲んだ原子を現在の選択へ追加します。</li><li><b>原子団の操作：</b>Alt＋左ドラッグで平行移動、Alt＋右ドラッグで重心まわりに回転。選択中は選択原子群、未選択なら開始位置の原子・結合につながる部分が対象です。未選択で空白から開始した場合は動きません。座標の変更はUndoで復元できます。</li><li><b>キー操作（描画領域にフォーカス時）：</b>V 選択、M 移動、B 選択原子同士の結合をすべて削除、Shift+B 選択原子同士の未接続ペアすべてに結合を生成（2原子以上。次数・種類は「結合」の設定を使用、距離による制限なし、既存結合は保持、一度の生成は10000本まで。未選択・1原子でBは結合モード）、R 全体表示、E 隣接選択、W 分子選択、Delete 削除、Ctrl / ⌘ Z 元に戻す。</li><li><b>追加操作：</b>ダブルクリックで分子を選択。X / Y / Zで移動方向を拘束。矢印で0.01 Å（Shiftで0.1 Å）移動、PageUp / DownでZ移動。選択原子団の回転は「測定・移動」から。</li><li><b>周期系：</b>セルの3ベクトル・周期方向・スーパーセルを編集できます。選択2原子の最小像距離はセル欄、通常の距離・角度は表示座標を使います。結合推定は最小像距離に基づきます。短いセルでは結合距離内の周期像も描画します。同一原子の周期像への結合は対象外です。</li><li><b>2D / 3D：</b>KetcherまたはReShikiで作図し、「描画中の構造を3Dビューに反映」を押します。「SMILES → 3D / XYZ」から分子のSMILESを直接読み込むこともできます。水素を補い、UFFで初期配座を作成して、分子ビューと座標欄に反映します。</li><li><b>構造を整える：</b>現在の結合を保ったまま、結合距離・角度・近接反発を概略調整します。最大500原子、H/B/C/N/O/F/Si/P/S/Cl/Br/Iに対応。周期系はセルを固定します。中止とUndoが可能です。XYZから推定した結合次数は事前に確認してください。立体配置や二面角を固定する機能はないため、大きな変形後は形状を確認してください。</li><li><b>原子団のコピー：</b>原子を選択し、分子ビュー上の「原子団をコピー」「原子団を貼付」を使います。分子ビューにフォーカスがあるときは Ctrl / ⌘ C・V も使えます。内部の結合・形式電荷・同位体を保持し、貼付後は選択原子をドラッグして移動できます。既存構造とは自動で結合しません。別の構造にも貼付可能です。構造列では表示中のフレームを編集します。MOL / XYZの1構造も貼付可能。ブラウザがクリップボードへのアクセスを許可しない場合、ボタンはページ内のコピーを使います。</li><li><b>データ：</b>ファイルを画面へドロップ可能。編集内容はこのブラウザに自動保存されます。プロジェクト保存で結合種類・表示設定も保持できます。</li></ul><div class="mv-row mv-end"><button class="mv-btn" data-close="helpDialog">閉じる</button></div></dialog>
 <dialog id="fragDialog">
     <form method="dialog">
       <h3>原子団（XYZ）を追加</h3>
@@ -967,7 +967,7 @@ H -0.3 1.0 0"></textarea>
     <label>接続トークン<input id="engineToken" type="password" autocomplete="off" spellcheck="false"></label>
   </div><div class="mv-row"><button class="mv-btn" id="engineConnect">接続を確認</button><span id="engineConnected" class="mv-small">未接続</span></div></fieldset>
   <details class="mv-engine-setup"><summary>初回のセットアップ・計算エンジンの選択</summary>
-    <p><a href="./local-engine/bridge.py?v=1.24.0&amp;rev=drawing-20261202" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
+    <p><a href="./local-engine/bridge.py?v=1.24.0&amp;rev=integrity-20261202" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
     <p><a href="./PERIODIC.md" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
     <ul>
       <li><strong>tblite</strong>：GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBを利用します。非周期系と3方向周期系に対応します。3方向周期のセルではNPTも実行できます。面内だけを周期的にする表面には、部分周期に対応するエンジンを選んでください。</li>

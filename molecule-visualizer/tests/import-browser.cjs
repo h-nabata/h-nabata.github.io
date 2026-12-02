@@ -42,6 +42,24 @@ const fixture=require('./import-fixtures.cjs');
   // Save through a real browser download and reopen the exact bytes.
   await page.click('#btnExport');const downloadPromise=page.waitForEvent('download');await page.click('#btnSaveProject');const download=await downloadPromise;const path=await download.path(),saved=fs.readFileSync(path,'utf8');assert.ok(!saved.includes('synthetic-token'));assert.ok(saved.includes('constraints'));await page.locator('[data-close=exportDialog]').click();
   await page.setInputFiles('#fileInput',{name:'saved.json',mimeType:'application/json',buffer:Buffer.from(saved)});await page.waitForFunction(()=>document.getElementById('statusBadge').textContent.includes('読み込みました'));
+  // Coordinate-only edits keep atom identity, but prior energies no longer describe the edited frame.
+  await openInspector(page,'coordinates');
+  const calculated=await state();
+  const adjusted=await page.evaluate(()=>{
+    const M=MoleculeVisualizer,edited=M.Model.cloneEditableState(M.App.getState());
+    edited.atoms[1].z+=.15;return M.IO.stateToXYZText(edited);
+  });
+  await page.fill('#dataText',adjusted);await page.click('#dataApply');
+  s=await state();assert.deepEqual(s.atoms.map(a=>a.id),calculated.atoms.map(a=>a.id));
+  assert.deepEqual(s.metadata.constraints.fixedAtomIds,calculated.metadata.constraints.fixedAtomIds);
+  assert.equal(s.metadata.externalCalculation,undefined);
+  assert.equal(s.metadata.trajectory[1].metadata.externalCalculation,undefined);
+  assert.equal(s.metadata.trajectory[1].atoms[1].z,s.atoms[1].z);
+  await page.click('#btnUndo');assert.deepEqual((await state()).metadata.externalCalculation,calculated.metadata.externalCalculation);
+  await page.fill('#dataText','1\nReplacement\nHe 0 0 0\n');await page.click('#dataApply');
+  s=await state();assert.deepEqual(s.atoms.map(a=>a.element),['He']);assert.equal(s.metadata.trajectory,undefined);
+  assert.equal(s.metadata.constraints?.fixedAtomIds?.length??0,0);
+  await page.click('#btnUndo');assert.equal((await state()).metadata.trajectory.length,2);
   // Multiple files are committed together; failure leaves the full state unchanged.
   await page.setInputFiles('#fileInput',[{name:'a.gjf',mimeType:'text/plain',buffer:Buffer.from(fixture.gaussian)},{name:'b.xyz',mimeType:'text/plain',buffer:Buffer.from(fixture.xyz)}]);
   await page.waitForFunction(()=>MoleculeVisualizer.App.getState().metadata.trajectory?.length===2&&MoleculeVisualizer.App.getState().metadata.sourceFile==='a.gjf');
@@ -71,8 +89,31 @@ const fixture=require('./import-fixtures.cjs');
   await page.evaluate(()=>{MoleculeVisualizer.App.change('newer edit',s=>{s.atoms[0].x=8;});window.finishRead();});
   await page.waitForFunction(()=>document.getElementById('statusBadge').textContent.includes('中止'));assert.equal((await state()).atoms[0].x,8);
   await page.evaluate(()=>MoleculeVisualizer.Formats.readFiles=window.originalRead);
+  // The read-only result preview displays different coordinates from the unsaved input.
+  const draft='2\nDraft before a file import\nH 1 2 3\nH 1 2 4\n';
+  await page.fill('#dataText',draft);
+  await page.evaluate(()=>{
+    const M=MoleculeVisualizer,base=M.Periodic.snapshot(M.App.getState());
+    M.EnergyProfile.set({kind:'optimize',title:'Result preview',energies:[-1],base:()=>base,
+      positions:()=>base.atoms.map(a=>[a.x+2,a.y,a.z])});
+    M.EnergyProfile.select(0);
+  });
+  assert.equal(await page.locator('#dataText').getAttribute('readonly'),'');
+  assert.notEqual(await page.locator('#dataText').inputValue(),draft);
+  await drop([{name:'new.xyz',text:'1\nFresh structure\nHe 0 0 0\n'}]);
+  await page.waitForFunction(()=>MoleculeVisualizer.App.getState().metadata.title==='Fresh structure');
+  assert.equal(await page.locator('#previousXYZDraft').inputValue(),draft);
+  assert.match(await page.locator('#dataText').inputValue(),/He/);
+  const interrupted={id:job.id,status:'interrupted',data:posted.at(-1),
+    result:{...job.result,converged:false,reason:'failed'}};
+  await page.evaluate(saved=>MoleculeVisualizer.EngineUI.restoreJob(saved),interrupted);
+  assert.match(await page.locator('#engineResultSummary').textContent(),/サービス停止/);
+  assert.match(await page.locator('#engineMessage').textContent(),/保存された途中結果/);
+  await page.click('#engineApply');
+  assert.equal((await state()).metadata.externalCalculation.reason,'interrupted');
+  assert.match(await page.locator('#statusBadge').textContent(),/サービス停止前の途中結果/);
   assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   await page.screenshot({path:'test-artifacts/imports.png',fullPage:true});
-  console.log(JSON.stringify({passed:true,checks:['GRRM drop and frozen atoms','frame navigation and canvas selection','fixed atom job transport and apply','project save/reopen','multi-file atomic failure and undo','ORCA local companion','GRO editor hints','cell removal, undo/redo, export/reopen and nonperiodic job/apply','stale read rejected','no external upload']}));
+  console.log(JSON.stringify({passed:true,checks:['GRRM drop and frozen atoms','frame navigation and canvas selection','fixed atom job transport and apply','project save/reopen','trajectory coordinate edits and replacement','multi-file atomic failure and undo','ORCA local companion','GRO editor hints','cell removal, undo/redo, export/reopen and nonperiodic job/apply','stale read rejected','draft preserved during result preview and import','interrupted result history and apply','no external upload']}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
