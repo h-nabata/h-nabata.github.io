@@ -108,6 +108,7 @@
     try{setMeasure(values.length===2?`${Geometry.distance(...values).toFixed(3)} Å`:values.length===3?`${Geometry.angle(...values).toFixed(2)}°`:values.length===4?`${Geometry.dihedral(...values).toFixed(2)}°`:"2 / 3 / 4 原子を順に選択してください");}catch(e){setMeasure(e.message);}
     MV.BuriedVolumeUI?.sync();
     MV.PolarizabilityUI?.sync();
+    syncPDBSequence();
   }
   let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null;
   function coordinateDraftText(){return xyzDirty?(xyzPreviewDraft?.text??byId('dataText').value):null;}
@@ -129,6 +130,20 @@
   function editorXYZ(s){const format=byId('coordinateFormat');if(s.metadata.cell||largeMacromolecule(s))format.value='xyz';const mol=format.value==='mol3000';byId('xyzHeader').disabled=mol;return mol?IO.stateToMolV3000Text(s):MV.Periodic.editorText(s,byId('xyzHeader').checked);}
   // Internal document state remains separate from transient result display.
   function getDisplayedState(){return renderer?.previewOnly?renderer.state:state;}
+  function syncPDBSequence(){
+    MV.PDBSequenceUI?.sync(getDisplayedState(),state.selectedAtomIds,renderer?.previewOnly);
+  }
+  function selectPDBResidue(residue,event){
+    if(renderer?.previewOnly)return;
+    const append=additive(event),ids=new Set(append?state.selectedAtomIds:[]);
+    const remove=append&&residue.atomIds.every(id=>ids.has(id));
+    for(const id of residue.atomIds)if(remove)ids.delete(id);else ids.add(id);
+    Model.setSelectedAtoms(state,[...ids]);
+    Model.setSelectedBonds(state,[]);
+    rerenderSelectionOnly();
+    setStatus('残基 '+residue.sequence+residue.insertion+'（'+residue.residue+'）: '+residue.atomIds.length+' 原子の選択を'+(remove?'解除しました。':'更新しました。'));
+  }
+
   function freezeDisplayedStructure(){MV.Studio?.stop();MV.VibrationUI?.pause();MV.EnergyProfile?.pauseFollow();return getDisplayedState();}
   function useDisplayedStructure(){
     if(!renderer?.previewOnly)return state;
@@ -1325,7 +1340,7 @@
 
   function init() {
     renderer = new Renderer3DMol("viewer");
-    renderer.onStateRendered=()=>{syncXYZEditor();MV.OrbitalsUI?.sync?.();MV.BuriedVolumeUI?.sync();};
+    renderer.onStateRendered=()=>{syncXYZEditor();syncPDBSequence();MV.OrbitalsUI?.sync?.();MV.BuriedVolumeUI?.sync();};
     renderer.ensureViewer();
     renderer.onAtomContextSelect = atomId => {
       const wasSelected=state.selectedAtomIds.has(atomId);
@@ -1349,6 +1364,7 @@
     renderer.onBlankClick = () => clearSelection();
     renderer.onKeyDown = e=>{try{onKeyDown(e);}catch(error){report(error);}};
     wireUI();
+    MV.PDBSequenceUI?.wire(selectPDBResidue,syncPDBSequence);
     setupStudio();
     setMode("select");
     const styleSelect = byId("styleSelect");

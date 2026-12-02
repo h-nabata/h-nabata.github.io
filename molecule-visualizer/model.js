@@ -106,6 +106,7 @@
       selective: data.selective ? data.selective.slice() : undefined
     };
     if (data.protein) atom.protein = { ...data.protein };
+    if (data.nucleotide) atom.nucleotide = { ...data.nucleotide };
     bumpCounterFromId(atom.id, "atom");
     return atom;
   }
@@ -169,7 +170,7 @@
         y: a.y,
         z: a.z,
         charge: a.charge || 0, mol: a.mol,
-        xyzExtras: a.xyzExtras, selective: a.selective, protein: a.protein
+        xyzExtras: a.xyzExtras, selective: a.selective, protein: a.protein, nucleotide: a.nucleotide
       })),
       bonds: state.bonds.map(b => ({
         id: b.id,

@@ -2,15 +2,15 @@
 layout: default
 title: 分子構造エディタ | Molecule Studio
 ---
-<link rel="stylesheet" href="./molecule-visualizer_style.css?v=embedded-reshiki-20261202">
-<script defer src="./model.js?v=integrity-20261202"></script>
+<link rel="stylesheet" href="./molecule-visualizer_style.css?v=pdb-sequence-20261202">
+<script defer src="./model.js?v=pdb-sequence-20261202"></script>
 <script defer src="./bonding.js?v=polymer-61"></script>
 <script defer src="./geometry.js?v=audit-20261201"></script>
 <script defer src="./io.js?v=integrity-20261202"></script>
-<script defer src="./molfile.js?v=integrity-20261202"></script>
-<script defer src="./periodic.js?v=integrity-20261202"></script>
+<script defer src="./molfile.js?v=copolymer-20261202"></script>
+<script defer src="./periodic.js?v=pdb-sequence-20261202"></script>
 <script defer src="./surface-builder.js?v=audit-20261201"></script>
-<script defer src="./formats.js?v=integrity-20261202"></script>
+<script defer src="./formats.js?v=pdb-sequence-20261202"></script>
 <script defer src="./structure-import.js?v=integrity-20261202"></script>
 <script defer src="./measurements.js?v=efficiency-50"></script>
 <script defer src="./history.js?v=structural-view-20261202"></script>
@@ -23,15 +23,17 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./optimization-ui.js?v=periodic-124"></script>
 <script defer src="./workflow-ui.js?v=periodic-124"></script>
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
-<link rel="stylesheet" href="./visual-analysis.css?v=20261202">
+<link rel="stylesheet" href="./visual-analysis.css?v=buried-frame-20261202">
 <link rel="stylesheet" href="./ir-spectrum.css?v=20261202">
-<script defer src="./renderer3dmol.js?v=visual-analysis-20261202"></script>
-<script defer src="./ui.js?v=selection-20261202b"></script>
+<script defer src="./renderer3dmol.js?v=buried-frame-20261202"></script>
+<script defer src="./ui.js?v=structure-tools-20261202"></script>
 <script defer src="./drawing-editors.js?v=integrity-20261202"></script>
 <script defer src="./drawing-transfer.js?v=integrity-20261202"></script>
 <script defer src="./studio.js?v=integrity-20261202b"></script>
 <script defer src="./advanced.js?v=integrity-20261202"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
+<script defer src="./solvent-ui.js?v=structure-tools-20261202"></script>
+<script defer src="./polymer-ui.js?v=20261202"></script>
 <script defer src="./trajectory.js?v=ensembles-59"></script>
 <script defer src="./trajectory-ui.js?v=audit-20261201"></script>
 <script defer src="./energy-profile.js?v=structural-view-20261202"></script>
@@ -71,11 +73,12 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./method-finder.css?v=studio-54">
 <script defer src="./method-finder.js?v=studio-54"></script>
 <script defer src="./sample-catalog.js?v=20261202"></script>
+<script defer src="./pdb-sequence-ui.js?v=1"></script>
 <script defer src="./cartoon.js?v=structural-view-20261202"></script>
 <script defer src="./orbitals-renderer.js?v=visual-analysis-20261202"></script>
 <script defer src="./orbitals-ui.js?v=visual-analysis-20261202"></script>
-<script defer src="./buried-volume.js?v=20261202"></script>
-<script defer src="./buried-volume-ui.js?v=20261202"></script>
+<script defer src="./buried-volume.js?v=frame-20261202"></script>
+<script defer src="./buried-volume-ui.js?v=frame-20261202"></script>
 <script defer src="./polarizability.js?v=20261202"></script>
 <script defer src="./polarizability-ui.js?v=20261202"></script>
 <script defer src="./molecule-visualizer_main.js?v=visual-analysis-20261202"></script>
@@ -123,8 +126,10 @@ title: 分子構造エディタ | Molecule Studio
         <section><h2>構造の作成</h2>
           <button type="button" class="mv-btn" id="btnRelax">構造を整える<small>結合を保って原子の配置を調整</small></button>
           <button type="button" class="mv-btn" id="btnRandomStructures">配座・配向を生成</button>
+          <button type="button" class="mv-btn" id="btnSolvent">溶媒分子を配置</button>
           <button type="button" class="mv-btn" id="btnReactionPath">初期経路を作る</button>
           <button type="button" class="mv-btn" id="btnRefinePath">経路にノードを追加</button>
+          <button type="button" class="mv-btn" id="btnPolymer">共重合体を生成</button>
         </section>
         <section><h2>計算で固定する条件</h2>
           <button type="button" class="mv-btn" id="btnConstraints" aria-pressed="false" aria-controls="constraintPanel">原子固定</button>
@@ -318,11 +323,22 @@ title: 分子構造エディタ | Molecule Studio
             <label>X軸回転 (°)<input id="buriedVolumeRotateX" type="number" step="0.1" value="0"></label>
             <label>Y軸回転 (°)<input id="buriedVolumeRotateY" type="number" step="0.1" value="0"></label>
             <label>Z軸回転 (°)<input id="buriedVolumeRotateZ" type="number" step="0.1" value="0"></label>
-          </div><p class="mv-small">球をドラッグすると、分割用の軸だけを回転できます。外周をドラッグするとZ軸回りに回転します。</p><button id="buriedVolumeReset" type="button" class="mv-btn">向きを初期化</button></div>
+          </div><p class="mv-small">描画エリアでは色付きの軸先端をドラッグして分割球だけを回転できます（Shiftを押すと画面に垂直な軸回り）。この小球もドラッグで回転でき、外周ではZ軸回りに回転します。</p><button id="buriedVolumeReset" type="button" class="mv-btn">向きを初期化</button></div>
         </div>
         <div class="mv-row"><label class="mv-check"><input id="buriedVolumeHydrogen" type="checkbox">水素を含める</label><label class="mv-check"><input id="buriedVolumeAxes" type="checkbox" checked>球と分割軸を分子ビューに表示</label></div>
         <div class="mv-row"><button id="buriedVolumeRun" class="mv-btn primary" type="button">体積分率を計算</button><button id="buriedVolumeCancel" class="mv-btn" type="button" disabled>中止</button></div>
-        <p id="buriedVolumeMessage" class="mv-small" role="status"></p><output id="buriedVolumeResult" class="mv-buried-result" aria-live="polite"></output>
+        <p id="buriedVolumeMessage" class="mv-small" role="status"></p>
+        <label class="mv-check"><input id="buriedVolumeMap" type="checkbox">立体等高線図も計算</label>
+        <p class="mv-small">計算領域で指定した分け方の全領域を集計します。分率の分母は各領域の体積です。</p>
+        <span id="buriedVolumeResultScope" class="mv-small"></span><output id="buriedVolumeResult" class="mv-buried-result" aria-live="polite"></output>
+        <table id="buriedVolumeSectors" class="mv-buried-sectors" hidden>
+          <caption>領域ごとの埋もれ体積</caption>
+          <thead><tr><th scope="col">領域</th><th scope="col">分率 (%)</th><th scope="col">占有 (Å³)</th><th scope="col">領域 (Å³)</th></tr></thead><tbody></tbody>
+        </table>
+        <figure id="buriedVolumeMapOutput" class="mv-buried-map" hidden>
+          <canvas id="buriedVolumeMapCanvas" width="400" height="310" role="img" aria-label="球全体の立体等高線図"></canvas>
+          <figcaption class="mv-small">+Z′側から見た球全体の占有面の高さ。空欄は未占有です。等高線の間隔は球半径の1/4です。</figcaption>
+        </figure>
       </details>
       <div class="mv-feedback" id="statusBadge" role="status" aria-live="polite">準備完了</div>
       <p class="mv-footnote">座標の単位はÅです。XYZの読み込み時と最適化後は原子間距離で結合を推定します。手動で座標を編集した場合は、既存の結合を保持します。</p>
@@ -544,6 +560,17 @@ title: 分子構造エディタ | Molecule Studio
 
       
       <div class="mv-panel"><h2>選択原子をまとめて平行移動</h2><div class="mv-grid"><label>ΔX (Å)<input id="translateX" type="number" value="0" step="0.1"></label><label>ΔY (Å)<input id="translateY" type="number" value="0" step="0.1"></label><label>ΔZ (Å)<input id="translateZ" type="number" value="0" step="0.1"></label></div><button class="mv-btn primary" id="btnTranslate">移動を適用</button></div><div class="mv-panel"><h2>選択原子団の回転</h2><p class="mv-small">選択原子の重心を中心に、内部形状を保って回転します。</p><div class="mv-row"><label>軸 <select id="rotationAxis"><option value="x">X</option><option value="y">Y</option><option value="z" selected>Z</option></select></label><label>角度 (°) <input id="rotationAngle" type="number" value="15" step="1"></label><button class="mv-btn" id="rotateSelection">回転</button></div></div><p class="mv-small">測定は選択した順序 A → B → C → D に従います。幾何編集は最後の原子だけを動かします（原子団の自動回転や構造最適化は行いません）。</p></div>
+        <details class="mv-atom-list" id="pdbSequencePanel" hidden>
+          <summary>PDB 塩基配列</summary>
+          <p class="mv-small">塩基を押すと対応する残基の原子を選択します。Shift / Ctrl / ⌘ で追加・解除。薄い塩基は選択できる座標がありません。</p>
+          <div id="pdbSequenceRows"></div>
+          <div class="mv-table-pages" id="pdbSequencePages" aria-label="塩基配列のページ" role="group" hidden>
+            <button class="mv-btn" id="pdbSequencePrev" type="button">前のページ</button>
+            <output id="pdbSequencePage"></output>
+            <button class="mv-btn" id="pdbSequenceNext" type="button">次のページ</button>
+          </div>
+          <p class="mv-small" id="pdbSequenceStatus" role="status"></p>
+        </details>
         <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div><div class="mv-panel">
         <h2>原子リスト</h2>
         <div class="mv-table-pages" id="atomTablePages" aria-label="原子一覧のページ" role="group" hidden>
@@ -794,6 +821,43 @@ H 1.0 0 0
   <div class="mv-row"><button class="mv-btn primary" id="chemSmilesTo3D">SMILES → 3D / XYZ</button><button class="mv-btn" id="chemReadSmiles">SMILESを描画</button><button class="mv-btn" id="chemSmiles">描画からSMILESを取得</button><button class="mv-btn" id="chemSaveSmiles">SMILESを保存</button></div>
 </dialog>
 
+<dialog id="polymerDialog" class="mv-generation-dialog" aria-labelledby="polymerHeading">
+  <h2 id="polymerHeading">共重合体を生成</h2>
+  <p class="mv-help">各コモノマーを、すでに重合後の結合次数を持つ3Dの繰り返し単位として入力してください。ヘッドを X1、テールを X2 で示し、それぞれ実原子と単結合1本でつなぎます。結合方向はダミー原子の座標から決め、両末端をHで終端します。</p>
+  <fieldset id="polymerFields">
+    <legend>生成条件</legend>
+    <div class="mv-grid">
+      <label>重合度<input type="number" id="polymerCount" min="2" max="200" value="12"></label>
+      <label>乱数シード<input type="number" id="polymerSeed" min="0" max="4294967295" value="1"></label>
+      <label>コモノマー配列<select id="polymerSequence"><option value="random">重み付きランダム</option><option value="alternating">AB交互（2種類）</option></select></label>
+      <label>同種単位を続ける追加確率 (%)<input type="number" id="polymerRetention" min="0" max="95" value="0" title="ランダム配列のみ。0では毎回重みから選び直します。"></label>
+      <label>接続方向<select id="polymerOrientation"><option value="head-tail">ヘッド–テール（X2–X1）</option><option value="alternating">単位ごとに反転（X2–X2、X1–X1交互）</option><option value="random">単位ごとにランダム</option></select></label>
+      <label>立体規則性<select id="polymerTacticity"><option value="as-drawn">入力の立体配置を保持</option><option value="isotactic">同じ配置（アイソタクチック）</option><option value="syndiotactic">交互配置（シンジオタクチック）</option><option value="atactic">ランダム配置（アタクチック）</option></select></label>
+      <label>単位間の結合長 (Å)<input type="number" id="polymerBondLength" min="0.7" max="4" step="0.01" placeholder="自動（共有結合半径の和）"></label>
+    </div>
+    <p class="mv-help">立体規則性は主鎖に沿う向きと側鎖の基準原子を揃えて判定します。側鎖の基準原子を省略すると、主鎖外の結合相手2個のうち行順が早い方を使います。反転は単位全体の鏡映で行うため、別の立体中心も持つ単位には使用しないでください。R/Sの割り当ては行いません。</p>
+    <div id="polymerTemplates"></div>
+    <div class="mv-row"><button type="button" class="mv-btn" id="polymerAdd">コモノマーを追加</button><button type="button" class="mv-btn" id="polymerExample">入力例で置き換え</button></div>
+  </fieldset>
+  <p class="mv-help">衝突を避けてつないだ初期構造です。反応予測や構造最適化は行いません。生成すると編集中の構造を置き換えます（「戻す」で復元）。</p>
+  <div id="polymerMessage" class="mv-help" role="status" aria-live="polite"></div>
+  <div class="mv-row mv-end mv-dialog-actions"><button type="button" class="mv-btn" id="polymerCancel" disabled>生成を中止</button><button type="button" class="mv-btn" data-close="polymerDialog">閉じる</button><button type="button" class="mv-btn primary" id="polymerRun">生成して表示</button></div>
+</dialog>
+<template id="polymerTemplate">
+  <fieldset>
+    <legend></legend>
+    <div class="mv-grid">
+      <label>名前<input type="text" data-label maxlength="40" placeholder="省略可"></label>
+      <label>組成の重み<input type="number" data-weight min="0.000001" step="any" value="1"></label>
+      <label>立体中心の行順（1始まり）<input type="number" data-center min="1" placeholder="立体中心なしなら空欄"></label>
+      <label>側鎖の基準原子の行順（任意）<input type="number" data-reference min="1"></label>
+      <label>MOL / SDFファイル<input type="file" accept=".mol,.sdf"></label>
+    </div>
+    <div class="mv-endpoint-grid"><label>3D MOL / SDF（X1、X2付き）<textarea rows="8" spellcheck="false"></textarea></label></div>
+    <button type="button" class="mv-btn" data-remove>このコモノマーを削除</button>
+  </fieldset>
+</template>
+
 <dialog id="generationDialog" class="mv-generation-dialog">
   <h2>構造列を生成</h2>
   <div class="mv-row"><label for="generationKind">用途</label><select id="generationKind"><option value="random">ランダム配座・配向</option><option value="path">反応経路の初期構造</option></select><label for="generationCount">構造数（最大20）</label><input id="generationCount" type="number" min="1" max="20" value="5" step="1"><label for="generationSeed">乱数シード</label><input id="generationSeed" type="number" min="0" max="4294967295" step="1" value="42"></div>
@@ -810,6 +874,26 @@ H 1.0 0 0
   <p class="mv-small">実行前に編集中の座標を適用してください。生成後は分子ビュー下の「構造列」で各フレームを確認し、「保存 / 書き出し」から全フレームをXYZに保存できます。</p>
   <p id="generationMessage" role="status" aria-live="polite"></p>
   <div class="mv-row mv-end"><button class="mv-btn" id="generationCancel" disabled>生成を中止</button><button class="mv-btn" data-close="generationDialog">閉じる</button><button class="mv-btn primary" id="generationRun">生成して表示</button></div>
+</dialog>
+
+<dialog id="solventDialog" class="mv-generation-dialog" aria-labelledby="solventTitle">
+  <h2 id="solventTitle">溶媒分子を配置</h2>
+  <p class="mv-small">分子の形を保ったまま、現在の構造の周りにランダムな位置と向きで配置します。空の構造から始めると溶媒だけを生成できます。</p>
+  <label for="solventText">溶媒1分子の座標（XYZ / MOL / SDF）</label>
+  <textarea id="solventText" rows="6" spellcheck="false" placeholder="XYZ / MOL / SDF の構造データを貼り付け"></textarea>
+  <div class="mv-row"><button class="mv-btn" id="solventSelection">選択原子を溶媒に使用</button><label class="mv-small">ファイルを読み込む<input id="solventFile" type="file" accept=".xyz,.mol,.sdf"></label></div>
+  <div class="mv-row">
+    <label>分子数 <input id="solventCount" type="number" min="1" max="500" step="1" value="10"></label>
+    <label>乱数シード <input id="solventSeed" type="number" min="0" max="4294967295" step="1" value="42"></label>
+    <label>異なる分子間の最小原子間距離 (Å) <input id="solventGap" type="number" min="0.5" max="10" step="0.1" value="1.8"></label>
+  </div>
+  <div class="mv-row">
+    <label>配置領域 <select id="solventBox"><option value="finite">有限の立方体（非周期）</option><option value="periodic">新しい周期立方体</option><option value="existing">現在のセル（周期方向を保持）</option></select></label>
+    <label>立方体の一辺 (Å) <input id="solventEdge" type="number" min="1" max="500" step="0.1" value="20"></label>
+  </div>
+  <details class="mv-help"><summary>配置方法と制限</summary><p class="mv-small">非周期の箱は現在の構造の中心（座標の最大値と最小値の中点）に置きます。新しい周期箱は原点から正方向に設定します。現在のセルを使う場合は元の原子を動かさず、周期方向では最小像距離で近接を判定します。生成後は2,000原子以下。構造の平衡化や密度の調整は行いません。元構造の拡張XYZ追加列は引き継ぎません。結合や電荷情報を含めた保存にはプロジェクト形式をお使いください。</p></details>
+  <p id="solventMessage" role="status" aria-live="polite"></p>
+  <div class="mv-row mv-end"><button class="mv-btn" id="solventCancel" disabled>配置を中止</button><button class="mv-btn" data-close="solventDialog">閉じる</button><button class="mv-btn primary" id="solventRun">配置して表示</button></div>
 </dialog>
 
 <dialog id="engineDialog" class="mv-engine-dialog mv-calc-panel" aria-labelledby="engineDialogTitle">

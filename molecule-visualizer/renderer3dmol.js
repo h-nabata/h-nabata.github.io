@@ -44,6 +44,7 @@
     this.panY = 0;
     this.currentScale = 80;
     this.pointer = null;
+    this.buriedVolumeTips = [];
     this.selectionBox = null;
     this.keyboardActive = false;
     this.pointerInside = false;
@@ -230,6 +231,7 @@
     const atoms = this.state.atoms || [];
     const volume=MV.OrbitalsUI?.getMesh(this.state);
     if (atoms.length === 0) {
+      this.buriedVolumeTips = [];
       this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;this.cartoonBackbone=null;
       if(volume)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
       else this.drawEmpty(width, height);
@@ -315,8 +317,12 @@
   const buriedVolumeAxisColors=['#a43e41','#177863','#315ca5'];
 
   Renderer3DMol.prototype.drawBuriedVolume=function(center,scale,width,height){
+    this.buriedVolumeTips=[];
     const overlay=MV.BuriedVolumeUI?.overlayFor(this.state);
-    if(!overlay)return;
+    if(!overlay){
+      if(this.canvas?.style?.cursor==='grab')this.canvas.style.cursor='';
+      return;
+    }
     const {origin,axes,radius,region}=overlay;
     const project=offset=>{
       const [x,y,z]=origin.map((value,i)=>value+offset[i]);
@@ -353,9 +359,22 @@
       ctx.strokeStyle=ctx.fillStyle=buriedVolumeAxisColors[axis];
       ctx.lineWidth=2;
       ctx.beginPath();ctx.moveTo(pivot.x,pivot.y);ctx.lineTo(tip.x,tip.y);ctx.stroke();
-      ctx.fillText(['X′','Y′','Z′'][axis],tip.x+4,tip.y-3);
+      ctx.beginPath();ctx.arc(tip.x,tip.y,4,0,Math.PI*2);ctx.fill();
+      ctx.fillText(['X′','Y′','Z′'][axis],tip.x+6,tip.y-3);
+      this.buriedVolumeTips.push({x:tip.x,y:tip.y,z:tip.z,axis});
     }
     ctx.restore();
+  };
+
+  Renderer3DMol.prototype.pickBuriedVolumeTip=function(x,y){
+    // Hidden/inactive guides should not hit-test during a deferred redraw.
+    if(!MV.BuriedVolumeUI?.overlayFor(this.state))return null;
+    let closest=null, d=12;
+    for(const tip of this.buriedVolumeTips){
+      const distance=Math.hypot(x-tip.x,y-tip.y);
+      if(distance<d||(closest&&distance===d&&tip.z>closest.z)){d=distance;closest=tip;}
+    }
+    return closest;
   };
 
   Renderer3DMol.prototype.drawVibrationVectors=function(center,scale,width,height){
@@ -580,20 +599,35 @@
       self.focusCanvas();const p=self.eventPoint(e);touches.set(e.pointerId,p);self.canvas.setPointerCapture(e.pointerId);
       if(touches.size===2){if(self.pointer?.historyStarted) self.onDragEnd?.(e);self.pointer=null;self.selectionBox=null;gesture=pinch();return;}
       if(touches.size>2)return;
-      const atom=self.pickAtom(p.x,p.y),bond=atom?null:self.pickBond(p.x,p.y);
+      const tip=e.button===0&&!e.altKey&&self.pickBuriedVolumeTip(p.x,p.y);
+      const atom=tip?null:self.pickAtom(p.x,p.y),bond=tip||atom?null:self.pickBond(p.x,p.y);
       let action=e.button===1?"pan":e.altKey?(e.button===2?"groupRotate":"groupMove"):e.button===0&&e.shiftKey?"roll":e.button===2||["box","freeze","unfreeze"].includes(self.mode)?"box":self.mode==="move"&&atom?"move":"rotate";
       if(self.previewOnly)action=e.button===1?'pan':e.shiftKey?'roll':'rotate';
+      if(tip){action='buriedFrame';self.canvas.style.cursor='grabbing';}
       self.pointer={button:e.button,id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,moved:false,atomId:atom?.id,bondId:bond?.id,groupSeed:atom?.id||bond?.atom1,action,historyStarted:false};
       if(action==="box")self.selectionBox={x1:p.x,y1:p.y,x2:p.x,y2:p.y};
       e.preventDefault();
     });
     this.canvas.addEventListener("pointermove",function(e){
-      if(!touches.has(e.pointerId))return;const p=self.eventPoint(e);touches.set(e.pointerId,p);
+      const p=self.eventPoint(e);
+      if(!touches.has(e.pointerId)){
+        if(!touches.size)self.canvas.style.cursor=self.pickBuriedVolumeTip(p.x,p.y)?'grab':'';
+        return;
+      }
+      touches.set(e.pointerId,p);
       if(gesture&&touches.size===2){const next=pinch();self.zoom=Math.max(.1,Math.min(12,self.zoom*next.d/Math.max(1,gesture.d)));self.panX+=next.x-gesture.x;self.panY+=next.y-gesture.y;gesture=next;self.requestDraw();return;}
       const ptr=self.pointer;if(!ptr||ptr.id!==e.pointerId)return;
       if(!ptr.moved&&Math.hypot(e.clientX-ptr.x,e.clientY-ptr.y)<5)return;
       ptr.moved=true;const dx=e.clientX-ptr.lastX,dy=e.clientY-ptr.lastY;ptr.lastX=e.clientX;ptr.lastY=e.clientY;
-      if(ptr.action==="box"){self.selectionBox.x2=p.x;self.selectionBox.y2=p.y;}
+      if(ptr.action==='buriedFrame'){
+        // Incremental rotations in view coordinates avoid world-up poles
+        // and don't depend on the cursor following a projected sphere rim.
+        if(MV.BuriedVolumeUI?.overlayFor(self.state)){
+          const axis=self.viewVectorToWorld(e.shiftKey?[0,0,1]:[dy,dx,0]);
+          MV.BuriedVolumeUI.rotateFrame(axis,(e.shiftKey?dx:Math.hypot(dx,dy))*.008);
+        }
+      }
+      else if(ptr.action==="box"){self.selectionBox.x2=p.x;self.selectionBox.y2=p.y;}
       else if(ptr.action==="pan"){self.panX+=dx;self.panY+=dy;}
       else if(ptr.action==='groupMove'||ptr.action==='groupRotate'){
         if(!ptr.historyStarted){if(self.onGroupDragStart?.(ptr.groupSeed)===false){ptr.action='none';return;}ptr.historyStarted=true;}
@@ -607,7 +641,7 @@
       self.requestDraw();
     });
     const finish=function(e){
-      touches.delete(e.pointerId);if(gesture){if(touches.size<2)gesture=null;self.pointer=null;return;}
+      touches.delete(e.pointerId);self.canvas.style.cursor='';if(gesture){if(touches.size<2)gesture=null;self.pointer=null;return;}
       const ptr=self.pointer;if(!ptr||ptr.id!==e.pointerId)return;self.pointer=null;
       if(ptr.historyStarted)self.onDragEnd?.(e);
       if(ptr.action==="box"){
@@ -621,6 +655,7 @@
       self.requestDraw();
     };
     this.canvas.addEventListener("pointerup",finish);this.canvas.addEventListener("pointercancel",finish);this.canvas.addEventListener("lostpointercapture",finish);
+    this.canvas.addEventListener("pointerleave",()=>{if(self.pointer?.action!=='buriedFrame')self.canvas.style.cursor='';});
     this.canvas.addEventListener("wheel",e=>{e.preventDefault();self.zoom=Math.max(.1,Math.min(12,self.zoom*Math.exp(-e.deltaY*.001)));self.requestDraw();},{passive:false});
     this.canvas.addEventListener("contextmenu",e=>e.preventDefault());
     global.addEventListener("resize",()=>{self.resize();self.requestDraw();});
