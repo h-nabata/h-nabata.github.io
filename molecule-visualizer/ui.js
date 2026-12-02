@@ -730,6 +730,7 @@
       atom.z += delta.z;
     });
     dragMoved = true;
+    MV.BuriedVolumeUI?.sync();
     renderer.updateSelection(state);
   }
 
@@ -753,7 +754,7 @@
       const rotate=(axis,angle)=>{const c=Math.cos(angle),sin=Math.sin(angle);atoms.forEach(a=>{const v=[a.x-center[0],a.y-center[1],a.z-center[2]],dot=v.reduce((sum,x,i)=>sum+x*axis[i],0),cross=[axis[1]*v[2]-axis[2]*v[1],axis[2]*v[0]-axis[0]*v[2],axis[0]*v[1]-axis[1]*v[0]];[a.x,a.y,a.z]=v.map((x,i)=>center[i]+x*c+cross[i]*sin+axis[i]*dot*(1-c));});};
       rotate(renderer.viewVectorToWorld([0,1,0]),dx*.008);rotate(renderer.viewVectorToWorld([1,0,0]),dy*.008);
     }
-    dragMoved=true;renderer.updateSelection(state);
+    dragMoved=true;MV.BuriedVolumeUI?.sync();renderer.updateSelection(state);
   }
   function handleCanvasDragEnd() {
     if (!dragMoved) return;
@@ -1040,7 +1041,7 @@
 
     if(editingText || !inCanvas || e.isComposing || e.altKey || document.querySelector("dialog[open]")){finishBondKeyEdit();return;}
     if(bondKeyEdit&&(!e.repeat||bondKeyId(e)!==bondKeyEdit.keyId||e.ctrlKey||e.metaKey))finishBondKeyEdit();
-    if(!e.shiftKey&&(key==="e"||key==="w")){
+    if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&(key==="e"||key==="w")){
       consumeShortcut(e);
       if(!e.repeat)expandBondSelection(key==="w");
       return;
@@ -1324,7 +1325,7 @@
 
   function init() {
     renderer = new Renderer3DMol("viewer");
-    renderer.onStateRendered=()=>{syncXYZEditor();MV.OrbitalsUI?.sync?.();};
+    renderer.onStateRendered=()=>{syncXYZEditor();MV.OrbitalsUI?.sync?.();MV.BuriedVolumeUI?.sync();};
     renderer.ensureViewer();
     renderer.onAtomContextSelect = atomId => {
       const wasSelected=state.selectedAtomIds.has(atomId);

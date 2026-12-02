@@ -267,7 +267,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  const graphBefore=await structureSnapshot();
  assert.ok(await expand.isVisible()&&await connected.isVisible());
  assert.ok(await expand.isDisabled()&&await connected.isDisabled());
- await keys.press('Control+e');await keys.press('Control+w');assert.deepEqual(await selected(),[]);
+ await keys.press('e');await keys.press('w');assert.deepEqual(await selected(),[]);
  const chooseSeedAtoms=async()=>{
   for(const [id,modifiers] of [['G',[]],['A',['Shift']]]){
    const position=await page.evaluate(id=>{const p=MoleculeVisualizer.App.renderer().projectedAtoms.find(item=>item.atom.id===id);return {x:p.x,y:p.y};},id);
@@ -277,14 +277,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  };
  await chooseSeedAtoms();
  const coordinateInput=page.locator('#dataText'),coordinateBefore=await coordinateInput.inputValue();
- await coordinateInput.press('Control+e');await coordinateInput.press('Control+w');
+ await coordinateInput.press('e');await coordinateInput.press('w');
  assert.deepEqual(await selectionOrder(),['G','A']);assert.equal(await coordinateInput.inputValue(),coordinateBefore);
- await keys.focus();await page.keyboard.down('Control');await page.keyboard.down('e');
+ await keys.focus();await page.keyboard.down('e');
  assert.deepEqual(await selected(),['A','B','G','H']);assert.deepEqual((await selectionOrder()).slice(0,2),['G','A']);
  await page.keyboard.down('e');assert.deepEqual(await selected(),['A','B','G','H'],'a held key must not expand a second shell');
- await page.keyboard.up('e');await page.keyboard.up('Control');
- await keys.press('Control+e');assert.deepEqual(await selected(),['A','B','C','G','H','I']);
- await chooseSeedAtoms();await keys.press('Control+w');
+ await page.keyboard.up('e');
+ await keys.press('e');assert.deepEqual(await selected(),['A','B','C','G','H','I']);
+ await chooseSeedAtoms();await keys.press('w');
  assert.deepEqual(await selected(),['A','B','C','G','H','I'],'both seeded components are selected and the isolated atom is excluded');
  assert.deepEqual((await selectionOrder()).slice(0,2),['G','A'],'seed selection order is preserved');
  assert.deepEqual(await structureSnapshot(),graphBefore,'selection leaves coordinates, bonds, camera and undo state intact');
@@ -300,10 +300,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   EnergyProfile.select(1);
  });
  assert.ok(await expand.isDisabled()&&await connected.isDisabled());
- await keys.press('Control+e');await keys.press('Control+w');
+ await keys.press('e');await keys.press('w');
  assert.deepEqual(await selectionOrder(),['G','A']);assert.ok(await page.evaluate(()=>MoleculeVisualizer.App.renderer().previewOnly));
+ const previewAtom=await page.evaluate(()=>{const {x,y}=MoleculeVisualizer.App.renderer().projectedAtoms[0];return {x,y};});
+ await keys.dblclick({position:previewAtom});
+ assert.deepEqual(await selectionOrder(),['G','A'],'a preview double click must not change input selection');
  await page.evaluate(()=>MoleculeVisualizer.EnergyProfile.reset());
- await keys.press('Control+w');
+ await keys.press('w');
  await keys.press('Control+r');assert.deepEqual(await selected(),['X']);await keys.press('Control+a');assert.equal((await selected()).length,7);
  await page.evaluate(()=>{const m=MoleculeVisualizer,s=m.Model.createState({atoms:[{id:'A',element:'C',x:0,y:0,z:0},{id:'B',element:'C',x:1.5,y:0,z:0},{id:'C',element:'H',x:1.5,y:1,z:0},{id:'D',element:'H',x:1.5,y:0,z:1},{id:'F',element:'H',x:-1,y:0,z:0},{id:'X',element:'He',x:8,y:0,z:0}],bonds:[['A','B'],['B','C'],['B','D'],['A','F']].map(([atom1,atom2])=>({atom1,atom2})),selectedAtomIds:['A']});m.App.setState(s,false);});
  // B removes all internal edges; Shift+B adds missing edges without replacing boundaries.

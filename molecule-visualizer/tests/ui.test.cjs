@@ -307,14 +307,16 @@ test('bulk bond edit adopts displayed geometry and undoes the entire operation o
 function shortcutMolecule(M){
  return M.createState({atoms:[{id:'A',element:'C',x:0,y:0,z:0},{id:'B',element:'C',x:1.5,y:0,z:0},{id:'C',element:'H',x:1.5,y:1,z:0},{id:'D',element:'H',x:1.5,y:0,z:1},{id:'F',element:'H',x:-1,y:0,z:0},{id:'X',element:'He',x:8,y:0,z:0}],bonds:[['A','B'],['B','C'],['B','D'],['A','F']].map(([atom1,atom2])=>({atom1,atom2,order:1})),selectedAtomIds:['A','B']});
 }
-test('Ctrl selection shortcuts expand one edge, select connected components, invert, and respect canvas focus',()=>{
+test('Selection shortcuts expand one edge, select connected components, invert, and respect canvas focus',()=>{
  const {MV,canvas,nodes,doc}=boot(),app=MV.App,s=shortcutMolecule(MV.Model);s.selectedAtomIds=new Set(['A']);app.setState(s,true);canvas.focus();
- const press=(key,extra={})=>canvas.fire('keydown',{key,ctrlKey:true,...extra}),selected=()=>[...app.getState().selectedAtomIds].sort();
+ const press=(key,extra={})=>canvas.fire('keydown',{key,...extra}),selected=()=>[...app.getState().selectedAtomIds].sort();
+ for(const key of ['e','w'])for(const modifier of ['ctrlKey','metaKey'])assert.ok(!press(key,{[modifier]:true}).defaultPrevented);
+ assert.deepEqual(selected(),['A']);
  assert.ok(press('e').defaultPrevented);assert.deepEqual(selected(),['A','B','F']);press('e',{repeat:true});assert.deepEqual(selected(),['A','B','F']);
  assert.ok(press('w').defaultPrevented);assert.deepEqual(selected(),['A','B','C','D','F']);
- assert.ok(press('r').defaultPrevented);assert.deepEqual(selected(),['X']);press('r',{repeat:true});assert.deepEqual(selected(),['X']);
- press('a');assert.equal(selected().length,6);app.getState().selectedAtomIds.clear();press('w');assert.equal(selected().length,0);
- app.getState().selectedAtomIds=new Set(['A']);nodes.get('dataText').focus();assert.ok(!press('r',{target:nodes.get('dataText')}).defaultPrevented);assert.deepEqual(selected(),['A']);
+ assert.ok(press('r',{ctrlKey:true}).defaultPrevented);assert.deepEqual(selected(),['X']);press('r',{ctrlKey:true,repeat:true});assert.deepEqual(selected(),['X']);
+ press('a',{ctrlKey:true});assert.equal(selected().length,6);app.getState().selectedAtomIds.clear();press('w');assert.equal(selected().length,0);
+ app.getState().selectedAtomIds=new Set(['A']);nodes.get('dataText').focus();assert.ok(!press('r',{ctrlKey:true,target:nodes.get('dataText')}).defaultPrevented);assert.deepEqual(selected(),['A']);
  doc.activeElement=null;assert.ok(!press('e').defaultPrevented);assert.deepEqual(selected(),['A']);canvas.focus();nodes.get('helpDialog').open=true;assert.ok(!press('w').defaultPrevented);nodes.get('helpDialog').open=false;
  assert.ok(!press('e',{isComposing:true}).defaultPrevented);assert.ok(!press('e',{altKey:true}).defaultPrevented);
 });

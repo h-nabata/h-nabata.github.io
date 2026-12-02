@@ -77,6 +77,31 @@ async function main() {
     assert.ok(Math.abs(8*heavyOnly-octant)<=.05);
     await page.locator('#buriedVolumeHydrogen').check();
     assert.ok(await run()>heavyOnly);
+    const result = page.locator('#buriedVolumeResult');
+    await page.evaluate(() => {
+      const {App,EnergyProfile,Periodic}=MoleculeVisualizer, base=Periodic.snapshot(App.getState());
+      EnergyProfile.set({title:'Buried volume preview',kind:'path',energies:[0,1],base:()=>base,
+        positions:i=>base.atoms.map(({x,y,z},j)=>[x+(j===1?3*i:0),y,z])});
+      EnergyProfile.select(1);
+    });
+    assert.equal(await result.textContent(),'','a moved ligand must invalidate the base-geometry result');
+    await run();
+    await page.evaluate(()=>MoleculeVisualizer.EnergyProfile.reset());
+    assert.equal(await result.textContent(),'','restoring inputs must invalidate a result measured on the preview');
+    await run();
+    await page.evaluate(() => {
+      const {App,VibrationUI}=MoleculeVisualizer,s=App.getState();
+      VibrationUI.set({status:'completed',schema:'molecule-vibrations/1',spectrum:'imported',
+        symbols:s.atoms.map(a=>a.element),positions:s.atoms.map(a=>[a.x,a.y,a.z]),
+        units:{frequency:'cm^-1',quantum:'meV'},frequenciesCM:[100],quantaMEV:[12.4],
+        imaginary:[false],modes:[[[0,0,0],[1,0,0],[0,0,0]]]},s,'Test');
+      VibrationUI.show();
+      document.querySelector('#vibrationPlay').click();
+    });
+    await page.waitForFunction(()=>document.querySelector('#buriedVolumeResult').textContent==='');
+    assert.ok(await page.evaluate(()=>MoleculeVisualizer.App.renderer().previewOnly));
+    await page.evaluate(()=>MoleculeVisualizer.VibrationUI.restore());
+    await run();
     await page.locator('#btnClearSel').click();
     assert.equal(await page.locator('#buriedVolumeResult').textContent(),'');
     assert.equal(await overlay(),null);

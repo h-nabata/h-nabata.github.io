@@ -8,9 +8,9 @@
     'chemSmilesTo3D','chemPickCdxml','chemOpenCdxml','chemSaveCdxml','chemSaveMol','chemSaveSvg','chemSavePng',
     'chemSavePdf','chemReadSmiles','chemSmiles','chemSaveSmiles'];
   let ready=false, timer=null, axis=null, worker=null, jobId=0, pending=null, chemBusy=false;
-  let drawingEditor='ketcher', drawingBusy=false, synchronizedDrawings=null, drawingSession=0;
+  let drawingEditor='ketcher', drawingBusy=false, synchronizedDrawings=null, drawingSession=0, drawingMessageVersion=0;
   const drawingSessionOpen=session=>$('chemDialog').open&&drawingSession===session;
-  function message(text,error=false){app().setStatus(text,error);const target=$('chemMessage');if(target){target.textContent=text;target.classList.toggle('error',error);}}
+  function message(text,error=false){app().setStatus(text,error);const target=$('chemMessage');if(target){drawingMessageVersion++;target.textContent=text;target.classList.toggle('error',error);}}
   function bind(id,fn){$(id).addEventListener('click',async()=>{try{if(['btnCell','cellApply','cellWrap','cellSuper','cellSlab'].includes(id))app().useDisplayedStructure();await fn();}catch(e){if($('cellDialog').open)$('cellMessage').textContent=e.message;message(e.message,true);}});}
   function download(data,name,type='text/plain;charset=utf-8'){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function readNumbers(id,n){const values=$(id).value.trim().split(/[\s,]+/).map(Number);if(values.length!==n||values.some(x=>!Number.isFinite(x)))throw Error(`${n}個の数値を入力してください。`);return values;}
@@ -97,8 +97,11 @@
       $('chemDialog').showModal();
       const kind=drawingEditor;
       message(`${MV.DrawingEditors.names[kind]}を準備しています…`);
-      await currentEditor();
-      if(drawingSessionOpen(session)&&drawingEditor===kind&&!drawingBusy&&!chemBusy)message('描画、SMILESの入力、ファイルの読み込みができます。');
+      const version=drawingMessageVersion;
+      const awaitingEditor=()=>drawingSessionOpen(session)&&drawingEditor===kind&&drawingMessageVersion===version&&!drawingBusy&&!chemBusy;
+      try{await currentEditor();}
+      catch(error){if(awaitingEditor())message(error.message,true);return;}
+      if(awaitingEditor())message('描画、SMILESの入力、ファイルの読み込みができます。');
     }
   }
   function reportImport(text,result){
@@ -337,7 +340,7 @@
     // Axis constraints work on the canvas; text fields retain normal browser shortcuts.
     const renderer=app().renderer(),original=renderer.screenDeltaToWorld;
     renderer.screenDeltaToWorld=function(dx,dy,z){if(axis){const value=(dx-dy)/(this.currentScale||80);return {x:axis==='x'?value:0,y:axis==='y'?value:0,z:axis==='z'?value:0};}return original.call(this,dx,dy,z);};
-    renderer.canvas.addEventListener('dblclick',e=>{const p=renderer.eventPoint(e),atom=renderer.pickAtom(p.x,p.y);if(atom){state().selectedAtomIds=new Set([atom.id]);$('btnSelectConnected').click();}});
+    renderer.canvas.addEventListener('dblclick',e=>{if(renderer.previewOnly)return;const p=renderer.eventPoint(e),atom=renderer.pickAtom(p.x,p.y);if(atom){state().selectedAtomIds=new Set([atom.id]);$('btnSelectConnected').click();}});
     renderer.canvas.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;try{const key=e.key.toLowerCase();if(['x','y','z'].includes(key)){axis=axis===key?null:key;message(axis?`${axis.toUpperCase()}軸に移動を拘束（同じキーで解除）`:'移動拘束を解除');e.preventDefault();}else if(key==='escape'){axis=null;}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(e.key)){e.preventDefault();const step=e.shiftKey?.1:.01;transform(atoms=>atoms.forEach(a=>{if(e.key==='ArrowLeft')a.x-=step;if(e.key==='ArrowRight')a.x+=step;if(e.key==='ArrowUp')a.y+=step;if(e.key==='ArrowDown')a.y-=step;if(e.key==='PageUp')a.z+=step;if(e.key==='PageDown')a.z-=step;}));}}catch(err){message(err.message,true);}});
     sync();
   }

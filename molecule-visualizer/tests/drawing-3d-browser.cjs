@@ -134,7 +134,23 @@ async function rejectAlteredBondOrder(browser) {
   try {
     await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.goto(url);
+    // Hold the first editor-ready notification until after invalid SMILES has
+    // been reported. The delayed notification must not erase the newer error.
+    await page.evaluate(() => {
+      const editors = MoleculeVisualizer.DrawingEditors, get = editors.get;
+      const ready = new Promise(resolve => { window.releaseEditorReady = resolve; });
+      editors.get = function(kind) { editors.get = get; return ready.then(() => get(kind)); };
+    });
     await clickWorkspaceCommand(page, '#btnKetcher');
+    await page.locator('#smilesText').fill('CCO>>CC=O');
+    await page.locator('#chemSmilesTo3D').click();
+    await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
+    await page.evaluate(async () => {
+      window.releaseEditorReady();
+      await MoleculeVisualizer.DrawingEditors.get('ketcher');
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    assert.match(await page.locator('#chemMessage').textContent(), /分子を単独のSMILES/);
     await checkSingleSMILESEntry(page);
     await page.locator('#smilesText').fill('C=C');
     await page.locator('#chemReadSmiles').click();
