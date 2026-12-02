@@ -43,7 +43,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
    await openDetails(page,'#viewportTools');await page.fill('#atomTransparency',atomTransparency);await page.fill('#bondTransparency',bondTransparency);await page.click('#viewportTools > summary');
    return view();
   };
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');assert.deepEqual(errors,[],'all UI modules must initialize before starting calculations');for(const id of ['btnIRC','btnScan','btnJobHistory','analysisToggle','diagnosticsToggle'])assert.equal(await page.locator('#'+id).count(),1,'missing initialized control: '+id);await connect();
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');assert.deepEqual(errors,[],'all UI modules must initialize before starting calculations');for(const id of ['btnIRC','btnScan','btnJobHistory','analysisToggle','diagnosticsToggle'])assert.equal(await page.locator('#'+id).count(),1,'missing initialized control: '+id);await connect();
   // A running single point and a new draft have separate labels and lifetimes.
   assert.match(await page.locator('#activityConnection').innerText(), /tblite.*GFN2-xTB/);
   await page.selectOption('#engineMode','evaluate');hold=true;
@@ -114,7 +114,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.ok((await cancellation).ok());
   assert.equal(queued.status,'cancelled');
   const running=[...jobs.values()].find(j=>j.status==='running');await page.locator(`[data-job-id="${running.id}"]`).getByRole('button',{name:'中止',exact:true}).click();await page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy());hold=false;
-  await page.reload();await page.waitForSelector('canvas');await connect();const storedInputView=await changeView('stick','27','34');
+  await page.reload();await page.waitForSelector('#viewer canvas');await connect();const storedInputView=await changeView('stick','27','34');
   const unsavedCoordinates='O 0.123456 0 0\nH 1 0 0\nH 0 1 0';
   await page.evaluate(draft=>{
    const coordinates=document.querySelector('#dataText');coordinates.value=draft;coordinates.dispatchEvent(new Event('input',{bubbles:true}));

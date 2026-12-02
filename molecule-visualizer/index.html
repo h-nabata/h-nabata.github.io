@@ -26,7 +26,7 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./visual-analysis.css?v=20261202">
 <link rel="stylesheet" href="./ir-spectrum.css?v=20261202">
 <script defer src="./renderer3dmol.js?v=visual-analysis-20261202"></script>
-<script defer src="./ui.js?v=visual-analysis-20261202"></script>
+<script defer src="./ui.js?v=selection-20261202"></script>
 <script defer src="./drawing-editors.js?v=integrity-20261202"></script>
 <script defer src="./drawing-transfer.js?v=integrity-20261202"></script>
 <script defer src="./studio.js?v=integrity-20261202"></script>
@@ -294,7 +294,7 @@ title: 分子構造エディタ | Molecule Studio
         <p id="vibrationMessage" class="mv-small" role="status"></p>
         <section id="irSpectrum" class="mv-ir-spectrum" hidden aria-label="仮想IRスペクトル"></section>
       </section>
-      <div class="mv-selection-bar"><strong id="selectionSummary">原子をクリックして選択</strong><label class="mv-check"><input id="multiSelect" type="checkbox">複数選択</label><button class="mv-btn" id="btnClearSel">解除</button><button id="btnAlignStructure" type="button" class="mv-btn" aria-haspopup="dialog">原点・軸合わせ</button></div>
+      <div class="mv-selection-bar"><strong id="selectionSummary">原子をクリックして選択</strong><label class="mv-check"><input id="multiSelect" type="checkbox">複数選択</label><button class="mv-btn" id="btnClearSel">解除</button><button class="mv-btn" id="btnExpandSelection" type="button" aria-keyshortcuts="Control+E Meta+E E" title="結合1本分だけ選択を広げる（Ctrl+E / E）" disabled>隣接原子を追加</button><button class="mv-btn" id="btnSelectConnected" type="button" aria-keyshortcuts="Control+W Meta+W W" title="選択原子が属する連結原子団を選ぶ（Ctrl+W / W）" disabled>連結原子団を選択</button><button id="btnAlignStructure" type="button" class="mv-btn" aria-haspopup="dialog">原点・軸合わせ</button></div>
       <details class="mv-measurements" id="measureTools"><summary>計測・固定表示 <span id="measurementCount">固定 0件</span></summary>
         <div class="mv-row"><label for="measurementType">計測</label><select id="measurementType"><option>2・3・4・6原子を選択</option></select><output id="measurementValue">—</output><button class="mv-btn" id="pinMeasurement" disabled>この計測を固定</button></div>
         <p id="measurementOrder" class="mv-small"></p><p id="measurementDefinition" class="mv-small"></p>
@@ -544,7 +544,7 @@ title: 分子構造エディタ | Molecule Studio
 
       
       <div class="mv-panel"><h2>選択原子をまとめて平行移動</h2><div class="mv-grid"><label>ΔX (Å)<input id="translateX" type="number" value="0" step="0.1"></label><label>ΔY (Å)<input id="translateY" type="number" value="0" step="0.1"></label><label>ΔZ (Å)<input id="translateZ" type="number" value="0" step="0.1"></label></div><button class="mv-btn primary" id="btnTranslate">移動を適用</button></div><div class="mv-panel"><h2>選択原子団の回転</h2><p class="mv-small">選択原子の重心を中心に、内部形状を保って回転します。</p><div class="mv-row"><label>軸 <select id="rotationAxis"><option value="x">X</option><option value="y">Y</option><option value="z" selected>Z</option></select></label><label>角度 (°) <input id="rotationAngle" type="number" value="15" step="1"></label><button class="mv-btn" id="rotateSelection">回転</button></div></div><p class="mv-small">測定は選択した順序 A → B → C → D に従います。幾何編集は最後の原子だけを動かします（原子団の自動回転や構造最適化は行いません）。</p></div>
-        <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><button class="mv-btn" id="btnSelectConnected">つながった分子を選択</button><button class="mv-btn" id="btnExpandSelection">隣接原子も選択</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div><div class="mv-panel">
+        <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div><div class="mv-panel">
         <h2>原子リスト</h2>
         <div class="mv-table-pages" id="atomTablePages" aria-label="原子一覧のページ" role="group" hidden>
           <button type="button" class="mv-btn" id="atomTablePrev">前のページ</button>
@@ -675,8 +675,8 @@ H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="al
   </tbody></table>
   <p>Aは先に選んだ固定側、Bは後に選んだ可動側です。A–B結合を除いてBからたどれる原子団全体が動きます。回転方向はAからBを見る向きで定めます。原子団内の形と結合表は保持します。選択順を逆にすると動かす側が入れ替わります。</p>
   <p>[・]・,・.は長押しで反復し、1回の反復につき5°回転／0.1 Å移動します。長押し中の変更は一つの編集として扱い、Ctrl+Zで長押し前の構造へ、Redoで長押し後の構造へ戻せます。キーを離すか、別の操作を始めると、その編集を終了します。</p>
-  <p>Ctrl+E・Ctrl+Rは長押しで反復しません。E・W単独も従来どおり選択拡張／連結原子の選択に使用でき、R単独は視点をリセットします。</p>
-  <details class="mv-help"><summary>詳しい説明</summary><p class="mv-afir-note">環内の結合、動かす原子団が周期境界をまたぐ場合、結合軸が定義できない場合は座標を変更せず理由を表示します。距離を0.1 Å以下に縮める操作も行いません。Ctrl+Wをブラウザがタブ終了として優先する環境では、W単独または「連結分子を選択」を使用してください。macOSではCtrlの代わりに⌘も使用できます。</p></details>
+  <p>Ctrl+E・Ctrl+W・Ctrl+Rは長押しで反復しません。ブラウザがCtrl+Eを検索、Ctrl+Wをタブ終了に優先して使う場合は、E・W単独か、分子ビュー下の選択ボタンを使います。R単独は視点をリセットします。</p>
+  <details class="mv-help"><summary>詳しい説明</summary><p class="mv-afir-note">環内の結合、動かす原子団が周期境界をまたぐ場合、結合軸が定義できない場合は座標を変更せず理由を表示します。距離を0.1 Å以下に縮める操作も行いません。macOSではCtrlの代わりに⌘も使用できます。</p></details>
   <h3>結晶面を作り、下層を固定する</h3><p>3方向周期の結晶を開き、「座標・セル」→「周期セル・スーパーセル」で面指数と厚さを入力し、「スラブを作成」を押します。厚さは指定面に垂直な格子周期の数です。1周期に複数の原子層が含まれる場合があります。外側の原子からセル端まで、上下に指定幅の真空を確保します。面内を広げる場合は、作成後にスーパーセルの反復数を例えば 2 2 1 にします。</p>
 <p>XZまたはYZで側面を表示し、「原子固定」→「矩形で原子を選ぶ」で下層をドラッグします。矩形は画面上の原子中心を基準に、奥に重なった原子もまとめて選びます。「選択原子を追加」で固定番号を確認します。結合・固定条件・セルをまとめて保存するにはプロジェクトJSONを使います。</p>
 <h3>その他の操作</h3><ul><li><b>選択：</b>クリック／タップで原子を選択。原子上の右クリックで現在の選択へ追加し、選択済みの原子を右クリックするとその原子だけ解除します。Shift・Ctrl・⌘ または「複数選択」で追加選択。</li><li><b>回転：</b>選択モードで左ドラッグすると全方向へ自由回転します。ドラッグの移動量に応じて360度を超えて回し続けられます。画面のどこでも同じ感度で回転します。原子の上からでも座標は変わりません。Shift＋左ドラッグは左右の移動量でロールし、カメラ位置と注視方向を保持します。</li><li><b>表示の移動：</b>中ボタンドラッグ。タッチでは2本指で移動・ピンチで拡大縮小。</li><li><b>原子移動：</b>モードを切り替えて原子をドラッグ。選択した原子を一緒に移動。Zキーで世界座標のZ方向に拘束。</li><li><b>範囲選択：</b>右ドラッグ、または専用モードでドラッグすると、囲んだ原子を現在の選択へ追加します。</li><li><b>原子団の操作：</b>Alt＋左ドラッグで平行移動、Alt＋右ドラッグで重心まわりに回転。選択中は選択原子群、未選択なら開始位置の原子・結合につながる部分が対象です。未選択で空白から開始した場合は動きません。座標の変更はUndoで復元できます。</li><li><b>キー操作（描画領域にフォーカス時）：</b>V 選択、M 移動、B 選択原子同士の結合をすべて削除、Shift+B 選択原子同士の未接続ペアすべてに結合を生成（2原子以上。次数・種類は「結合」の設定を使用、距離による制限なし、既存結合は保持、一度の生成は10000本まで。未選択・1原子でBは結合モード）、R 全体表示、E 隣接選択、W 分子選択、Delete 削除、Ctrl / ⌘ Z 元に戻す。</li><li><b>追加操作：</b>ダブルクリックで分子を選択。X / Y / Zで移動方向を拘束。矢印で0.01 Å（Shiftで0.1 Å）移動、PageUp / DownでZ移動。選択原子団の回転は「測定・移動」から。</li><li><b>周期系：</b>セルの3ベクトル・周期方向・スーパーセルを編集できます。選択2原子の最小像距離はセル欄、通常の距離・角度は表示座標を使います。結合推定は最小像距離に基づきます。短いセルでは結合距離内の周期像も描画します。同一原子の周期像への結合は対象外です。</li><li><b>2D / 3D：</b>KetcherまたはReShikiで作図し、「描画中の構造を3Dビューに反映」を押します。「SMILES → 3D / XYZ」から分子のSMILESを直接読み込むこともできます。水素を補い、UFFで初期配座を作成して、分子ビューと座標欄に反映します。</li><li><b>構造を整える：</b>現在の結合を保ったまま、結合距離・角度・近接反発を概略調整します。最大500原子、H/B/C/N/O/F/Si/P/S/Cl/Br/Iに対応。周期系はセルを固定します。中止とUndoが可能です。XYZから推定した結合次数は事前に確認してください。立体配置や二面角を固定する機能はないため、大きな変形後は形状を確認してください。</li><li><b>原子団のコピー：</b>原子を選択し、分子ビュー上の「原子団をコピー」「原子団を貼付」を使います。分子ビューにフォーカスがあるときは Ctrl / ⌘ C・V も使えます。内部の結合・形式電荷・同位体を保持し、貼付後は選択原子をドラッグして移動できます。既存構造とは自動で結合しません。別の構造にも貼付可能です。構造列では表示中のフレームを編集します。MOL / XYZの1構造も貼付可能。ブラウザがクリップボードへのアクセスを許可しない場合、ボタンはページ内のコピーを使います。</li><li><b>データ：</b>ファイルを画面へドロップ可能。編集内容はこのブラウザに自動保存されます。プロジェクト保存で結合種類・表示設定も保持できます。</li></ul><div class="mv-row mv-end"><button class="mv-btn" data-close="helpDialog">閉じる</button></div></dialog>

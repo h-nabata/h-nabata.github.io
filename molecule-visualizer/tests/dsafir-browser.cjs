@@ -27,7 +27,7 @@ async function run() {
       if (request.method() === 'POST' && request.url().endsWith('/api/jobs')) jobs.push(request.postDataJSON());
     });
     await page.goto(url + '/molecule-visualizer/');
-    await page.waitForSelector('canvas');
+    await page.waitForSelector('#viewer canvas');
 
     const pair = fs.readFileSync(path.join(root, 'examples/ammonia-inversion.xyz'), 'utf8');
     const servedExample = await page.request.get('http://127.0.0.1:' + port + '/examples/ammonia-inversion.xyz');
@@ -42,7 +42,7 @@ async function run() {
       const atom = MoleculeVisualizer.App.renderer().projectedAtoms.find(a => a.index === 2);
       return {x:atom.x,y:atom.y};
     });
-    await page.locator('canvas').click({position:projected});
+    await page.locator('#viewer canvas').click({position:projected});
     assert.equal(await page.evaluate(() => MoleculeVisualizer.App.getState().selectedAtomIds.size), 1);
     const chooser = page.locator('#workspaceMethodChooser');
     await chooser.locator('summary').click();

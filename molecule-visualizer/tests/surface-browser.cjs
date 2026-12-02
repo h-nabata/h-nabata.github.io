@@ -9,7 +9,7 @@ const {clickWorkspaceCommand, openInspector, openDetails} = require('./workspace
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto('http://127.0.0.1:8765/molecule-visualizer/');
-    await page.waitForSelector('canvas');
+    await page.waitForSelector('#viewer canvas');
     await clickWorkspaceCommand(page,'#sampleCrystal');
     await openInspector(page,'coordinates');
     await page.click('#btnCell');
@@ -29,7 +29,7 @@ const {clickWorkspaceCommand, openInspector, openDetails} = require('./workspace
     await page.click('#constraintBox');
     assert.equal(await page.getAttribute('#toolBox','aria-pressed'),'true');
     assert.match(await page.textContent('#gestureHint'),/矩形/);
-    await page.locator('canvas').scrollIntoViewIfNeeded();
+    await page.locator('#viewer canvas').scrollIntoViewIfNeeded();
     const box=await page.evaluate(()=>{
       const r=MoleculeVisualizer.App.renderer(), rect=r.canvas.getBoundingClientRect();
       const bottom=Math.min(...r.projectedAtoms.map(a=>a.atom.z));
@@ -58,7 +58,7 @@ const {clickWorkspaceCommand, openInspector, openDetails} = require('./workspace
     await page.click('#btnRedo');
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('molecule-studio-v1') || '{}').atoms?.length===16);
     await page.reload();
-    await page.waitForSelector('canvas');
+    await page.waitForSelector('#viewer canvas');
     assert.deepEqual(await indices(),[...original,...original.map(i=>i+8)]);
     // Pasted extXYZ uses the active file-order atoms just as a full-file import does.
     await openInspector(page,'coordinates');

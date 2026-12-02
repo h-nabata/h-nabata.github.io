@@ -22,7 +22,7 @@ const fixture=require('./import-fixtures.cjs');
    }else body=job||{};
    await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'http://127.0.0.1:8765'},body:JSON.stringify(body)});
   });
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   const state=()=>page.evaluate(()=>{const s=MoleculeVisualizer.App.getState();return {atoms:s.atoms,metadata:s.metadata};});
   const drop=async records=>{await page.evaluate(records=>{const dt=new DataTransfer();for(const r of records)dt.items.add(new File([r.text],r.name,{type:'text/plain'}));document.querySelector('.mv-app').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));},records);};
   await drop([{name:'reaction.com',text:fixture.grrm}]);

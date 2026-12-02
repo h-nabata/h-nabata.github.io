@@ -7,11 +7,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const token=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(stderr)),20000);engine.stdout.on('data',d=>{output+=d;const m=output.match(/Token: ([^\s]+)/);if(m){clearTimeout(timer);resolve(m[1]);}});engine.on('exit',code=>{clearTimeout(timer);reject(Error('bridge '+code+' '+stderr));});});
   browser=await chromium.launch({headless:true});page=await browser.newPage({viewport:{width:1440,height:1050}});const errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))requests.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('#viewer canvas');
   const load=async()=>page.evaluate(()=>{const M=MoleculeVisualizer;M.App.change('public water',()=>M.IO.parseXYZToState('O 0 0 0\nH 1.05 0 0\nH -.24 .93 .1'),true);});await load();
   const download=async selector=>{const wait=page.waitForEvent('download');await page.click(selector);return fs.readFileSync(await (await wait).path(),'utf8');};
   const done=()=>page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy()&&!document.getElementById('engineResult').hidden,{},{timeout:90000});
-  const select=async indices=>{await page.click('#btnClearSel');for(const i of indices){const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return{x:a.x,y:a.y};},i);await page.locator('canvas').click({position:p,modifiers:['Shift']});}};
+  const select=async indices=>{await page.click('#btnClearSel');for(const i of indices){const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return{x:a.x,y:a.y};},i);await page.locator('#viewer canvas').click({position:p,modifiers:['Shift']});}};
   await page.click('#btnExternalEngine');await openCalculationPane(page, 'connection');await page.fill('#engineToken',token);await page.click('#engineConnect');await page.waitForFunction(()=>document.getElementById('engineConnected').textContent.includes('接続済み'));
   await openCalculationPane(page, 'setup');
   assert.equal(await page.locator('#engineDialog').evaluate(e=>e.matches(':modal')),false);

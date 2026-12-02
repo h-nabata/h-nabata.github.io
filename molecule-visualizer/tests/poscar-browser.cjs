@@ -27,7 +27,7 @@ async function run(){
     browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
     const page=await browser.newPage({viewport:{width:1440,height:1000}});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(url);await page.waitForSelector('canvas');
+    await page.goto(url);await page.waitForSelector('#viewer canvas');
     const poscar=['skew water','1','12 0 0','3 11 0','1 1 14','O H','1 2',
       'Selective dynamics','Cartesian','4 5 5 F F F','5.15 5 5 F T F','3.75 5.97 5 T T T'].join('\n');
     await page.evaluate(text=>{

@@ -7,9 +7,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  try{
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1360,height:1050}}),errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))requests.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('#viewer canvas');
   const download=async selector=>{const pending=page.waitForEvent('download');await page.click(selector);return fs.readFileSync(await (await pending).path(),'utf8');};
-  const select=async i=>{const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return {x:a.x,y:a.y};},i);await page.locator('canvas').click({position:p});};
+  const select=async i=>{const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return {x:a.x,y:a.y};},i);await page.locator('#viewer canvas').click({position:p});};
   await clickWorkspaceCommand(page, '#btnConstraints');await select(0);await page.click('#constraintAddSelected');
   assert.equal(await page.locator('#constraintEnabled').isChecked(),true);assert.equal(await page.locator('#constraintAtoms').inputValue(),'1');
   await page.click('#btnUndo');assert.equal(await page.locator('#constraintEnabled').isChecked(),false);await page.click('#btnRedo');assert.equal(await page.locator('#constraintAtoms').inputValue(),'1');
@@ -50,7 +50,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.click('#engineClose');await page.click('#constraintClear');await page.evaluate(()=>{const MV=MoleculeVisualizer;MV.App.change('edit fixture',()=>MV.IO.parseXYZToState('C 0 0 0\nC 3 0 0'),true);});
   await openInspector(page, 'coordinates');await page.fill('#dataText','C 0 0 0\nC 1.4 0 0');await page.click('#dataApply');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().bonds.length),0);
   await openInspector(page, 'editing');await page.click('#tab-bonds');await page.click('#btnReinferBonds');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().bonds.length),1);
-  await page.click('#toolMove');const p=await page.evaluate(()=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===2),r=document.querySelector('canvas').getBoundingClientRect();return {x:a.x+r.x,y:a.y+r.y};});await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+150,p.y+80,{steps:5});await page.mouse.up();assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().bonds.length),1);
+  await page.click('#toolMove');const p=await page.evaluate(()=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===2),r=document.querySelector('#viewer canvas').getBoundingClientRect();return {x:a.x+r.x,y:a.y+r.y};});await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+150,p.y+80,{steps:5});await page.mouse.up();assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().bonds.length),1);
   // Real tblite angular constraints and a dihedral scan across 180 degrees.
   // Three fixed H atoms define the frame; the fourth retains a radial freedom.
   await page.unroute('**/api/info');

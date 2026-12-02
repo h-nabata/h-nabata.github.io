@@ -144,6 +144,7 @@
     byId('btnCopySelection').disabled=!getDisplayedState().atoms.some(a=>state.selectedAtomIds.has(a.id));
     for(const id of ['btnRemoveCell','cellRemove'])byId(id).disabled=!getDisplayedState().metadata.cell;
     const preview=Boolean(renderer?.previewOnly);
+    for(const id of ['btnExpandSelection','btnSelectConnected'])byId(id).disabled=preview||!state.selectedAtomIds.size;
     el.readOnly=preview;
     for(const id of ['dataApply','cellLowerTriangular','btnDataFile','inputFormat'])byId(id).disabled=preview;
     byId('dataReset').textContent=preview?'入力構造に戻る':'現在の構造を再表示';
@@ -507,40 +508,21 @@
     return map;
   }
 
-  function expandSelectionOneBond() {
-    if (state.selectedAtomIds.size === 0) return;
-    const adj = adjacencyMap();
-    const next = new Set(state.selectedAtomIds);
-    state.selectedAtomIds.forEach(atomId => {
-      const neighbors = adj.get(atomId);
-      if (!neighbors) return;
-      neighbors.forEach(id => next.add(id));
-    });
-    Model.setSelectedAtoms(state, Array.from(next));
-    Model.setSelectedBonds(state, []);
-    rerenderSelectionOnly();
-    setStatus(`Expanded selection: ${state.selectedAtomIds.size} atom(s)`);
-  }
-
-  function selectConnectedMoleculesFromSelection() {
-    if (state.selectedAtomIds.size === 0) return;
-    const adj = adjacencyMap();
-    const visited = new Set();
-    const stack = Array.from(state.selectedAtomIds);
-    while (stack.length > 0) {
-      const atomId = stack.pop();
-      if (visited.has(atomId)) continue;
-      visited.add(atomId);
-      const neighbors = adj.get(atomId);
-      if (!neighbors) continue;
-      neighbors.forEach(id => {
-        if (!visited.has(id)) stack.push(id);
-      });
+  function expandBondSelection(connected) {
+    const selected = state.selectedAtomIds;
+    if (!selected.size || renderer?.previewOnly) return;
+    const adjacency = adjacencyMap();
+    const next = new Set(selected);
+    // Iterate the original seeds for one hop, or visit each newly selected atom in insertion order.
+    for (const atomId of (connected ? next : selected)) {
+      for (const neighbor of adjacency.get(atomId) ?? []) next.add(neighbor);
     }
-    Model.setSelectedAtoms(state, Array.from(visited));
+    Model.setSelectedAtoms(state, [...next]);
     Model.setSelectedBonds(state, []);
     rerenderSelectionOnly();
-    setStatus(`Selected connected molecule: ${state.selectedAtomIds.size} atom(s)`);
+    const added = next.size - selected.size;
+    setStatus(added ? `${connected?'連結した原子':'隣接原子'}${added}個を追加しました（選択 ${next.size}原子）。` :
+      `追加できる${connected?'連結原子':'隣接原子'}はありません（選択 ${next.size}原子）。`);
   }
 
   function editBondSide(kind, amount, event) {
@@ -1058,10 +1040,13 @@
 
     if(editingText || !inCanvas || e.isComposing || e.altKey || document.querySelector("dialog[open]")){finishBondKeyEdit();return;}
     if(bondKeyEdit&&(!e.repeat||bondKeyId(e)!==bondKeyEdit.keyId||e.ctrlKey||e.metaKey))finishBondKeyEdit();
+    if(!e.shiftKey&&(key==="e"||key==="w")){
+      consumeShortcut(e);
+      if(!e.repeat)expandBondSelection(key==="w");
+      return;
+    }
     if(e.ctrlKey||e.metaKey){
       if(key==="a"){consumeShortcut(e);selectAll();return;}
-      if(key==="e"){consumeShortcut(e);if(!e.repeat)expandSelectionOneBond();return;}
-      if(key==="w"){consumeShortcut(e);selectConnectedMoleculesFromSelection();return;}
       if(key==="r"){consumeShortcut(e);if(!e.repeat)selectInvert();return;}
       if(key==="z"){consumeShortcut(e);e.shiftKey?redo():undo();return;}
       if(key==="y"){consumeShortcut(e);redo();return;}
@@ -1090,8 +1075,6 @@
       return;
     }
     if (key === "m") { consumeShortcut(e); setMode("move"); return; }
-    if (inCanvas && key === "e") { consumeShortcut(e); expandSelectionOneBond(); return; }
-    if (inCanvas && key === "w") { consumeShortcut(e); selectConnectedMoleculesFromSelection(); return; }
     if (key === "escape") { consumeShortcut(e); MV.Studio?.clearAxis(); clearSelection(); return; }
     if (key === "a" && !(e.ctrlKey || e.metaKey)) { consumeShortcut(e); selectAll(); return; }
     if (key === "1" || key === "2" || key === "3") { consumeShortcut(e); setSelectedBondOrder(Number(key)); return; }
@@ -1334,7 +1317,8 @@
     bind('btnZoomOut','click',()=>{renderer.zoom=Math.max(.1,renderer.zoom/1.2);renderer.draw();});
     [['XY',0,0],['XZ',Math.PI/2,0],['YZ',0,Math.PI/2]].forEach(([name,x,y])=>bind('btnView'+name,'click',()=>{renderer.setViewAngles(x,y);renderer.draw();}));
     bind('btnPNG','click',()=>{const a=document.createElement('a');a.download=safeFilename()+'.png';a.href=renderer.canvas.toDataURL('image/png');a.click();setStatus('表示画像を保存しました。');});
-    bind('btnSelectConnected','click',selectConnectedMoleculesFromSelection);bind('btnExpandSelection','click',expandSelectionOneBond);
+    bind('btnExpandSelection','click',()=>{expandBondSelection(false);renderer.focusCanvas();});
+    bind('btnSelectConnected','click',()=>{expandBondSelection(true);renderer.focusCanvas();});
     global.addEventListener('pagehide',()=>{try{localStorage.setItem('molecule-studio-v1',IO.stateToProjectText(state));}catch(error){/* Export remains available when storage is blocked. */}});
   }
 

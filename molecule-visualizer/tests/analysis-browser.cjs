@@ -3,7 +3,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  const browser=await chromium.launch({headless:true});
  try{
   const context=await browser.newContext({viewport:{width:1360,height:1050}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   await page.evaluate(()=>{
    const MV=MoleculeVisualizer,s=MV.IO.parseXYZToState('C 0 0 0\nH 1 0 0\nN 0 2 0\nO 0 0 3'),a=MV.Periodic.snapshot(s),b=MV.Periodic.snapshot(s),c=MV.Periodic.snapshot(s);
    b.atoms.forEach(p=>{const x=p.x;p.x=4-p.y;p.y=2+x;p.z-=9;});c.atoms[3].z=4;
@@ -14,7 +14,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.match(await page.locator('#analysisMessage').textContent(),/RMSD = 0\.00000/);assert.equal(await state(),original);
   assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().analysisOverlay.atoms.length),4);
   const before=await page.evaluate(()=>MoleculeVisualizer.App.renderer().orientation.slice());
-  const canvas=page.locator('canvas'),box=await canvas.boundingBox();await page.mouse.move(box.x+box.width*.9,box.y+box.height*.8);await page.mouse.down();await page.mouse.move(box.x+box.width*.8,box.y+box.height*.7,{steps:5});await page.mouse.up();
+  const canvas=page.locator('#viewer canvas'),box=await canvas.boundingBox();await page.mouse.move(box.x+box.width*.9,box.y+box.height*.8);await page.mouse.down();await page.mouse.move(box.x+box.width*.8,box.y+box.height*.7,{steps:5});await page.mouse.up();
   assert.notDeepEqual(await page.evaluate(()=>MoleculeVisualizer.App.renderer().orientation.slice()),before);assert.equal(await state(),original);
   await page.click('#analysisRestore');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().analysisOverlay),null);
   await page.fill('#analysisThreshold','0.05');await page.click('#analysisCluster');await page.waitForFunction(()=>!document.getElementById('analysisSaveRepresentatives').disabled);
