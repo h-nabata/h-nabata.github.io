@@ -4,7 +4,11 @@
   const MV=global.MoleculeVisualizer, P=MV.Periodic, IO=MV.IO, M=MV.Model;
   const $=id=>document.getElementById(id), app=()=>MV.App, state=()=>app().getState();
   const drawingFormats={svg:'image/svg+xml',png:'image/png',pdf:'application/pdf',cdxml:'application/xml;charset=utf-8'};
-  let ready=false, timer=null, axis=null, worker=null, jobId=0, pending=null, ketcherPromise=null, chemBusy=false;
+  const drawingControls=['chemEditorChoice','chemCopyDrawing','chemDrawingEngine','chemFrom3D','chemTo3D',
+    'chemSmilesTo3D','chemPickCdxml','chemOpenCdxml','chemSaveCdxml','chemSaveMol','chemSaveSvg','chemSavePng',
+    'chemSavePdf','chemReadSmiles','chemSmiles','chemSaveSmiles'];
+  let ready=false, timer=null, axis=null, worker=null, jobId=0, pending=null, chemBusy=false;
+  let drawingEditor='ketcher', drawingBusy=false;
   function message(text,error=false){app().setStatus(text,error);const target=$('chemMessage');if(target){target.textContent=text;target.classList.toggle('error',error);}}
   function bind(id,fn){$(id).addEventListener('click',async()=>{try{if(['btnCell','cellApply','cellWrap','cellSuper','cellSlab'].includes(id))app().useDisplayedStructure();await fn();}catch(e){if($('cellDialog').open)$('cellMessage').textContent=e.message;message(e.message,true);}});}
   function download(data,name,type='text/plain;charset=utf-8'){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -59,9 +63,10 @@
       worker.onmessage=e=>finish(e.data.error,e.data.result);worker.onerror=e=>finish(e.message||'化学エンジンを起動できません。');$('chemCancel').disabled=false;worker.postMessage({data,input,output,generate});
     });
   }
-  async function ketcher(){
-    if(!ketcherPromise)ketcherPromise=new Promise((resolve,reject)=>{const iframe=$('ketcherFrame');iframe.src='./vendor/ketcher/index.html';const start=Date.now(),poll=setInterval(()=>{const editor=iframe.contentWindow?.ketcher;if(editor){clearInterval(poll);resolve(editor);}else if(Date.now()-start>90000){clearInterval(poll);ketcherPromise=null;reject(Error('Ketcherを読み込めませんでした。再度開くかページを再読み込みしてください。'));}},200);});
-    return ketcherPromise;
+  function currentEditor(){return MV.DrawingEditors.get(drawingEditor);}
+  function showDrawingEditor(kind){
+    $('ketcherFrame').hidden=kind!=='ketcher';
+    $('reshikiEditorHost').hidden=kind!=='reshiki';
   }
   function reshikiConnection(){
     const connection=MV.EngineUI?.getConnection();
@@ -73,14 +78,80 @@
     select.querySelector('option[value="reshiki"]').disabled=!available;
     if(!available)select.value='ketcher';
     const useReshiki=select.value==='reshiki';
-    $('chemSavePdf').hidden=!useReshiki;
-    $('chemDrawingEngineHint').textContent=useReshiki?'ReShikiでの交換は分子構造が対象です。反応式や注釈を含む図にはKetcherを選んでください。':'';
+    const busy=drawingBusy||chemBusy;
+    for(const id of drawingControls)$(id).disabled=busy;
+    $('chemLayout').disabled=busy||drawingEditor==='reshiki';
+    $('chemLayout').title=drawingEditor==='reshiki'?'ReShiki内のClean upを使います。':'';
+    $('chemEditorHint').hidden=drawingEditor!=='reshiki';
+    $('chemSavePdf').hidden=!useReshiki&&drawingEditor!=='reshiki';
+    $('chemDrawingEngineHint').textContent=useReshiki?'ローカル変換は分子構造が対象です。反応式や注釈を含む図には編集中のエディタを選んでください。':'';
   }
   async function openChem(){
     syncDrawingEngine();
     if(!$('chemDialog').open){
-      $('chemDialog').showModal();message('Ketcherを準備しています…');
-      await ketcher();message('描画、SMILESの入力、ファイルの読み込みができます。');
+      $('chemDialog').showModal();
+      const kind=drawingEditor;
+      message(`${MV.DrawingEditors.names[kind]}を準備しています…`);
+      await currentEditor();
+      if($('chemDialog').open&&drawingEditor===kind&&!drawingBusy)message('描画、SMILESの入力、ファイルの読み込みができます。');
+    }
+  }
+  function reportImport(text,result){
+    const warnings=result?.warnings;
+    message(warnings?.length?`${text} ${warnings.join(' / ')}`:text);
+  }
+  async function drawingOperation(run){
+    if(drawingBusy||chemBusy)throw Error('描画の処理が終わってから操作してください。');
+    drawingBusy=true;syncDrawingEngine();
+    try{return await run();}
+    finally{drawingBusy=false;syncDrawingEngine();}
+  }
+  function parseCDXML(source){
+    const xml=new DOMParser().parseFromString(source,'application/xml');
+    if(xml.documentElement.tagName!=='CDXML'||xml.querySelector('parsererror'))throw Error('CDXMLの書式を確認してください。');
+    return xml;
+  }
+  function serializeCDXML(xml){
+    // Pass the document element without the external DTD.
+    return new XMLSerializer().serializeToString(xml.documentElement);
+  }
+  async function drawingToCopy(editor){
+    const info=await editor.inspect();
+    if(info.empty)throw Error('コピーする図を描画するか読み込んでください。');
+    if(info.molecules){
+      const mol=await editor.save('mol');
+      let parsed;
+      try{parsed=IO.parseMolToState(mol);}catch(_error){/* CDXML can carry some constructs our MOL parser cannot. */}
+      if(parsed?.atoms.some(atom=>atom.mol?.map))return {data:mol,format:'mol'};
+    }
+    return {data:serializeCDXML(parseCDXML(await editor.save('cdxml'))),format:'cdxml'};
+  }
+  async function switchDrawingEditor(target,copy=false){
+    if(target===drawingEditor)return;
+    try{
+      await drawingOperation(async()=>{
+        const transfer=copy?await drawingToCopy(await currentEditor()):null;
+        if(!$('chemDialog').open)return;
+        const name=MV.DrawingEditors.names[target];
+        message(`${name}を準備しています…`);
+        showDrawingEditor(target);
+        const destination=await MV.DrawingEditors.get(target);
+        if(!$('chemDialog').open)return;
+        let result;
+        if(transfer){
+          const {empty}=await destination.inspect();
+          if(!empty&&!global.confirm(`${name}の現在の図を、コピーした図で置き換えますか？`)){
+            message('図のコピーを中止しました。');return;
+          }
+          if(!$('chemDialog').open)return;
+          result=await destination.load(transfer.data,transfer.format);
+        }
+        drawingEditor=target;
+        reportImport(copy?`${name}に図をコピーしました。`:`${name}に切り替えました。`,result);
+      });
+    }finally{
+      $('chemEditorChoice').value=drawingEditor;
+      showDrawingEditor(drawingEditor);
     }
   }
   async function reshikiConvert(data,from,to){
@@ -94,66 +165,63 @@
   async function saveDrawing(format){
     const useReshiki=$('chemDrawingEngine').value==='reshiki';
     message(`${format.toUpperCase()}を作成しています。`);
-    const editor=await ketcher();
+    const editor=await currentEditor();
     let data;
     if(useReshiki){
-      const ket=JSON.parse(await editor.getKet());
-      const nodes=ket.root.nodes;
-      if(!nodes.length||nodes.some(node=>ket[node.$ref]?.type!=='molecule')){
-        throw Error('ReShikiでは分子構造を書き出せます。反応式や注釈を含む図はKetcherで保存してください。');
+      const info=await editor.inspect();
+      if(info.empty||!info.molecules){
+        throw Error('ローカル変換では分子構造を書き出せます。反応式や注釈を含む図には編集中のエディタを選んでください。');
       }
-      const mol=await editor.getMolfile('v3000');
+      const mol=await editor.save('mol');
       if(format==='cdxml'&&IO.parseMolToState(mol).atoms.some(atom=>atom.mol?.map)){
         throw Error('ReShikiのCDXML変換では原子マッピングが失われます。原子マッピングを含む構造はMOL V3000で保存してください。');
       }
       data=await reshikiConvert(mol,'mol',format);
-    }else if(format==='cdxml')data=await editor.getCDXml();
-    else data=await editor.generateImage(await editor.getKet(),{outputFormat:format});
-    if(!data||data.size===0)throw Error(`${format.toUpperCase()}を作成できませんでした。描画内容を確認してください。`);
+    }else if(format==='cdxml')data=await editor.save('cdxml');
+    else data=await editor.exportImage(format);
+    if(!data||data.size===0||data.length===0)throw Error(`${format.toUpperCase()}を作成できませんでした。描画内容を確認してください。`);
     download(data,`drawing.${format}`,drawingFormats[format]);
     message(`${format.toUpperCase()}を保存しました。`);
   }
   async function openCDXML(file){
     if(!file?.size||file.size>10*1024*1024)throw Error('空でない10 MiB以下のCDXMLを選んでください。');
     const useReshiki=$('chemDrawingEngine').value==='reshiki';
-    const source=await file.text();
-    const xml=new DOMParser().parseFromString(source,'application/xml');
-    if(xml.documentElement.tagName!=='CDXML'||xml.querySelector('parsererror'))throw Error('CDXMLの書式を確認してください。');
-    const editor=await ketcher();
-    // Use the parsed document element without passing an external DTD to either converter.
-    const drawing=new XMLSerializer().serializeToString(xml.documentElement);
+    const xml=parseCDXML(await file.text());
+    const editor=await currentEditor();
+    const drawing=serializeCDXML(xml);
     if(useReshiki){
       const annotations=[...xml.querySelectorAll('graphic')].some(graphic=>
         !graphic.matches('fragment > graphic[GraphicType="Symbol"][SymbolType="Absolute"]'));
       if(annotations||xml.querySelector('scheme, arrow, page > t, group > t')){
-        throw Error('反応式や注釈を含むCDXMLはKetcherで開いてください。');
+        throw Error(`反応式や注釈を含むCDXMLは${MV.DrawingEditors.names[drawingEditor]}で開いてください。`);
       }
     }
     const input=useReshiki?await reshikiConvert(drawing,'cdxml','mol'):drawing;
     if(!$('chemDialog').open)return;
-    await editor.setMolecule(input);
-    message(useReshiki?'CDXMLを2D描画に読み込みました。ReShikiで分子構造に変換しました。':'CDXMLを2D描画に読み込みました。');
+    const result=await editor.load(input,useReshiki?'mol':'cdxml');
+    reportImport(useReshiki?'CDXMLを2D描画に読み込みました。ReShikiで分子構造に変換しました。':'CDXMLを2D描画に読み込みました。',result);
   }
-  async function openDrawingFile(file){await openChem();await openCDXML(file);}
+  async function openDrawingFile(file){await openChem();await drawingOperation(()=>openCDXML(file));}
   async function make3D(fromSmiles=false){
-    if(chemBusy)throw Error('3D生成中です。完了するか中止してください。');
+    if(drawingBusy||chemBusy)throw Error('描画や3D生成の処理が終わってから操作してください。');
     const smiles=fromSmiles?$('smilesText').value.trim():null;
     if(fromSmiles&&!smiles)throw Error('SMILESを入力してください。');
-    chemBusy=true;['chemTo3D','chemSmilesTo3D'].forEach(id=>$(id).disabled=true);
+    const editorName=MV.DrawingEditors.names[drawingEditor];
+    chemBusy=true;syncDrawingEngine();
     try{
       message('水素を追加して3D座標を生成しています（UFF）。完了後すぐに描画へ反映します。');
-      const input=fromSmiles?smiles:await(await ketcher()).getMolfile('v2000');
+      const input=fromSmiles?smiles:await(await currentEditor()).save('mol','v2000');
       if(!$('chemDialog').open)throw Error('3D生成を中止しました。');
       const result=await convert(input,fromSmiles?'smi':'mol','mol',true);
       // Import generated coordinates together with isotopes, stereo, radicals and mappings.
-      const next=IO.parseMolToState(result);next.viewSettings={...state().viewSettings};next.metadata.title=fromSmiles?'SMILES → 3D':'Ketcher → 3D';next.metadata.sourceFormat=fromSmiles?'smiles':'ketcher';
+      const next=IO.parseMolToState(result);next.viewSettings={...state().viewSettings};next.metadata.title=fromSmiles?'SMILES → 3D':`${editorName} → 3D`;next.metadata.sourceFormat=fromSmiles?'smiles':drawingEditor;
       if(fromSmiles)next.metadata.sourceSmiles=smiles;
-      $('chemDialog').close();app().change('SMILES / Ketcher 3D',()=>next,true);
+      $('chemDialog').close();app().change('SMILES / 2D drawing to 3D',()=>next,true);
       // Keep an unapplied draft available without hiding the newly generated coordinates.
       const box=$('dataText');if($('xyzEditStatus').textContent.includes('未適用')||$('xyzEditStatus').textContent.includes('編集中')){$('previousXYZDraft').value=box.value;$('previousXYZDraftPanel').hidden=false;}
       $('dataReset').click();app().renderer().renderState(state(),false);
       $('tab-atoms').click();$('viewer').scrollIntoView({block:'center'});message(`${next.atoms.length}原子（水素${next.atoms.filter(a=>a.element==='H').length}個）を描画へ反映しました。`+'UFFで初期3D座標を生成しました。XYZ欄で編集し、「保存 / 書き出し」からXYZを保存できます。');
-    }finally{chemBusy=false;['chemTo3D','chemSmilesTo3D'].forEach(id=>$(id).disabled=false);}
+    }finally{chemBusy=false;syncDrawingEngine();}
   }
   function init(){
     ready=true;
@@ -201,29 +269,42 @@
     });
 
     bind('btnKetcher',openChem);
-    bind('chemReadSmiles',async()=>{await(await ketcher()).setMolecule($('smilesText').value.trim());message('SMILESを描画しました。');});
-    bind('chemSmiles',async()=>{$('smilesText').value=await(await ketcher()).getSmiles();message('描画中の構造をSMILESに変換しました。');});
-    bind('chemSaveSmiles',async()=>download(await(await ketcher()).getSmiles()+'\n','structure.smi'));
-    bind('chemSaveMol',async()=>download(await(await ketcher()).getMolfile('v3000'),'drawing.mol'));
-    bind('chemFrom3D',async()=>{
+    $('chemEditorChoice').addEventListener('change',async event=>{
+      try{await switchDrawingEditor(event.target.value);}catch(error){message(error.message,true);}
+    });
+    bind('chemCopyDrawing',()=>switchDrawingEditor(drawingEditor==='ketcher'?'reshiki':'ketcher',true));
+    bind('chemReadSmiles',()=>drawingOperation(async()=>{
+      const smiles=$('smilesText').value.trim();
+      if(!smiles)throw Error('SMILESを入力してください。');
+      reportImport('SMILESを描画しました。',await(await currentEditor()).load(smiles,'smiles'));
+    }));
+    bind('chemSmiles',()=>drawingOperation(async()=>{
+      $('smilesText').value=await(await currentEditor()).save('smiles');
+      message('描画中の構造をSMILESに変換しました。');
+    }));
+    bind('chemSaveSmiles',()=>drawingOperation(async()=>download(await(await currentEditor()).save('smiles')+'\n','structure.smi')));
+    bind('chemSaveMol',()=>drawingOperation(async()=>download(await(await currentEditor()).save('mol'),'drawing.mol')));
+    bind('chemFrom3D',()=>drawingOperation(async()=>{
       const source=app().getDisplayedState();
       if(source.metadata.cell)throw Error('周期構造は分子を非周期構造として切り出してから描画してください。');
       const mol=IO.stateToMolV3000Text(source);
-      const editor=await ketcher();await editor.setMolecule(mol);await editor.layout();
-      message('分子を2Dに配置しました。推定結合を含む場合は結合次数・価数と立体配置を確認してください。');
-    });
-    bind('chemLayout',async()=>{await(await ketcher()).layout();message('2D配置を整えました。');});
+      const editor=await currentEditor();
+      const result=await editor.load(mol,'mol');
+      if(editor.layout)await editor.layout();
+      const status=editor.layout?'分子を2Dに配置しました。':'3D構造をReShikiに読み込みました。2D配置を整えるには、ReShiki内のClean upを使います。';
+      reportImport(status+' 推定結合を含む場合は結合次数と立体配置を確認してください。',result);
+    }));
+    bind('chemLayout',()=>drawingOperation(async()=>{await(await currentEditor()).layout();message('2D配置を整えました。');}));
     for(const [id,format] of [['chemSaveSvg','svg'],['chemSavePng','png'],['chemSavePdf','pdf'],['chemSaveCdxml','cdxml']]){
-      bind(id,()=>saveDrawing(format));
+      bind(id,()=>drawingOperation(()=>saveDrawing(format)));
     }
     $('chemDrawingEngine').addEventListener('change',syncDrawingEngine);
     bind('chemPickCdxml',()=>$('chemOpenCdxml').click());
     $('chemOpenCdxml').addEventListener('change',async event=>{
       const field=event.target,file=field.files?.[0];
       if(!file)return;
-      field.value='';$('chemPickCdxml').disabled=true;
-      try{await openCDXML(file);}catch(error){message(error.message,true);}
-      finally{$('chemPickCdxml').disabled=false;}
+      field.value='';
+      try{await drawingOperation(()=>openCDXML(file));}catch(error){message(error.message,true);}
     });
     bind('chemTo3D',()=>make3D());bind('chemSmilesTo3D',()=>make3D(true));bind('chemCancel',cancelChem);
     $('chemDialog').addEventListener('close',cancelChem);

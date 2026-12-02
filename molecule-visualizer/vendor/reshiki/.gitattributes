@@ -1,0 +1,3 @@
+# Preserve the exact upstream license and data bytes.
+dist/licenses/** -text -whitespace
+nmr/** -text -whitespace

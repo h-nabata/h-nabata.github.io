@@ -2,7 +2,7 @@
 layout: default
 title: 分子構造エディタ | Molecule Studio
 ---
-<link rel="stylesheet" href="./molecule-visualizer_style.css?v=drawing-20261202">
+<link rel="stylesheet" href="./molecule-visualizer_style.css?v=embedded-reshiki-20261202">
 <script defer src="./model.js?v=structural-view-20261202"></script>
 <script defer src="./bonding.js?v=polymer-61"></script>
 <script defer src="./geometry.js?v=audit-20261201"></script>
@@ -25,7 +25,8 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
 <script defer src="./renderer3dmol.js?v=structural-view-20261202"></script>
 <script defer src="./ui.js?v=drawing-20261202"></script>
-<script defer src="./studio.js?v=drawing-20261202"></script>
+<script defer src="./drawing-editors.js?v=embedded-reshiki-20261202"></script>
+<script defer src="./studio.js?v=embedded-reshiki-20261202"></script>
 <script defer src="./advanced.js?v=workspace-20261202"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./trajectory.js?v=ensembles-59"></script>
@@ -699,6 +700,13 @@ H 1.0 0 0
 
 <dialog id="chemDialog" class="mv-chem-dialog" aria-labelledby="chemTitle">
   <div class="mv-row mv-between"><h2 id="chemTitle">2D構造を描く</h2><button class="mv-btn" data-close="chemDialog">閉じる</button></div>
+  <div class="mv-row mv-drawing-files" role="group" aria-label="描画エディタの切り替え">
+    <label for="chemEditorChoice">描画エディタ</label>
+    <select id="chemEditorChoice"><option value="ketcher">Ketcher</option><option value="reshiki">ReShiki</option></select>
+    <button type="button" class="mv-btn" id="chemCopyDrawing">図をもう一方にコピー</button>
+    <span class="mv-small">切り替えても、それぞれの図を保持します。</span>
+    <a class="mv-small" href="./vendor/reshiki/LICENSES.html" target="_blank" rel="noopener">ReShikiのライセンスとデータ</a>
+  </div>
   <div class="mv-row" role="group" aria-label="作図と3D座標">
     <button class="mv-btn" id="chemFrom3D">現在の3D構造を読み込む</button>
     <button class="mv-btn" id="chemLayout">2D配置を整える</button>
@@ -707,7 +715,7 @@ H 1.0 0 0
   </div>
   <div class="mv-row mv-drawing-files" role="group" aria-label="2D図の読み込みと保存">
     <label for="chemDrawingEngine">変換・出力</label>
-    <select id="chemDrawingEngine"><option value="ketcher">Ketcher</option><option value="reshiki" disabled>ReShiki（ローカル）</option></select>
+    <select id="chemDrawingEngine"><option value="ketcher">編集中のエディタ</option><option value="reshiki" disabled>ReShiki（ローカル実行ファイル）</option></select>
     <button type="button" class="mv-btn" id="chemPickCdxml">CDXMLを開く</button>
     <input type="file" id="chemOpenCdxml" accept=".cdxml" hidden>
     <button type="button" class="mv-btn" id="chemSaveCdxml">CDXMLを保存</button>
@@ -718,8 +726,10 @@ H 1.0 0 0
     <a class="mv-small" href="./local-engine/README.md#reshikiで2d描画を変換する" target="_blank" rel="noopener">ReShikiの接続方法</a>
   </div>
   <small id="chemDrawingEngineHint" class="mv-small"></small>
+  <small id="chemEditorHint" class="mv-small" hidden>2D配置を整えるには、ReShiki内のClean upを使います。</small>
   <p id="chemMessage" role="status" aria-live="polite"></p>
   <iframe id="ketcherFrame" title="Ketcher 分子構造描画エディタ" allow="clipboard-read; clipboard-write"></iframe>
+  <div id="reshikiEditorHost" role="region" aria-label="ReShiki 分子構造描画エディタ" tabindex="0" hidden><div id="reshikiEditorMount"></div></div>
   <label for="smilesText">SMILES</label>
   <textarea id="smilesText" rows="2" placeholder="例: CC(=O)Oc1ccccc1C(=O)O" spellcheck="false"></textarea>
   <div class="mv-row"><button class="mv-btn primary" id="chemSmilesTo3D">SMILES → 3D / XYZ</button><button class="mv-btn" id="chemReadSmiles">SMILESを描画</button><button class="mv-btn" id="chemSmiles">描画からSMILESを取得</button><button class="mv-btn" id="chemSaveSmiles">SMILESを保存</button></div>

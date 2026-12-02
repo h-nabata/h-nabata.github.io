@@ -13,7 +13,10 @@
 .mv-app #cellVectors,.mv-app #dataText,.mv-app #smilesText{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:4;line-height:1.65}
 .mv-app .mv-between{justify-content:space-between}
 .mv-app dialog.mv-chem-dialog{width:min(1400px,96vw);max-width:96vw;max-height:96vh;padding:18px}
-.mv-app #ketcherFrame{display:block;width:100%;height:58vh;min-height:360px;border:1px solid #d9e3e7;border-radius:8px;margin:12px 0;background:white}
+.mv-app #ketcherFrame,.mv-app #reshikiEditorHost{display:block;width:100%;border:1px solid #d9e3e7;border-radius:8px;margin:12px 0;background:white}
+.mv-app #ketcherFrame{height:58vh;min-height:360px}
+.mv-app #reshikiEditorHost{overflow:auto}
+.mv-app #reshikiEditorMount{min-width:1040px;height:680px}
 .mv-app #chemMessage{min-height:1.5em;margin:4px 0;font-size:13px;color:#345865}
 .mv-app #chemMessage.error{color:#a22c2c}
 .mv-app .mv-drawing-files{padding:8px 0;border-bottom:1px solid var(--border)}
