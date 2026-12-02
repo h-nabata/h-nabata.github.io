@@ -197,3 +197,11 @@
 
 /* Selection clipboard stays next to the molecule editing tools. */
 .mv-stage-toolbar{flex-wrap:wrap}.mv-clipboard-actions{display:flex;gap:4px;flex-wrap:wrap}.mv-clipboard-actions .mv-btn{font-size:11px;padding:5px 8px;min-height:30px}.mv-stage-toolbar .mv-history-actions{margin-left:auto}
+
+/* Clickable PDB nucleotide sequence, with native keyboard focus and selection. */
+.mv-sequence-label{margin:0.55rem 0 0.2rem;overflow-wrap:anywhere}
+.mv-sequence-bases{display:flex;flex-wrap:wrap;gap:0.2rem}
+.mv-sequence-base{font-family:ui-monospace,monospace;min-inline-size:2rem;padding:0.2rem 0.4rem}
+.mv-sequence-base[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-3px;font-weight:700}
+.mv-sequence-base[aria-pressed="mixed"]{outline:1px dashed currentColor;outline-offset:-3px}
+.mv-sequence-base.mv-sequence-unmapped{opacity:0.55}

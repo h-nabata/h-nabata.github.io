@@ -73,3 +73,58 @@ test('hydrogen, scaled radii, and missing-radius checks are explicit', () => {
   assert.throws(()=>calculate([],{radius:25,step:.02}),/格子点/);
   assert.throws(()=>calculate([],{angles:[0,NaN,0]}),/回転角/);
 });
+
+test('all disjoint sectors sum to the full occupancy, volumes and grid', () => {
+  const ligand=[atom([1,1,1],.4),atom([-1,-1,-1],.6),atom([-.1,.1,0],.35)];
+  const whole=calculate(ligand);
+  for (const [region,mask] of Object.entries(B.regions)) {
+    const result=calculate(ligand,{region});
+    assert.equal(result.sectors.length,2**mask.length);
+    assert.equal(new Set(result.sectors.map(r=>r.signs.join(','))).size,result.sectors.length);
+    assert.equal(result.sectors.reduce((s,r)=>s+r.occupied,0),whole.occupied);
+    assert.equal(result.sectors.reduce((s,r)=>s+r.total,0),whole.total);
+    nearly(result.sectors.reduce((s,r)=>s+r.buriedVolume,0),whole.buriedVolume,1e-12);
+    nearly(result.sectors.reduce((s,r)=>s+r.volume,0),whole.volume,1e-12);
+  }
+  const isolated=calculate([atom([1,1,1],.4)],{region:'octant'});
+  assert.equal(isolated.sectors.filter(s=>s.occupied>0).length,1);
+  assert.deepEqual(isolated.sectors[0].signs,[1,1,1]);
+  assert.deepEqual(isolated.sectors.at(-1).signs,[-1,-1,-1]);
+});
+
+test('quaternion turns stay continuous through both Euler poles and repeated turns', () => {
+  const axis=[0,1,0];
+  for(const sign of [1,-1]) {
+    let q=B.quaternion([35,89*sign,-70]);
+    const first=B.rotationAxes(q), delta=sign*Math.PI/180;
+    for(let i=0;i<1080;i++) {
+      q=B.turn(q,axis,delta);
+      nearly(Math.hypot(...q),1,1e-12);
+    }
+    B.rotationAxes(q).flat().forEach((a,i)=>nearly(a,first.flat()[i],1e-12));
+    const pole=B.quaternion([35,90*sign,-70]);
+    B.rotationAxes(pole).flat().forEach((x,i)=>nearly(x,B.axes(B.euler(pole)).flat()[i],1e-12));
+    const pre=B.rotationAxes(B.turn(pole,axis,-.001)).flat(),post=B.rotationAxes(B.turn(pole,axis,.001)).flat();
+    pre.forEach((x,i)=>nearly(post[i],x,.0021));
+  }
+  const options={region:'octant',angles:[-24,89,57]}, sphere=atom([.7,1.1,1.2],.4);
+  const e=calculate([sphere],options), q=calculate([sphere],{...options,orientation:B.quaternion(options.angles)});
+  assert.deepEqual(q.sectors,e.sectors);
+});
+
+test('height map clips to probe, distinguishes gaps and zeros, and rotates independently of whole-sphere quadrature', () => {
+  const at=(r,x,y)=>r.contour.values[y*r.contour.size+x];
+  const empty=calculate([],{contour:true}), full=calculate([atom([0,0,0],5)],{contour:true});
+  assert.ok(Number.isNaN(at(empty,40,40)));
+  assert.equal(at(full,40,40),3);
+  assert.ok(Number.isNaN(at(full,0,0)));
+  const molecules=[atom([0,0,1],.5),atom([0,0,-2],.7)];
+  const r=calculate(molecules,{contour:true});
+  nearly(at(r,40,40),1.5,1e-6);
+  assert.ok(Number.isNaN(at(r,48,48)));
+  const inverted=calculate(molecules,{angles:[180,0,0],contour:true});
+  nearly(at(inverted,40,40),2.7,1e-6);
+  assert.equal(r.fraction,inverted.fraction);
+  assert.equal(r.fraction,calculate(molecules).fraction);
+  assert.equal(at(calculate([atom([0,0,-.5],.5)],{contour:true}),40,40),0);
+});

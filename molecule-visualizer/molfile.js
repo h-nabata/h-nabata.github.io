@@ -8,7 +8,7 @@
   const field=(l,a,b)=>integer(l.slice(a,b).trim()||'0',-999,9999);
   const pad=(x,n)=>String(x).padStart(n,' ');
   const nominal=[1,4,7,9,11,12,14,16,19,20,23,24,27,28,31,32,35,40,39,40,45,48,51,52,55,56,59,58,63,64,69,74,75,80,79,84,85,88,89,90,93,98,98,102,103,106,107,114,115,120,121,130,127,132,133,138,139,140,141,142,145,152,153,158,159,164,165,166,169,174,175,180,181,184,187,192,193,195,197,202,205,208,209,209,210,222,223,226,227,232,231,238,237,244,243,247,247,251,252,257,258,259,262,261,262,263,264,265,268,281,280,285,284,289,288,292,292,293]; // Filled below from the pinned Open Babel element reference.
-  function symbol(e){if(e==='D'||e==='T')return {element:'H',mass:e==='D'?2:3};if(!IO.ELEMENTS.includes(e))throw Error('具体的な元素記号が必要です: '+e);return {element:e};}
+  function symbol(e,allowPolymerDummies){if(allowPolymerDummies&&(e==='X1'||e==='X2'))return {element:e};if(e==='D'||e==='T')return {element:'H',mass:e==='D'?2:3};if(!IO.ELEMENTS.includes(e))throw Error('具体的な元素記号が必要です: '+e);return {element:e};}
   function attributes(text){
     const result={};const re=/([A-Za-z][A-Za-z0-9_]*)=("(?:[^"]|"")*"|\([^)]*\)|[^\s]+)/g;let m,end=0;
     while((m=re.exec(text))){if(text.slice(end,m.index).trim())throw Error('V3000属性が不正です。');if(Object.hasOwn(result,m[1]))throw Error('V3000属性が重複しています。');result[m[1]]=m[2];end=re.lastIndex;}
@@ -19,19 +19,19 @@
     if(p.CHG!=null)integer(p.CHG,-15,15);if(p.MASS!=null)integer(p.MASS,1,400);
     if(bond&&p.ENDPTS)throw Error('多中心結合ENDPTSは未対応です。通常の2原子間結合として入力してください。');
   }
-  function parse(input){
+  function parse(input,{allowPolymerDummies=false}={}){
     const raw=String(input).replace(/\r\n|[\r\u0085\u2028\u2029]/g,'\n').replace(/^\uFEFF/,'');
     const records=raw.split(/^\$\$\$\$\s*$/m).filter(t=>t.trim());if(records.length!==1)throw Error('MOL/SDFは1構造ずつ入力してください。');
     const lines=records[0].split('\n');if(!/V[23]000/.test(lines[3]||''))throw Error('MOLは3行のヘッダーとV2000/V3000のcounts行が必要です。');
     const end=lines.findIndex(l=>/^M\s+END\s*$/.test(l));if(end<0)throw Error('MOLの終端M ENDがありません。');
     const meta={title:lines[0],sourceFormat:raw.includes('$$$$')?'sdf':'mol',bondsInferred:false,stereoGroups:[],molVersion:lines[3].includes('V3000')?'V3000':'V2000',molHeader:lines.slice(1,3),sdfProperties:lines.slice(end+1).join('\n').trim()};
-    const s=meta.molVersion==='V3000'?readV3000(lines.slice(4,end),meta):readV2000(lines,meta,end);
+    const s=meta.molVersion==='V3000'?readV3000(lines.slice(4,end),meta,allowPolymerDummies):readV2000(lines,meta,end,allowPolymerDummies);
     s.metadata.molSource=raw;return s;
   }
-  function readV2000(lines,meta,end){
+  function readV2000(lines,meta,end,allowPolymerDummies){
     const n=field(lines[3],0,3),nb=field(lines[3],3,6);integer(n,0,2000);integer(nb,0,999);if(end<4+n+nb)throw Error('MOLの原子・結合行が不足しています。');meta.chiralFlag=field(lines[3],12,15);
     const atoms=lines.slice(4,4+n).map((l,i)=>{
-      const e=symbol(l.slice(31,34).trim()),code=field(l,36,39);integer(code,0,7);
+      const e=symbol(l.slice(31,34).trim(),allowPolymerDummies),code=field(l,36,39);integer(code,0,7);
       const props={};if(e.mass)props.MASS=String(e.mass);
       const delta=field(l,34,36);if(delta)props.MASS=String(nominal[IO.ELEMENTS.indexOf(e.element)]+delta);
       const cfg=field(l,39,42);if(cfg)props.CFG=String(cfg);if(code===4)props.RAD='2';
@@ -52,7 +52,7 @@
     for(const l of tail){if(!l.trim())continue;const p=l.trim().split(/\s+/),prop=known[p[1]];if(p[0]!=='M'||!prop)throw Error('MOLの追加ブロックに未対応です: '+l.slice(0,16));const count=integer(p[2],0,8);if(p.length!==3+count*2)throw Error('MOL属性行の件数が一致しません。');for(let i=0;i<count;i++){const a=atoms[integer(p[3+i*2],1,n)-1],value=p[4+i*2];if(prop==='CHG')a.charge=integer(value,-15,15);else {a.mol.props[prop]=String(value);validateProps(a.mol.props);}}}
     return M.createState({atoms,bonds,metadata:meta});
   }
-  function readV3000(lines,meta){
+  function readV3000(lines,meta,allowPolymerDummies){
     const logical=[];let pending='';for(const l of lines){if(!l.trim())continue;if(!/^M\s+V30 /.test(l))throw Error('V3000の行接頭辞が不正です。');const part=l.replace(/^M\s+V30 /,'');if(part.endsWith('-'))pending+=part.slice(0,-1);else {logical.push((pending+part).trim());pending='';}}
     if(pending||logical[0]!=='BEGIN CTAB'||logical.at(-1)!=='END CTAB')throw Error('V3000のCTABが不完全です。');
     const counts=logical[1]?.match(/^COUNTS\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s.*)?$/);if(!counts)throw Error('V3000 COUNTSが不正です。');const n=integer(counts[1],0,2000),nb=integer(counts[2],0,10000);if(Number(counts[3])||Number(counts[4]))throw Error('Sgroup・3D制約ブロックは未対応です。Ketcherで通常の原子・結合へ展開してください。');meta.chiralFlag=integer(counts[5],0,1);
@@ -61,7 +61,7 @@
       if(l.startsWith('BEGIN ')){if(section)throw Error('V3000ブロックが入れ子になっています。');section=l.slice(6);if(!['ATOM','BOND','COLLECTION'].includes(section))throw Error('未対応のV3000ブロック: '+section);if(section==='ATOM'){if(seenAtoms)throw Error('ATOMが重複しています。');seenAtoms=true;}if(section==='BOND'){if(seenBonds)throw Error('BONDが重複しています。');seenBonds=true;}continue;}
       if(l.startsWith('END ')){if(l.slice(4)!==section)throw Error('V3000ブロックの終端が一致しません。');section='';continue;}
       if(section==='ATOM'){
-        const m=l.match(/^(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)(?:\s+(.*))?$/);if(!m)throw Error('V3000原子行が不正です。');const index=integer(m[1],1),e=symbol(m[2]),props=attributes(m[7]||'');validateProps(props);if(byIndex.has(index))throw Error('V3000原子番号が重複しています。');if(e.mass&&!props.MASS)props.MASS=String(e.mass);
+        const m=l.match(/^(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)(?:\s+(.*))?$/);if(!m)throw Error('V3000原子行が不正です。');const index=integer(m[1],1),e=symbol(m[2],allowPolymerDummies),props=attributes(m[7]||'');validateProps(props);if(byIndex.has(index))throw Error('V3000原子番号が重複しています。');if(e.mass&&!props.MASS)props.MASS=String(e.mass);
         const charge=props.CHG?integer(props.CHG,-15,15):0;delete props.CHG;const a=M.createAtom({element:e.element,x:num(m[3]),y:num(m[4]),z:num(m[5]),charge,mol:{props,map:integer(m[6]),index}});byIndex.set(index,a);atoms.push(a);
       }else if(section==='BOND'){
         const m=l.match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+(.*))?$/);if(!m)throw Error('V3000結合行が不正です。');const id=integer(m[1],1),order=integer(m[2],1,10),a=byIndex.get(Number(m[3])),b=byIndex.get(Number(m[4]));if(!a||!b||a===b||![1,2,3,4,9,10].includes(order)||bondIndices.has(id))throw Error('V3000結合の参照・種類が不正です。');bondIndices.add(id);const key=[a.id,b.id].sort().join(':');if(keys.has(key))throw Error('結合が重複しています。');keys.add(key);const props=attributes(m[5]||'');validateProps(props,true);bonds.push(M.createBond({atom1:a.id,atom2:b.id,order:order>4?1:order,type:order===9?'coordination_candidate':order===10?'hydrogen':'covalent',source:'manual',mol:{props}}));

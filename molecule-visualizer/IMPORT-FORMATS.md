@@ -29,7 +29,7 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 | MOL / SDF / SD | V2000 / V3000、複数レコード、結合・同位体・形式電荷・立体指定等 |
 | CDXML | 単独で開くと「2D描画 / SMILES」に読み込みます。編集可能なCDXMLと、図としてのSVG・PNGを書き出せます。3D初期座標が必要な場合は、取り込んだ分子を確認してから3D生成を実行します。 |
 | CIF | CIF 1.1、複数dataブロック、座標・格子・明示的な対称操作。部分占有は警告 |
-| PDB / ENT | MODEL、CRYST1、CONECT。タンパク質はHELIX・SHEETをリボンで表示し、残基ごとに占有率から代替配座を選びます。 |
+| PDB / ENT | MODEL、CRYST1、CONECT。タンパク質はHELIX・SHEETをリボンで表示し、残基ごとに占有率から代替配座を選びます。DNA・RNAは鎖別の塩基配列から残基を選択できます。 |
 | PDBx/mmCIF | `_atom_site`の登録Cartesian座標とモデル、`struct_conf`・`struct_sheet_range`の二次構造。結晶情報は記録として保持します。 |
 | PDBQT | MODEL、AutoDock原子型と部分電荷。結合は推定。未知の原子型はエラー |
 | MOL2 | 複数MOLECULE、明示結合、部分電荷 |
@@ -74,3 +74,9 @@ GRRMの.comに `%infile` があっても、表示するのはその.comに書か
 - [Molden形式](https://www.theochem.ru.nl/molden/molden_format.html)、[DFTB+ GEN実装](https://github.com/dftbplus/dftbplus/blob/main/tools/dptools/src/dptools/gen.py)
 - [SIESTA仕様](https://docs.siesta-project.org/projects/siesta/en/5.4/reference/siesta.html)
 - Gaussianログ、GRO、TURBOMOLE、XSF等は公開されている[ASEの入出力実装](https://docs.ase-lib.org/ase/io/io.html)も参照。原子順、単位、セルを小さな合成データで検証します。
+
+### PDBの塩基配列から残基を選ぶ
+
+DNAまたはRNAを含むPDBを開き、右側の「原子・結合」タブで「PDB 塩基配列」を展開します。塩基をクリックするとその残基の原子を選択します。Shift、Ctrlまたは⌘を押しながらクリックすると、選択に追加し、残基がすべて選択済みなら解除します。残基番号と挿入コードは各塩基のラベルに表示します。
+
+`SEQRES` があればファイルに記録された配列全体を表示し、`MODRES` に対応する修飾塩基は元の塩基の文字で表示します。同じ塩基が続くなどの理由で、座標が配列内のどの位置に対応するかを一意に決められない場合は、配列上の位置を推測せず、別の「座標配列」から残基を選べます。座標のない塩基は選択できません。`SEQRES` がないPDBでは、座標のある塩基だけを表示します。

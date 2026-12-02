@@ -191,6 +191,9 @@ jobs:
           python molecule-visualizer/scripts/preview.py > /tmp/preview.log 2>&1 &
           molecule_test_status=0
           node molecule-visualizer/tests/import-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/pdb-sequence-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/solvent-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/polymer-builder-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/poscar-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/surface-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/performance-browser.cjs || molecule_test_status=1

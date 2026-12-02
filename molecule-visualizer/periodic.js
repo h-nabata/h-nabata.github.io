@@ -195,6 +195,10 @@
       for(const atom of s.atoms){
         const next=M.createAtom({...atom,id:original?atom.id:undefined,x:atom.x+offset[0],y:atom.y+offset[1],z:atom.z+offset[2]});
         if(!original&&next.protein)next.protein.segment=JSON.stringify([next.protein.segment,tile]);
+        if(!original&&next.nucleotide){
+          next.nucleotide.segment=JSON.stringify([next.nucleotide.segment,tile]);
+          delete next.nucleotide.seqresIndex;
+        }
         ids.set(atom.id,next.id);result.atoms.push(next);
       }
       copies.push({tile,ids});

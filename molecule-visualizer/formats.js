@@ -134,6 +134,10 @@
         name:row.name,chain:row.chain,segment:row.segment,sequence:row.sequence,
         insertion:row.insertion,residue:row.residueName,alt:row.alt,kind:row.kind||'coil'
       };
+      if(row.base&&row.sequence!==null)data.nucleotide={
+        chain:row.chain,segment:row.segment,sequence:row.sequence,
+        insertion:row.insertion,residue:row.residueName,base:row.base
+      };
       const a=atom(row.raw,row.xyz,data);
       ids.set(row.serial,a.id);
       return a;
@@ -153,10 +157,135 @@
     }
     return ranges;
   }
+  // PDB residue identifiers are author numbering, not SEQRES offsets.
+  // Recognize canonical DNA/RNA and resolve explicitly annotated modifications.
+  const bases=new Map('A C G U T I DA DC DG DT DI DU'.split(' ').map(name=>[name,name.at(-1)]));
+  function pdbNucleotides(lines){
+    const mods=new Map(),names=new Map(),seqres=new Map();
+    for(const line of lines){
+      if(line.startsWith('MODRES')){
+        const residue=line.slice(12,15).trim(),chain=line[16]||' ';
+        const sequence=residueNumber(line.slice(18,22).trim()),insertion=(line[22]||'').trim();
+        const base=bases.get(line.slice(24,27).trim());
+        if(!base||sequence===null)continue;
+        mods.set(JSON.stringify([chain,sequence,insertion,residue]),base);
+        let candidates=names.get(residue);
+        if(!candidates)names.set(residue,candidates=new Set());
+        candidates.add(base);
+      }else if(line.startsWith('SEQRES')){
+        const chain=line[11]||' ';
+        let residues=seqres.get(chain);
+        if(!residues)seqres.set(chain,residues=[]);
+        // Entries start at column 20; neither the row number nor the total is a residue.
+        residues.push(...line.slice(19,70).trim().split(/\s+/).filter(Boolean));
+      }
+    }
+    const declared=[];
+    for(const [chain,residues] of seqres){
+      // DNA/RNA chains can contain uncommon or unresolved residue types.
+      const entries=residues.map(residue=>{
+        const aliases=names.get(residue);
+        return {residue,base:bases.get(residue)||(aliases?.size===1?[...aliases][0]:'N')};
+      });
+      if(entries.some(entry=>entry.base!=='N')&&entries.length<=M.MAX_MACROMOLECULE_ATOMS)
+        declared.push({chain,entries});
+    }
+    return {mods,declared};
+  }
+
+  function nucleotideGroups(atoms){
+    const chains=new Map();
+    for(const atom of atoms){
+      const n=atom.nucleotide;
+      if(!n||typeof n.chain!=='string'||!Number.isSafeInteger(n.sequence)||
+        typeof n.insertion!=='string'||typeof n.residue!=='string'||!['A','C','G','U','T','I','N'].includes(n.base)||
+        !(typeof n.segment==='string'||Number.isSafeInteger(n.segment)))continue;
+      const key=JSON.stringify([n.chain,n.segment]);
+      let chain=chains.get(key);
+      if(!chain)chains.set(key,chain={chain:n.chain,segment:n.segment,residues:new Map()});
+      const id=JSON.stringify([n.sequence,n.insertion]);
+      let residue=chain.residues.get(id);
+      if(!residue)chain.residues.set(id,residue={...n,atomIds:[],atoms:[]});
+      residue.atomIds.push(atom.id);residue.atoms.push(atom);
+    }
+    return [...chains.values()].map(chain=>({...chain,residues:[...chain.residues.values()]}));
+  }
+
+  // Earliest and latest embeddings agree exactly when a coordinate residue has one
+  // defensible SEQRES position. Never guess at gaps in repeated sequences.
+  function attachSequencePositions(atoms,declared){
+    const observed=new Map();
+    for(const chain of nucleotideGroups(atoms)){
+      let segments=observed.get(chain.chain);
+      if(!segments)observed.set(chain.chain,segments=[]);
+      segments.push(chain.residues);
+    }
+    return declared.map(({chain,entries})=>{
+      const segments=observed.get(chain)??[];
+      if(segments.length!==1)return {chain,entries,unmapped:Boolean(segments.length)};
+      const residues=segments[0],early=[],late=[];
+      // Compare original residue names, not just letters: distinct modifications
+      // of one base must not become interchangeable during alignment.
+      const embed=(direction,positions)=>{
+        let offset=direction===1?0:entries.length-1;
+        for(let i=direction===1?0:residues.length-1;i>=0&&i<residues.length;i+=direction){
+          while(offset>=0&&offset<entries.length&&residues[i].residue!==entries[offset].residue)offset+=direction;
+          if(offset<0||offset>=entries.length)return false;
+          positions[i]=offset;offset+=direction;
+        }
+        return true;
+      };
+      if(!embed(1,early)||!embed(-1,late))return {chain,entries,unmapped:true};
+      let unmapped=false;
+      residues.forEach((residue,i)=>{
+        if(early[i]!==late[i]){unmapped=true;return;}
+        for(const atom of residue.atoms)atom.nucleotide.seqresIndex=early[i];
+      });
+      return {chain,entries,unmapped};
+    });
+  }
+
+  function nucleotideSequences(state){
+    const groups=nucleotideGroups(state.atoms),rows=[],attached=new Set();
+    const declarations=state.metadata.pdbNucleotideSequences;
+    if(Array.isArray(declarations)){
+      const limit=M.MAX_MACROMOLECULE_ATOMS;
+      let total=0;
+      for(const item of declarations){
+        if(!item||typeof item.chain!=='string'||!Array.isArray(item.entries)||
+          (total+=item.entries.length)>limit)continue;
+        const mapped=new Map(),duplicate=new Set();
+        for(const group of groups){
+          if(group.chain!==item.chain||typeof group.segment!=='number')continue;
+          for(const residue of group.residues){
+            const i=residue.seqresIndex;
+            if(!Number.isSafeInteger(i)||i<0||i>=item.entries.length)continue;
+            if(mapped.has(i))duplicate.add(i);
+            mapped.set(i,residue);
+          }
+        }
+        for(const i of duplicate)mapped.delete(i);
+        const residues=item.entries.map((entry,i)=>{
+          const residue=mapped.get(i);
+          if(residue&&residue.residue===entry?.residue){
+            attached.add(residue);return residue;
+          }
+          return {residue:String(entry?.residue??'').slice(0,3),base:['A','C','G','U','T','I'].includes(entry?.base)?entry.base:'N',atomIds:[]};
+        });
+        if(residues.length)rows.push({chain:item.chain,declared:true,unmapped:Boolean(item.unmapped)||duplicate.size>0,residues});
+      }
+    }
+    for(const group of groups){
+      if(group.residues.every(r=>attached.has(r)))continue;
+      rows.push({...group,declared:false});
+    }
+    // This display model holds only IDs, never mutable atom objects.
+    return rows.map(row=>({...row,residues:row.residues.map(({atoms,...residue})=>residue)}));
+  }
   function pdb(text){
     const lines=text.split('\n'),cryst=lines.find(l=>l.startsWith('CRYST1'));
     const cell=cryst?cellParameters(cryst.slice(6,15),cryst.slice(15,24),cryst.slice(24,33),cryst.slice(33,40),cryst.slice(40,47),cryst.slice(47,54)):null;
-    const ranges=pdbStructureRanges(lines),groups=[],connections=lines.filter(l=>l.startsWith('CONECT'));
+    const ranges=pdbStructureRanges(lines),nucleotides=pdbNucleotides(lines),groups=[],connections=lines.filter(l=>l.startsWith('CONECT'));
     let rows=[],segment=0;
     for(const l of lines){
       if(l.startsWith('MODEL ')||l.startsWith('ENDMDL')){
@@ -170,7 +299,9 @@
         const raw=l.slice(76,78).trim()||
           (nameField[0]===' '||/^\d/.test(nameField)?nameField.replace(/[\d\s]/g,'')[0]:name.match(/^[A-Za-z]{1,2}/)?.[0]);
         const charge=l.slice(78,80).trim(),kind=sequence===null?undefined:structureKind(ranges,chain,{sequence,insertion});
-        rows.push({name,chain,segment,residueName,sequence,insertion,kind,raw,alt:(l[16]||'').trim(),
+        const base=nucleotides.mods.get(JSON.stringify([chain,sequence,insertion,residueName]))||
+          (l.startsWith('ATOM  ')?bases.get(residueName):undefined);
+        rows.push({name,chain,segment,residueName,sequence,insertion,kind,raw,base,alt:(l[16]||'').trim(),
           protein:l.startsWith('ATOM  ')?aminoAcids.has(residueName)||Boolean(kind):modifiedAminoAcids.has(residueName),
           occupancy:Number(l.slice(54,60).trim()||1)||0,serial:l.slice(6,11).trim(),
           xyz:[l.slice(30,38),l.slice(38,46),l.slice(46,54)],
@@ -182,6 +313,8 @@
     return frames(groups.map((model,index)=>{
       const {atoms,ids,discardedAlternates}=molecularAtoms(model);
       const state=make(atoms,title||'PDB '+(index+1),'pdb',cell);
+      const declarations=attachSequencePositions(state.atoms,nucleotides.declared);
+      if(declarations.length)state.metadata.pdbNucleotideSequences=declarations;
       for(const line of connections){
         const serials=line.slice(6).match(/.{1,5}/g)?.map(x=>x.trim()).filter(Boolean)||[],from=ids.get(serials[0]);
         for(const target of serials.slice(1)){
@@ -285,5 +418,5 @@
     text=newline(text);if(text.length>10*1024*1024)throw Error('構造データは10MB以下にしてください。');if(format==='auto'||!format)format=detect(text);
     const readers={xyz:IO.parseXYZToState,mol:IO.parseMolToState,sdf,cif,mmcif:cif,pdb,mol2,poscar:P.parsePOSCAR,json:IO.parseProject,gaussian:t=>quantum(t,'gaussian'),orca:t=>quantum(t,'orca')};if(!readers[format])throw Error('未対応の読み込み形式です: '+format);return readers[format](text);
   }
-  IO.parseAuto=parse;MV.Formats={parse,detect,frames,cellParameters};
+  IO.parseAuto=parse;MV.Formats={parse,detect,frames,cellParameters,nucleotideSequences};
 })(window);

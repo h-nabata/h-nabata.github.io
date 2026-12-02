@@ -61,6 +61,37 @@ async function main() {
         zoom:renderer.zoom, showAxes:s.viewSettings.showAxes};
     });
     const before=await scene();
+    const sectors=page.locator('#buriedVolumeSectors tbody tr');
+    assert.equal(await sectors.count(),8);
+    assert.deepEqual(await sectors.first().locator('td').allTextContents(),['+X′ +Y′ +Z′','0.00','0.000','22.449']);
+    assert.ok((await sectors.locator('td:nth-child(2)').allTextContents()).some(n=>Number(n)>3.8));
+    await page.locator('#buriedVolumeMap').check();await run();
+    assert.equal(await page.locator('#buriedVolumeMapOutput').isVisible(),true);
+    assert.ok(await page.locator('#buriedVolumeMapCanvas').evaluate(c=>{
+      const {data}=c.getContext('2d').getImageData(50,16,247,250);
+      return data.some((v,i)=>i%4===3&&v>0);
+    }));
+    const canvas=page.locator('#viewer canvas');
+    await canvas.scrollIntoViewIfNeeded();
+    const tip=await canvas.evaluate(c=>{
+      const renderer=MoleculeVisualizer.App.renderer();renderer.draw();
+      const r=c.getBoundingClientRect();
+      const point=renderer.buriedVolumeTips.find(p=>p.x>12&&p.x<r.width-100&&p.y>12&&p.y<r.height-100);
+      return point&&{x:r.left+point.x,y:r.top+point.y};
+    });
+    assert.ok(tip,'visible draggable projected handle');
+    await page.mouse.move(tip.x,tip.y);
+    assert.equal(await canvas.evaluate(c=>c.style.cursor),'grab');
+    const initialAxes=(await overlay()).axes;
+    await page.mouse.down();await page.mouse.move(tip.x+45,tip.y+62,{steps:8});await page.mouse.up();
+    assert.notDeepEqual((await overlay()).axes,initialAxes);
+    assert.deepEqual(await scene(),before,'main-canvas handle rotates the split sphere without touching the scene');
+    assert.equal(await sectors.count(),0);
+    assert.equal(await page.locator('#buriedVolumeMapOutput').isVisible(),false);
+    await page.locator('#buriedVolumeMap').uncheck();
+    await page.locator('#buriedVolumeRotateX').fill('0');
+    await page.locator('#buriedVolumeRotateY').fill('0');
+    await page.locator('#buriedVolumeRotateZ').fill('180');
     const widget=page.locator('#buriedVolumeOrientation');
     await widget.scrollIntoViewIfNeeded();
     const box=await widget.boundingBox(), cx=box.x+box.width/2, cy=box.y+box.height/2;
