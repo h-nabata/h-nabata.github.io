@@ -277,8 +277,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  };
  await chooseSeedAtoms();
  const coordinateInput=page.locator('#dataText'),coordinateBefore=await coordinateInput.inputValue();
- await coordinateInput.press('e');await coordinateInput.press('w');
- assert.deepEqual(await selectionOrder(),['G','A']);assert.equal(await coordinateInput.inputValue(),coordinateBefore);
+ await coordinateInput.press('Control+End');await coordinateInput.press('e');await coordinateInput.press('w');
+ assert.deepEqual(await selectionOrder(),['G','A']);assert.equal(await coordinateInput.inputValue(),coordinateBefore+'ew');
+ await coordinateInput.fill(coordinateBefore);
  await keys.focus();await page.keyboard.down('e');
  assert.deepEqual(await selected(),['A','B','G','H']);assert.deepEqual((await selectionOrder()).slice(0,2),['G','A']);
  await page.keyboard.down('e');assert.deepEqual(await selected(),['A','B','G','H'],'a held key must not expand a second shell');
