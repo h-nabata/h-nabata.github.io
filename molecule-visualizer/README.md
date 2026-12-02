@@ -66,7 +66,9 @@ CIFは、ファイルに明示された対称操作で単位胞へ展開しま�
 
 ## 2D作図・CDXML・3D生成
 
-「新規・サンプル」の「2D描画 / SMILES」を開き、「描画エディタ」でKetcherとReShikiを切り替えます。両方の図はページを開いている間、それぞれの編集画面に残ります。同じ図を他方で編集するときは「図をもう一方にコピー」を使います。コピーにはCDXMLを使い、原子マッピングを持つ分子ではMOLを使います。各形式で表せる結合・立体情報や作図要素には範囲があるため、転送後の図を確認してください。
+「新規・サンプル」の「2D描画 / SMILES」を開き、「描画エディタ」でKetcherまたはReShikiを選びます。切り替えると、現在の構造式を引き継いで編集を続けられます。切り替え先に別の編集中の図がある場合は、置き換える前に確認します。
+
+分子構造はMOL、標準の反応矢印1本で描かれた反応式はRXNで受け渡します。切り替える際に、結合、立体配置、形式電荷、同位体、原子マッピングを照合します。文字だけの図や原子マッピングを含まない注釈付きの分子ではCDXMLを使います。原子マッピングと注釈を併用した図など、共有形式で情報を保てない図は、編集中のエディタに残して理由を表示します。
 
 構造を描くか、SMILES、現在表示している非周期3D構造、CDXMLから作図を始めます。2D配置はKetcherの「2D配置を整える」かReShiki内のClean upで調整します。SVG・PNG・CDXMLとMOLを作図欄から保存でき、ReShikiを選んでいるときはPDFも保存できます。ブラウザ版ReShikiのCDXML入出力と画像の生成は、このページ内で行います。
 
@@ -74,7 +76,7 @@ ReShikiを初めて選ぶと、このサイトから約12 MBの圧縮済みデ�
 
 デスクトップ版ReShikiによるローカル変換も「変換・出力」から明示的に選べます。CDXMLの読み込みにローカル変換を選ぶと、MOLを介して分子構造を渡します。反応矢印や注釈を含むCDXMLを開くときは「編集中のエディタ」を選びます。計算に使った原子順や3D座標はプロジェクトJSONや元の座標ファイルで保管してください。[ローカルエンジンのReShiki設定](./local-engine/README.md#reshikiで2d描画を変換する)
 
-「SMILES → 3D / XYZ」では入力したSMILESから直接、「描画中の構造に水素追加 → 3D生成」では作図から、Open BabelのUFFで初期座標を生成します。処理はWeb Workerで行い、中止できるほか、120秒で打ち切ります。生成後は座標欄を同期し、未適用のXYZ入力があれば復元用に残します。
+KetcherまたはReShikiで分子を描き、「描画中の構造を3Dビューに反映」を押します。Open Babelが水素を補い、UFFで初期配座を生成します。結果は3D分子ビューと座標欄に反映されます。座標欄に未適用のXYZ編集があれば復元用に残ります。反応式の場合は、3Dにする分子を単独の図として用意してください。「SMILES → 3D / XYZ」では入力したSMILESから同じ方法で初期配座を作成できます。生成はブラウザ内で行い、途中で中止できます。120秒で完了しない場合は処理を打ち切ります。
 
 ここで得る座標は初期配座です。金属錯体など力場パラメータがない系では生成が失敗する場合があります。配座間の安定性や反応性を調べるときは、対象系に合う計算を別途行ってください。XYZの推定結合は単結合なので、SMILESを出力する前にKetcherで結合次数と価数を確認します。周期セルを持つ構造のMOL・SMILESへの変換は扱いません。
 
@@ -90,10 +92,11 @@ MOL V2000・V3000の同位体（M ISO / MASS）、ラジカル（M RAD / RAD）�
 | `io.js`、`periodic.js` | 入出力と周期幾何 |
 | `renderer3dmol.js` | Canvasへの投影と描画操作 |
 | `ui.js`、`studio.js` | 編集画面、周期セル、軌跡、2D・3D連携 |
+| `drawing-editors.js`、`drawing-transfer.js` | 作図エディタの制御、描画形式の選択、変換結果の照合 |
 | `chem-worker.js` | Open Babelによる変換 |
 | `molecule-visualizer_style.css`、`workspace.css` | `.mv-app`内のスタイルとワークスペースの配色・レイアウト |
 
-テストは `node --test molecule-visualizer/tests/*.test.cjs`、サイト共通のテーマを外したプレビューは `python molecule-visualizer/scripts/preview.py` で起動します。GitHub Actionsでは、ChromiumでKetcher・UFF、周期系の操作、モバイル画面を確認します。
+テストは `node --test molecule-visualizer/tests/*.test.cjs`、サイト共通のテーマを外したプレビューは `python molecule-visualizer/scripts/preview.py` で起動します。GitHub Actionsでは、Chromiumで作図エディタの切り替え、両エディタからの3D生成、周期系の操作、モバイル画面を確認します。
 
 Ketcher 3.18.0はApache-2.0、Open Babel WebAssemblyは本体がGPL、ラッパーがMITです。ライセンスは `vendor/`、取得元は `.github/workflows/molecule-vendor.yml` と `vendor/openbabel/SOURCE.txt` に記載しています。ワークフローは依存物を成果物として取得します。Ketcherの未改変のJSをgzipで分割し、`bootstrap.js`で解凍します。
 

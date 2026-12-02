@@ -8,6 +8,8 @@ const origin = new URL(url).origin;
 const modelTitle = 'Embedded editor preserves this 3D structure';
 const xyz = `3\n${modelTitle}\nO 4 3 2\nH 4.9 3.1 2.2\nH 3.8 3.9 2.2\n`;
 const lactate = '[13CH3][C@H](O)C(=O)[O-]';
+const mappedLactate = '[13CH3:7][C@H:8](O)C(=O)[O-]';
+const mappedReaction = '[CH3:1][Br:2].[OH-:3]>>[CH3:1][OH:3].[Br-:2]';
 const embeddedAsset = /\/vendor\/reshiki(?:\/|-)/;
 
 function fixture(name, data) {
@@ -45,7 +47,16 @@ async function drawSmiles(page, smiles) {
 
 async function chooseEditor(page, editor) {
   const choice = page.locator('#chemEditorChoice');
-  if (await choice.inputValue() !== editor) await choice.selectOption(editor);
+  if (await choice.inputValue() !== editor) {
+    const expected = editor === 'reshiki' ? 'ReShikiに切り替えました。' : 'Ketcherに切り替えました。';
+    await choice.selectOption(editor);
+    await page.waitForFunction(text => {
+      const status = document.querySelector('#chemMessage');
+      return status.textContent.includes(text) || status.classList.contains('error');
+    }, expected, { timeout: 45_000 });
+    const result = await page.locator('#chemMessage').textContent();
+    assert.ok(result.includes(expected), result);
+  }
   await page.locator(editor === 'reshiki' ? '#reshikiEditorHost iframe' : '#ketcherFrame').waitFor();
   await page.waitForFunction(() => !document.querySelector('#chemEditorChoice').disabled, null, { timeout: 45_000 });
   assert.equal(await choice.inputValue(), editor);
@@ -59,18 +70,18 @@ async function download(page, selector, extension) {
   return readFile(await file.path());
 }
 
-async function copyDrawing(page, accept) {
-  const decision = page.waitForEvent('dialog', { timeout: 45_000 }).then(dialog => {
-    assert.equal(dialog.type(), 'confirm');
-    return accept ? dialog.accept() : dialog.dismiss();
-  });
-  await Promise.all([decision, page.locator('#chemCopyDrawing').click()]);
-}
-
-async function atomMappings(page) {
+async function molecularEvidence(page) {
   const mol = await download(page, '#chemSaveMol', 'mol');
-  return page.evaluate(data => MoleculeVisualizer.IO.parseMolToState(data).atoms
-    .map(atom => atom.mol?.map ?? 0).filter(Boolean).sort((a, b) => a - b), mol.toString());
+  return page.evaluate(data => {
+    const { atoms, bonds } = MoleculeVisualizer.IO.parseMolToState(data);
+    const mappings = atoms.filter(atom => atom.mol?.map).map(atom => ({
+      element: atom.element, map: atom.mol.map, mass: Number(atom.mol.props?.MASS || 0)
+    })).sort((a, b) => a.map - b.map);
+    return {
+      atoms: atoms.length, bonds: bonds.length, mappings,
+      charges: atoms.filter(atom => atom.charge).map(atom => [atom.element, atom.charge]).sort()
+    };
+  }, mol.toString());
 }
 
 async function startupFailure(browser) {
@@ -96,6 +107,95 @@ async function startupFailure(browser) {
   } finally {
     await page.close();
   }
+}
+
+async function simpleReaction(page) {
+  const inKetcher = await drawSmiles(page, mappedReaction);
+  assert.match(inKetcher, />>/);
+  await chooseEditor(page, 'reshiki');
+  const reactionData = await page.evaluate(async () => {
+    const editor = await MoleculeVisualizer.DrawingEditors.get('reshiki');
+    return editor.save('rxn');
+  });
+  assert.match(reactionData, /^\$RXN V3000\b/);
+  assert.match(reactionData, /^M  V30 COUNTS 2 2(?: 0)?$/m);
+  for (const role of ['REACTANT', 'PRODUCT']) {
+    const molecules = reactionData.split(`M  V30 BEGIN ${role}\n`)[1].split(`M  V30 END ${role}`)[0];
+    const maps = [...molecules.matchAll(/^M  V30 \d+ (?:C|Br|O) \S+ \S+ \S+ (\d+)\b/gm)].map(match => Number(match[1]));
+    assert.deepEqual(maps.sort((a, b) => a - b), [1, 2, 3]);
+    assert.match(molecules, /CHG=-1/);
+  }
+  await chooseEditor(page, 'ketcher');
+  assert.equal(await readSmiles(page), inKetcher, 'RXN must preserve sides, atom maps and charges');
+}
+
+function nativeSnapshot(page, engine) {
+  return page.evaluate(async engine => (await MoleculeVisualizer.DrawingEditors.get(engine)).snapshot(), engine);
+}
+
+async function addKetcherText(page, text) {
+  await page.evaluate(async text => {
+    const ketcher = document.querySelector('#ketcherFrame').contentWindow.ketcher;
+    const source = JSON.parse(await ketcher.getKet());
+    source.root.nodes.push({
+      type: 'text', boundingBox: { x: 12, y: -8, width: 3.5, height: .5 },
+      paragraphs: [{ parts: [{ text, font: { size: 18 } }] }]
+    });
+    await ketcher.setMolecule(JSON.stringify(source));
+  }, text);
+}
+
+async function annotationTransfer(page) {
+  assert.equal(await drawSmiles(page, 'CCO'), 'CCO');
+  const original = 'Proof annotation α';
+  await addKetcherText(page, original);
+  await chooseEditor(page, 'reshiki');
+  const received = JSON.parse(await nativeSnapshot(page, 'reshiki'));
+  assert.deepEqual(received.annotations.map(label => label.text), [original]);
+  assert.equal(await readSmiles(page), 'CCO');
+
+  const edited = 'ReShiki edit β';
+  received.annotations[0].text = edited;
+  await page.evaluate(async content => {
+    const editor = await MoleculeVisualizer.DrawingEditors.get('reshiki');
+    await editor.restore(content);
+  }, JSON.stringify(received));
+  await chooseEditor(page, 'ketcher');
+  assert.match(await nativeSnapshot(page, 'ketcher'), /ReShiki edit β/);
+  assert.equal(await readSmiles(page), 'CCO');
+}
+
+async function guardedTransfer(page) {
+  await drawSmiles(page, mappedLactate);
+  await addKetcherText(page, 'Keep this annotation');
+  const source = await nativeSnapshot(page, 'ketcher');
+  const target = await nativeSnapshot(page, 'reshiki');
+  assert.match(source, /Keep this annotation/);
+  await page.locator('#chemEditorChoice').selectOption('reshiki');
+  await page.waitForFunction(() => {
+    const choice = document.querySelector('#chemEditorChoice');
+    return choice.value === 'ketcher' && !choice.disabled && document.querySelector('#chemMessage').classList.contains('error');
+  }, null, { timeout: 45_000 });
+  assert.equal(await nativeSnapshot(page, 'ketcher'), source, 'rejected transfer must preserve the source drawing and its annotation');
+  assert.equal(await nativeSnapshot(page, 'reshiki'), target, 'rejected transfer must preserve the destination drawing');
+}
+
+async function cancelIndependentTarget(page) {
+  await page.evaluate(async () => {
+    const independentlyEdited = await MoleculeVisualizer.DrawingEditors.get('reshiki');
+    await independentlyEdited.load('CCBr', 'smiles');
+  });
+  const source = await nativeSnapshot(page, 'ketcher');
+  const target = await nativeSnapshot(page, 'reshiki');
+  const decision = page.waitForEvent('dialog', { timeout: 45_000 }).then(async dialog => {
+    await dialog.dismiss();
+    assert.equal(dialog.type(), 'confirm');
+  });
+  await Promise.all([decision, page.locator('#chemEditorChoice').selectOption('reshiki')]);
+  await waitForMessage(page, '切り替えを中止しました。');
+  assert.equal(await page.locator('#chemEditorChoice').inputValue(), 'ketcher');
+  assert.equal(await nativeSnapshot(page, 'ketcher'), source);
+  assert.equal(await nativeSnapshot(page, 'reshiki'), target, 'the independently edited destination must survive cancellation');
 }
 
 async function run() {
@@ -131,15 +231,19 @@ async function run() {
 
     await chooseEditor(page, 'reshiki');
     assert.ok(requests.some(path => embeddedAsset.test(path)), 'the ReShiki editor must load lazily from bundled assets');
+    assert.equal(await readSmiles(page), 'CCO', 'the first switch must automatically transfer the drawing');
     const reShikiDraft = await drawSmiles(page, lactate);
     assert.match(reShikiDraft, /\[13CH3\]/);
     assert.match(reShikiDraft, /@/);
     assert.match(reShikiDraft, /\[O-\]/);
 
     await chooseEditor(page, 'ketcher');
-    assert.equal(await readSmiles(page), 'CCO');
+    const ketcherLactate = await readSmiles(page);
+    assert.match(ketcherLactate, /\[13CH3\]/);
+    assert.match(ketcherLactate, /@/);
+    assert.match(ketcherLactate, /\[O-\]/);
     await chooseEditor(page, 'reshiki');
-    assert.equal(await readSmiles(page), reShikiDraft);
+    assert.equal(await readSmiles(page), reShikiDraft, 'returning to ReShiki keeps the transferred molecular graph');
     await page.locator('#chemDialog [data-close="chemDialog"]').click();
     await clickWorkspaceCommand(page, '#btnKetcher');
     await chooseEditor(page, 'reshiki');
@@ -172,53 +276,72 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
     assert.equal(await readSmiles(page), reShikiDraft, 'a malformed file must leave the destination drawing intact');
 
-    await chooseEditor(page, 'ketcher');
-    await copyDrawing(page, false);
-    await chooseEditor(page, 'reshiki');
-    assert.equal(await readSmiles(page), reShikiDraft, 'cancelled copy must preserve the destination drawing');
-
-    await chooseEditor(page, 'ketcher');
-    await copyDrawing(page, true);
-    await page.waitForFunction(() => {
-      const choice = document.querySelector('#chemEditorChoice');
-      return choice.value === 'reshiki' && !choice.disabled;
-    }, null, { timeout: 45_000 });
-    assert.equal(await readSmiles(page), 'CCO');
-    await chooseEditor(page, 'ketcher');
-    assert.equal(await readSmiles(page), 'CCO', 'copy must preserve the source drawing');
-
-    await chooseEditor(page, 'reshiki');
     assert.equal(await drawSmiles(page, 'CCN'), 'CCN');
-    await copyDrawing(page, true);
-    await page.waitForFunction(() => {
-      const choice = document.querySelector('#chemEditorChoice');
-      return choice.value === 'ketcher' && !choice.disabled;
-    }, null, { timeout: 45_000 });
-    assert.equal(await readSmiles(page), 'CCN', 'ReShiki can also send a drawing back to Ketcher');
-
-    await drawSmiles(page, '[13CH3:7][C@H:8](O)C(=O)[O-]');
-    assert.deepEqual(await atomMappings(page), [7, 8]);
-    await copyDrawing(page, true);
-    await waitForMessage(page, 'ReShikiに図をコピーしました。');
-    assert.deepEqual(await atomMappings(page), [7, 8], 'copy must use MOL when CDXML would lose atom mappings');
-
     await chooseEditor(page, 'ketcher');
-    assert.deepEqual(await atomMappings(page), [7, 8], 'copy must retain the mapped source');
-    const reaction = await drawSmiles(page, 'CCBr.O>>CCO.Br');
-    assert.match(reaction, />>/);
-    await copyDrawing(page, true);
-    await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
-    assert.equal(await page.locator('#chemEditorChoice').inputValue(), 'ketcher');
-    assert.equal(await readSmiles(page), reaction, 'a rejected reaction transfer must retain the source');
+    assert.equal(await readSmiles(page), 'CCN', 'the latest edit in ReShiki must be the drawing sent back to Ketcher');
+
+    const mappedInKetcher = await drawSmiles(page, mappedLactate);
+    const evidence = await molecularEvidence(page);
+    assert.deepEqual(evidence, {
+      atoms: 6, bonds: 5,
+      mappings: [{ element: 'C', map: 7, mass: 13 }, { element: 'C', map: 8, mass: 0 }],
+      charges: [['O', -1]]
+    });
     await chooseEditor(page, 'reshiki');
-    assert.deepEqual(await atomMappings(page), [7, 8], 'a rejected reaction transfer must retain the destination');
+    assert.deepEqual(await molecularEvidence(page), evidence, 'MOL transfer must retain atom maps, isotope and charge');
+    assert.equal(await readSmiles(page), 'O=C([O-])[C@@H:8](O)[13CH3:7]');
+    await chooseEditor(page, 'ketcher');
+    assert.equal(await readSmiles(page), mappedInKetcher);
+    assert.deepEqual(await molecularEvidence(page), evidence);
+
+    for (const stereomer of ['F/C=C/F', 'F/C=C\\F']) {
+      assert.equal(await drawSmiles(page, stereomer), stereomer);
+      await chooseEditor(page, 'reshiki');
+      assert.equal(await readSmiles(page), stereomer, 'moving to ReShiki preserves alkene configuration');
+      await chooseEditor(page, 'ketcher');
+      assert.equal(await readSmiles(page), stereomer);
+    }
+    const pyridineInKetcher = await drawSmiles(page, 'c1ncccc1');
+    await chooseEditor(page, 'reshiki');
+    assert.match(await readSmiles(page), /^c1[cn]{5}1$/);
+    await chooseEditor(page, 'ketcher');
+    assert.equal(await readSmiles(page), pyridineInKetcher, 'pyridine keeps aromatic bonds after both conversions');
+
+    await simpleReaction(page);
+    await annotationTransfer(page);
+    await guardedTransfer(page);
 
     assert.deepEqual(await modelState(page), original, '2D editor operations must preserve the 3D project and its unapplied draft');
+    await drawSmiles(page, mappedLactate);
+    await chooseEditor(page, 'reshiki');
+    await page.locator('#chemTo3D').click();
+    await page.waitForFunction(() => {
+      return MoleculeVisualizer.App.getState().metadata.sourceFormat === 'reshiki' ||
+        document.querySelector('#chemMessage').classList.contains('error');
+    }, null, { timeout: 120_000 });
+    const generated = await page.evaluate(() => {
+      const state = MoleculeVisualizer.App.getState();
+      return {
+        editor: state.metadata.sourceFormat,
+        elements: state.atoms.map(atom => atom.element).sort(), nonplanar: state.atoms.some(atom => Math.abs(atom.z) > 1e-3),
+        mappings: state.atoms.filter(atom => atom.mol?.map).map(atom => [atom.mol.map, Number(atom.mol.props?.MASS || 0)]),
+        charges: state.atoms.filter(atom => atom.charge).map(atom => [atom.element, atom.charge])
+      };
+    });
+    assert.deepEqual(generated, {
+      editor: 'reshiki',
+      elements: ['C', 'C', 'C', 'H', 'H', 'H', 'H', 'H', 'O', 'O', 'O'], nonplanar: true,
+      mappings: [[7, 13], [8, 0]], charges: [['O', -1]]
+    }, await page.locator('#chemMessage').textContent());
+    assert.equal(await page.locator('#previousXYZDraft').inputValue(), original.draft, 'explicit generation keeps the prior unapplied coordinate draft recoverable');
+    await clickWorkspaceCommand(page, '#btnKetcher');
+    await chooseEditor(page, 'ketcher');
+    await cancelIndependentTarget(page);
     assert.ok(!requests.includes('/api/drawings/reshiki'), 'embedded drawing and export must work without the local bridge');
     assert.deepEqual(pageErrors, []);
     await page.close();
     await startupFailure(browser);
-    console.log('Embedded ReShiki loading and recovery, independent editor drafts, copy confirmation, format exports, and 3D project isolation passed.');
+    console.log('Embedded ReShiki loading and recovery, automatic molecular/reaction/annotation transfer, guarded overwrite, format exports, and 3D generation passed.');
   } finally {
     await browser.close();
   }

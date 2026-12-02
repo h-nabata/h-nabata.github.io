@@ -17,18 +17,31 @@
           clearInterval(timer);
           resolve({
             load: data => editor.setMolecule(data),
+            snapshot: () => editor.getKet(),
+            restore: data => editor.setMolecule(data),
             save(format, version = 'v3000') {
               if (format === 'mol') return editor.getMolfile(version);
+              if (format === 'rxn') return editor.getRxn(version);
               if (format === 'smiles') return editor.getSmiles();
               return editor.getCDXml();
             },
             async exportImage(format) {
               return editor.generateImage(await editor.getKet(), { outputFormat: format });
             },
-            async inspect() {
-              const drawing = JSON.parse(await editor.getKet());
-              const nodes = drawing.root.nodes;
-              return { empty: !nodes.length, molecules: nodes.every(node => drawing[node.$ref]?.type === 'molecule') };
+            async inspect(snapshot) {
+              const drawing = JSON.parse(snapshot ?? await editor.getKet());
+              const nodes = drawing.root.nodes.map(node => drawing[node.$ref] ?? node);
+              const molecules = nodes.filter(node => node.type === 'molecule');
+              const arrows = nodes.filter(node => node.type === 'arrow');
+              return {
+                empty: !nodes.length,
+                hasAtoms: molecules.some(molecule => molecule.atoms.length),
+                molecules: Boolean(molecules.length) && molecules.length === nodes.length,
+                reaction: Boolean(arrows.length),
+                simpleReaction: arrows.length === 1 && arrows[0].data?.mode === 'open-angle' &&
+                  nodes.every(node => ['molecule','arrow','plus'].includes(node.type)),
+                mappings: molecules.flatMap(molecule => molecule.atoms.map(atom => atom.mapping).filter(value => value > 0))
+              };
             },
             layout: () => editor.layout()
           });
@@ -61,15 +74,34 @@
     }
     return {
       load: (data, format) => editor.load(data, format),
+      snapshot: () => editor.save('rsk'),
+      restore: data => editor.load(data, 'rsk'),
       save: format => editor.save(format),
       exportImage: format => editor.exportImage(format),
-      async inspect() {
-        const drawing = JSON.parse(await editor.save('rsk'));
+      async inspect(snapshot) {
+        const drawing = JSON.parse(snapshot ?? await editor.save('rsk'));
         const decorations = Object.entries(drawing).some(([key, value]) =>
           key !== 'atoms' && key !== 'bonds' && Array.isArray(value) && value.length);
+        const arrows = drawing.arrows ?? [];
+        const reactions = drawing.reactions ?? [];
+        const roles = ['reactants','products','agents'];
+        const reaction = reactions[0];
+        const annotations = drawing.annotations ?? [];
+        const separators = new Set(reaction?.annotations ?? []);
+        const expectedSeparators = roles.reduce((sum,role)=>sum+Math.max((reaction?.[role]?.length ?? 0)-1,0),0);
+        const standardSeparators = separators.size === annotations.length && annotations.length <= expectedSeparators &&
+          annotations.every(item => item.text?.trim() === '+' && separators.has(item.id));
+        const separateObjects = Object.entries(drawing).some(([key, value]) =>
+          !['atoms','bonds','arrows','reactions','annotations'].includes(key) && Array.isArray(value) && value.length);
         return {
           empty: !drawing.atoms?.length && !drawing.bonds?.length && !decorations,
-          molecules: Boolean(drawing.atoms?.length) && !decorations
+          hasAtoms: Boolean(drawing.atoms?.length),
+          molecules: Boolean(drawing.atoms?.length) && !decorations,
+          reaction: Boolean(arrows.length || drawing.reactions?.length),
+          simpleReaction: arrows.length === 1 && arrows[0].kind === 'forward' && reactions.length === 1 &&
+            !separateObjects && standardSeparators && roles.every(role =>
+              (reaction[role] ?? []).every(part => part.coefficient === 1)),
+          mappings: (drawing.atoms ?? []).map(atom => atom.map_num).filter(value => value > 0)
         };
       }
     };
