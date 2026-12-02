@@ -3,18 +3,18 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
 (async()=>{
  const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:1440,height:1440}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+ await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
  assert.match(await page.locator('#structureStats').textContent(),/3 原子/);
  assert.equal(await page.locator('.mv-section-index').count(),0);
  for(const id of ['engineLive','afirLive','xyzHeader'])assert.equal(await page.locator('#'+id).isChecked(),true);
  // These display choices belong to this browser, independently of the molecule.
  await page.uncheck('#xyzHeader');await page.click('#btnExternalEngine');await page.uncheck('#engineLive');await page.click('#engineClose');
  await clickWorkspaceCommand(page, '#btnAFIR');await page.uncheck('#afirLive');await page.click('#afirClose');
- await page.reload();await page.waitForSelector('canvas');
+ await page.reload();await page.waitForSelector('#viewer canvas');
  for(const id of ['engineLive','afirLive','xyzHeader'])assert.equal(await page.locator('#'+id).isChecked(),false);
  assert.match(await page.locator('#dataText').inputValue(),/^O /);
  await page.check('#xyzHeader');await page.click('#btnExternalEngine');await page.check('#engineLive');await page.click('#engineClose');
- await page.reload();await page.waitForSelector('canvas');
+ await page.reload();await page.waitForSelector('#viewer canvas');
  assert.equal(await page.locator('#engineLive').isChecked(),true);assert.equal(await page.locator('#afirLive').isChecked(),false);assert.match(await page.locator('#dataText').inputValue(),/^3\n/);
  await clickWorkspaceCommand(page, '#btnAFIR');await page.check('#afirLive');await page.click('#afirClose');
  // Canvas height changes must preserve the molecule, view and coordinate draft.
@@ -34,7 +34,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();
  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2-100,{steps:10});await page.mouse.up();
  const resizedHeight=(await shell.boundingBox()).height;assert.ok(Math.abs(resizedHeight-initialHeight+20)<2);
- await page.waitForFunction(()=>Math.abs(document.querySelector('canvas').getBoundingClientRect().height-document.querySelector('.mv-viewer-shell').getBoundingClientRect().height)<1);
+ await page.waitForFunction(()=>Math.abs(document.querySelector('#viewer canvas').getBoundingClientRect().height-document.querySelector('.mv-viewer-shell').getBoundingClientRect().height)<1);
  assert.equal(await page.locator('#dataText').inputValue(),draftText);
  assert.deepEqual(await page.evaluate(()=>({atoms:JSON.stringify(MoleculeVisualizer.App.getState().atoms),q:[...MoleculeVisualizer.App.renderer().orientation]})),initialView);
  // A result graph must not override a user-selected height.
@@ -42,21 +42,21 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  assert.ok(Math.abs((await shell.boundingBox()).height-resizedHeight)<2);
  await page.evaluate(()=>document.getElementById('profilePanel').hidden=true);
  await page.fill('#dataText',originalText);
- await page.reload();await page.waitForSelector('canvas');assert.ok(Math.abs((await shell.boundingBox()).height-resizedHeight)<2);
+ await page.reload();await page.waitForSelector('#viewer canvas');assert.ok(Math.abs((await shell.boundingBox()).height-resizedHeight)<2);
  await resize.press('ArrowDown');assert.ok(Math.abs((await shell.boundingBox()).height-resizedHeight-20)<2);
  await resize.press('Home');assert.equal((await shell.boundingBox()).height,160);
  await resize.press('End');assert.equal((await shell.boundingBox()).height,1600);
  await clickViewControl('#viewerResetHeight');assert.ok(Math.abs((await shell.boundingBox()).height-initialHeight)<2);
  await clickViewControl('#viewerTaller');const customHeight=(await shell.boundingBox()).height;
  await page.click('#btnFullScreen');await page.waitForFunction(()=>!!document.fullscreenElement);
- await page.waitForFunction(h=>Math.abs(document.querySelector('canvas').getBoundingClientRect().height-h)<1,customHeight);
+ await page.waitForFunction(h=>Math.abs(document.querySelector('#viewer canvas').getBoundingClientRect().height-h)<1,customHeight);
  await page.evaluate(()=>document.exitFullscreen());
  await page.setViewportSize({width:390,height:844});
  assert.ok(Math.abs((await shell.boundingBox()).height-customHeight)<2);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await resize.press('Enter');assert.ok((await shell.boundingBox()).height<440);
  await page.screenshot({path:'test-artifacts/viewer-height-mobile.png',fullPage:true});
- await page.setViewportSize({width:1440,height:1440});await page.reload();await page.waitForSelector('canvas');
+ await page.setViewportSize({width:1440,height:1440});await page.reload();await page.waitForSelector('#viewer canvas');
  assert.ok(Math.abs((await shell.boundingBox()).height-initialHeight)<2);
  await page.evaluate(()=>window.scrollTo(0,0));
  assert.ok(await page.locator('#structureTitle').isVisible());assert.equal(await page.locator('.mv-subtitle').count(),0);
@@ -122,7 +122,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await page.uncheck('#xyzHeader');assert.match(await page.locator('#dataText').inputValue(),/^O /);
  await page.fill('#dataText','O\u30000\t0 0\rH .9572 0 0\u2028H -.239987 .926627 0');await page.click('#dataApply');
  await page.check('#xyzHeader');assert.match(await page.locator('#dataText').inputValue(),/^3\n/);
- let bounds=await page.locator('canvas').boundingBox();
+ let bounds=await page.locator('#viewer canvas').boundingBox();
  await clickViewControl('#btnViewXY');const unchanged=await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms)),cx=bounds.x+bounds.width/2,cy=bounds.y+bounds.height/2;
  await page.keyboard.down('Shift');await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+180,cy,{steps:12});await page.mouse.up();await page.keyboard.up('Shift');
  const rolled=await page.evaluate(()=>MoleculeVisualizer.App.renderer().rotate({x:1,y:0,z:0}));assert.ok(Math.abs(rolled.x-Math.cos(1.44))<1e-8&&Math.abs(rolled.y-Math.sin(1.44))<1e-8,'Shift drag provides explicit screen-normal roll');assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms)),unchanged);
@@ -145,7 +145,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  for(const i of [0,1,1])await page.mouse.click(bounds.x+picks[i].x,bounds.y+picks[i].y,{button:'right'});
  assert.deepEqual(await page.evaluate(()=>[...MoleculeVisualizer.App.getState().selectedAtomIds]),[picks[0].id]);await page.click('#btnClearSel');
  // Toolbar actions may scroll the page; always use the current canvas bounds.
- await page.locator('canvas').scrollIntoViewIfNeeded();bounds=await page.locator('canvas').boundingBox();
+ await page.locator('#viewer canvas').scrollIntoViewIfNeeded();bounds=await page.locator('#viewer canvas').boundingBox();
  // Separate rectangles always accumulate, even without multi-select or modifiers.
  for(const i of [0,1,0]){
   await page.mouse.move(bounds.x+picks[i].x-6,bounds.y+picks[i].y-6);await page.mouse.down({button:'right'});await page.mouse.move(bounds.x+picks[i].x+6,bounds.y+picks[i].y+6,{steps:3});await page.mouse.up({button:'right'});
@@ -155,19 +155,19 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await page.mouse.move(bounds.x+5,bounds.y+5);await page.mouse.down({button:'right'});await page.mouse.move(bounds.x+bounds.width-5,bounds.y+bounds.height-5,{steps:6});await page.mouse.up({button:'right'});
  assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().selectedAtomIds.size),3);
  const original=await page.evaluate(()=>({atoms:MoleculeVisualizer.App.getState().atoms.map(a=>({...a})),orientation:MoleculeVisualizer.App.renderer().orientation.slice()}));
- const altDrag=async button=>{await page.locator('canvas').scrollIntoViewIfNeeded();bounds=await page.locator('canvas').boundingBox();await page.keyboard.down('Alt');await page.mouse.move(bounds.x+20,bounds.y+20);await page.mouse.down({button});await page.mouse.move(bounds.x+65,bounds.y+45,{steps:6});await page.mouse.up({button});await page.keyboard.up('Alt');};
+ const altDrag=async button=>{await page.locator('#viewer canvas').scrollIntoViewIfNeeded();bounds=await page.locator('#viewer canvas').boundingBox();await page.keyboard.down('Alt');await page.mouse.move(bounds.x+20,bounds.y+20);await page.mouse.down({button});await page.mouse.move(bounds.x+65,bounds.y+45,{steps:6});await page.mouse.up({button});await page.keyboard.up('Alt');};
  await altDrag('left');assert.notEqual(await page.evaluate(()=>MoleculeVisualizer.App.getState().atoms[0].x),original.atoms[0].x);await page.click('#btnUndo');
  await altDrag('right');assert.deepEqual(await page.evaluate(()=>MoleculeVisualizer.App.renderer().orientation),original.orientation);
  assert.notEqual(await page.evaluate(()=>MoleculeVisualizer.App.getState().atoms[1].z),original.atoms[1].z);await page.click('#btnUndo');await page.click('#btnClearSel');
  await clickWorkspaceCommand(page,'#sampleCrystal');assert.match(await page.locator('#cellStatus').textContent(),/周期境界 abc/);
  const cellBefore=await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().metadata.cell));await openDetails(page,'#viewportTools');await openDetails(page,'#viewOptions');await page.click('#btnCenterOrigin');await page.locator('#viewportTools > summary').click();assert.ok(await page.evaluate(()=>{const c=MoleculeVisualizer.Geometry.centerOfMass(MoleculeVisualizer.App.getState().atoms);return Math.hypot(c.x,c.y,c.z)<1e-10;}));assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().metadata.cell)),cellBefore);await page.click('#btnUndo');
- await clickViewControl('#btnViewXY');await page.locator('canvas').scrollIntoViewIfNeeded();const cb=await page.locator('canvas').boundingBox(),mx=cb.x+cb.width/2,my=cb.y+cb.height/2;await page.mouse.move(mx,my);await page.mouse.down();let cellTurn=0,lastCell={x:0,y:0,z:1};for(let i=1;i<=260;i++){await page.mouse.move(mx+10*i,my);const v=await page.evaluate(()=>MoleculeVisualizer.App.renderer().rotate({x:0,y:0,z:1}));cellTurn+=Math.acos(Math.max(-1,Math.min(1,lastCell.x*v.x+lastCell.y*v.y+lastCell.z*v.z)));lastCell=v;}await page.mouse.up();assert.ok(cellTurn>6*Math.PI);assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().metadata.cell)),cellBefore);
+ await clickViewControl('#btnViewXY');await page.locator('#viewer canvas').scrollIntoViewIfNeeded();const cb=await page.locator('#viewer canvas').boundingBox(),mx=cb.x+cb.width/2,my=cb.y+cb.height/2;await page.mouse.move(mx,my);await page.mouse.down();let cellTurn=0,lastCell={x:0,y:0,z:1};for(let i=1;i<=260;i++){await page.mouse.move(mx+10*i,my);const v=await page.evaluate(()=>MoleculeVisualizer.App.renderer().rotate({x:0,y:0,z:1}));cellTurn+=Math.acos(Math.max(-1,Math.min(1,lastCell.x*v.x+lastCell.y*v.y+lastCell.z*v.z)));lastCell=v;}await page.mouse.up();assert.ok(cellTurn>6*Math.PI);assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().metadata.cell)),cellBefore);
  await clickViewControl('#btnZoomIn');await clickViewControl('#btnResetCamera');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().zoom),1);await clickViewControl('#btnToggleAxes');
 
  await page.click('#btnCell');await page.fill('#repeatCell','2 2 2');await page.click('#cellSuper');assert.match(await page.locator('#structureStats').textContent(),/16 原子/);
  await page.screenshot({path:'test-artifacts/periodic.png',fullPage:true});await page.click('#btnUndo');assert.match(await page.locator('#structureStats').textContent(),/2 原子/);
  await page.evaluate(()=>MoleculeVisualizer.App.loadText('1\nframe 1\nHe 0 0 0\n1\nframe 2\nHe 1 0 0\n'));await page.click('#frameNext');assert.equal(await page.locator('#frameLabel').textContent(),'2 / 2');
- await page.locator('canvas').click();await page.evaluate(()=>{const s=MoleculeVisualizer.App.getState();s.selectedAtomIds.add(s.atoms[0].id);MoleculeVisualizer.App.setState(s,true);});await page.locator('canvas').press('ArrowRight');assert.ok(await page.evaluate(()=>Math.abs(MoleculeVisualizer.App.getState().atoms[0].x-1.01)<1e-8));await page.click('#framePrev');await page.click('#frameNext');assert.ok(await page.evaluate(()=>Math.abs(MoleculeVisualizer.App.getState().atoms[0].x-1.01)<1e-8));
+ await page.locator('#viewer canvas').click();await page.evaluate(()=>{const s=MoleculeVisualizer.App.getState();s.selectedAtomIds.add(s.atoms[0].id);MoleculeVisualizer.App.setState(s,true);});await page.locator('#viewer canvas').press('ArrowRight');assert.ok(await page.evaluate(()=>Math.abs(MoleculeVisualizer.App.getState().atoms[0].x-1.01)<1e-8));await page.click('#framePrev');await page.click('#frameNext');assert.ok(await page.evaluate(()=>Math.abs(MoleculeVisualizer.App.getState().atoms[0].x-1.01)<1e-8));
  await page.fill('#dataText','C 99 0 0');
  await clickWorkspaceCommand(page,'#btnKetcher');await page.waitForFunction(()=>document.querySelector('#ketcherFrame').contentWindow.ketcher,{},{timeout:90000});
  await page.fill('#smilesText','C');await page.click('#chemReadSmiles');await page.waitForFunction(()=>document.querySelector('#chemMessage').textContent.includes('描画しました'));await page.click('#chemSmiles');await page.waitForFunction(()=>document.querySelector('#chemMessage').textContent.includes('変換しました'));assert.match(await page.locator('#smilesText').inputValue(),/C/);
@@ -194,7 +194,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await openDetails(page,'#viewportTools');await openDetails(page,'#viewOptions');await page.selectOption('#projectionMode','perspective');await page.locator('#cameraFov').fill('70');await page.locator('#cameraFov').dispatchEvent('input');assert.equal(await page.locator('#cameraFovValue').textContent(),'70°');
  if(await page.locator('#btnToggleAxes').getAttribute('aria-pressed')!=='true')await clickViewControl('#btnToggleAxes');
  const cameraBefore=await page.evaluate(()=>({q:[...MoleculeVisualizer.App.renderer().orientation],direction:MoleculeVisualizer.App.renderer().viewVectorToWorld([0,0,1]),atoms:JSON.stringify(MoleculeVisualizer.App.getState().atoms)}));
- await page.locator('canvas').scrollIntoViewIfNeeded();const rollBox=await page.locator('canvas').boundingBox();await page.keyboard.down('Shift');await page.mouse.move(rollBox.x+rollBox.width/2,rollBox.y+rollBox.height/2);await page.mouse.down();await page.mouse.move(rollBox.x+rollBox.width/2+110,rollBox.y+rollBox.height/2,{steps:10});await page.mouse.up();await page.keyboard.up('Shift');
+ await page.locator('#viewer canvas').scrollIntoViewIfNeeded();const rollBox=await page.locator('#viewer canvas').boundingBox();await page.keyboard.down('Shift');await page.mouse.move(rollBox.x+rollBox.width/2,rollBox.y+rollBox.height/2);await page.mouse.down();await page.mouse.move(rollBox.x+rollBox.width/2+110,rollBox.y+rollBox.height/2,{steps:10});await page.mouse.up();await page.keyboard.up('Shift');
  const cameraAfter=await page.evaluate(()=>({q:[...MoleculeVisualizer.App.renderer().orientation],direction:MoleculeVisualizer.App.renderer().viewVectorToWorld([0,0,1]),atoms:JSON.stringify(MoleculeVisualizer.App.getState().atoms)}));assert.notDeepEqual(cameraAfter.q,cameraBefore.q);assert.equal(cameraAfter.atoms,cameraBefore.atoms);cameraAfter.direction.forEach((v,i)=>assert.ok(Math.abs(v-cameraBefore.direction[i])<1e-9));
  await page.screenshot({path:'test-artifacts/advanced.png',fullPage:true});
  await page.evaluate(()=>{const a=MoleculeVisualizer.App;a.change('distort',s=>{s.atoms[0].x+=1.2;});});const distorted=await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms));
@@ -218,15 +218,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.waitForFunction(i=>MoleculeVisualizer.App.getState().metadata.frameIndex!==i,index);
   assert.match(await page.locator('#framePlay').textContent(),/停止/);
  };
- await page.click('#toolSelect');await page.click('#framePlay');await page.locator('canvas').scrollIntoViewIfNeeded();
- const playbackBounds=await page.locator('canvas').boundingBox(),px=playbackBounds.x+playbackBounds.width/2,py=playbackBounds.y+playbackBounds.height/2;
+ await page.click('#toolSelect');await page.click('#framePlay');await page.locator('#viewer canvas').scrollIntoViewIfNeeded();
+ const playbackBounds=await page.locator('#viewer canvas').boundingBox(),px=playbackBounds.x+playbackBounds.width/2,py=playbackBounds.y+playbackBounds.height/2;
  const beforeCamera=await page.evaluate(()=>[...MoleculeVisualizer.App.renderer().orientation]);
  await page.mouse.move(px,py);await page.mouse.down();await page.mouse.move(px+45,py+28,{steps:8});await advancing();await page.mouse.move(px+80,py+40,{steps:8});await page.mouse.up();
  const camera=await page.evaluate(()=>[...MoleculeVisualizer.App.renderer().orientation]);assert.notDeepEqual(camera,beforeCamera);await advancing();assert.deepEqual(await page.evaluate(()=>[...MoleculeVisualizer.App.renderer().orientation]),camera);
  await page.mouse.move(px,py);await page.mouse.down({button:'middle'});await page.mouse.move(px+30,py+12,{steps:5});await advancing();await page.mouse.up({button:'middle'});
  await page.keyboard.down('Shift');await page.mouse.move(px,py);await page.mouse.down();await page.mouse.move(px+40,py,{steps:5});await advancing();await page.mouse.up();await page.keyboard.up('Shift');
  const zoom=await page.evaluate(()=>MoleculeVisualizer.App.renderer().zoom);await page.mouse.wheel(0,-120);await advancing();assert.ok(await page.evaluate(z=>MoleculeVisualizer.App.renderer().zoom>z,zoom));
- await clickViewControl('#btnViewXZ');await advancing();await page.locator('canvas').focus();await page.keyboard.press('r');await advancing();
+ await clickViewControl('#btnViewXZ');await advancing();await page.locator('#viewer canvas').focus();await page.keyboard.press('r');await advancing();
  await clickViewControl('#viewerTaller');await advancing();
  await resize.scrollIntoViewIfNeeded();const playingGrip=await resize.boundingBox();
  await page.mouse.move(playingGrip.x+playingGrip.width/2,playingGrip.y+10);await page.mouse.down();
@@ -234,8 +234,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await resize.press('ArrowUp');await advancing();await clickViewControl('#viewerResetHeight');await advancing();
  assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().metadata.trajectory.map(f=>f.atoms))),frameAtoms);
  await page.click('#framePlay');const stoppedIndex=await page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.frameIndex);await page.waitForTimeout(650);assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.frameIndex),stoppedIndex);
- await page.click('#toolMove');await page.click('#framePlay');await page.locator('canvas').scrollIntoViewIfNeeded();
- const editBounds=await page.locator('canvas').boundingBox(),editPick=await page.evaluate(()=>{const p=MoleculeVisualizer.App.renderer().projectedAtoms[0];return {x:p.x,y:p.y};});
+ await page.click('#toolMove');await page.click('#framePlay');await page.locator('#viewer canvas').scrollIntoViewIfNeeded();
+ const editBounds=await page.locator('#viewer canvas').boundingBox(),editPick=await page.evaluate(()=>{const p=MoleculeVisualizer.App.renderer().projectedAtoms[0];return {x:p.x,y:p.y};});
  await page.mouse.click(editBounds.x+editPick.x,editBounds.y+editPick.y);assert.match(await page.locator('#framePlay').textContent(),/再生/);await page.click('#toolSelect');
  await page.click('#btnUndo');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.getState().metadata.sourceFormat),'gaussian');assert.equal(await page.locator('#frameLabel').textContent(),'1 / 1');
  await clickWorkspaceCommand(page, '#btnReactionPath');await page.fill('#pathStart','C -1 0 0\nC 1 0 0');await page.fill('#pathEnd','C 1 0 0\nN -1 0 0');await page.fill('#generationCount','5');await page.click('#generationRun');await page.waitForFunction(()=>!document.querySelector('#generationRun').disabled);assert.match(await page.locator('#generationMessage').textContent(),/File-order/);
@@ -244,12 +244,72 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await clickWorkspaceCommand(page, '#btnRandomStructures');await page.selectOption('#randomMode','orientation');await page.fill('#generationCount','21');await page.click('#generationRun');assert.match(await page.locator('#generationMessage').textContent(),/20/);await page.fill('#generationCount','5');await page.evaluate(()=>{MoleculeVisualizer.GeneratorUI.run();MoleculeVisualizer.GeneratorUI.cancel();});assert.match(await page.locator('#generationMessage').textContent(),/中止/);await page.locator('#generationDialog [data-close]').click();assert.equal(await page.locator('#frameLabel').textContent(),'3 / 5');
 
  // Canvas shortcuts: one-edge expansion, connected-only selection and rigid B-side edits.
+ await openInspector(page,'coordinates');
  await page.click('#dataReset');
+ await page.locator('#multiSelect').uncheck();
+ const keys=page.locator('#viewer canvas');
+ const expand=page.locator('.mv-selection-bar #btnExpandSelection');
+ const connected=page.locator('.mv-selection-bar #btnSelectConnected');
+ const selectionOrder=()=>page.evaluate(()=>[...MoleculeVisualizer.App.getState().selectedAtomIds]);
+ const selected=async()=>(await selectionOrder()).sort();
+ await page.evaluate(()=>{
+  const {App,Model}=MoleculeVisualizer;
+  const atoms=[['A',0,1],['B',1.5,1],['C',3,1],['G',0,-1],['H',1.5,-1],['I',3,-1],['X',5,0]]
+   .map(([id,x,y])=>({id,element:'C',x,y,z:0}));
+  const bonds=[['A','B'],['B','C'],['G','H'],['H','I']].map(([atom1,atom2])=>({atom1,atom2}));
+  App.setState(Model.createState({atoms,bonds}),false);
+ });
+ await clickViewControl('#btnViewXY');
+ const structureSnapshot=()=>page.evaluate(()=>{
+  const {App}=MoleculeVisualizer,{atoms,bonds,metadata}=App.getState();
+  return {atoms,bonds,metadata,orientation:[...App.renderer().orientation],undoDisabled:document.querySelector('#btnUndo').disabled};
+ });
+ const graphBefore=await structureSnapshot();
+ assert.ok(await expand.isVisible()&&await connected.isVisible());
+ assert.ok(await expand.isDisabled()&&await connected.isDisabled());
+ await keys.press('e');await keys.press('w');assert.deepEqual(await selected(),[]);
+ const chooseSeedAtoms=async()=>{
+  for(const [id,modifiers] of [['G',[]],['A',['Shift']]]){
+   const position=await page.evaluate(id=>{const p=MoleculeVisualizer.App.renderer().projectedAtoms.find(item=>item.atom.id===id);return {x:p.x,y:p.y};},id);
+   await keys.click({position,modifiers});
+  }
+  assert.deepEqual(await selectionOrder(),['G','A']);
+ };
+ await chooseSeedAtoms();
+ const coordinateInput=page.locator('#dataText'),coordinateBefore=await coordinateInput.inputValue();
+ await coordinateInput.press('Control+End');await coordinateInput.press('e');await coordinateInput.press('w');
+ assert.deepEqual(await selectionOrder(),['G','A']);assert.equal(await coordinateInput.inputValue(),coordinateBefore+'ew');
+ await coordinateInput.fill(coordinateBefore);
+ await keys.focus();await page.keyboard.down('e');
+ assert.deepEqual(await selected(),['A','B','G','H']);assert.deepEqual((await selectionOrder()).slice(0,2),['G','A']);
+ await page.keyboard.down('e');assert.deepEqual(await selected(),['A','B','G','H'],'a held key must not expand a second shell');
+ await page.keyboard.up('e');
+ await keys.press('e');assert.deepEqual(await selected(),['A','B','C','G','H','I']);
+ await chooseSeedAtoms();await keys.press('w');
+ assert.deepEqual(await selected(),['A','B','C','G','H','I'],'both seeded components are selected and the isolated atom is excluded');
+ assert.deepEqual((await selectionOrder()).slice(0,2),['G','A'],'seed selection order is preserved');
+ assert.deepEqual(await structureSnapshot(),graphBefore,'selection leaves coordinates, bonds, camera and undo state intact');
+ await chooseSeedAtoms();await expand.click();assert.deepEqual(await selected(),['A','B','G','H']);
+ assert.ok(await keys.evaluate(canvas=>canvas===document.activeElement),'selection buttons return focus to the viewport');
+ await keys.press('w');assert.deepEqual(await selected(),['A','B','C','G','H','I']);
+ await chooseSeedAtoms();await connected.click();assert.deepEqual(await selected(),['A','B','C','G','H','I']);
+ await chooseSeedAtoms();
+ await page.evaluate(()=>{
+  const {App,EnergyProfile,Periodic}=MoleculeVisualizer;
+  const base=Periodic.snapshot(App.getState());
+  EnergyProfile.set({title:'Shortcut preview',kind:'path',energies:[0,1],base:()=>base,positions:index=>base.atoms.map(({x,y,z})=>[x+index,y,z])});
+  EnergyProfile.select(1);
+ });
+ assert.ok(await expand.isDisabled()&&await connected.isDisabled());
+ await keys.press('e');await keys.press('w');
+ assert.deepEqual(await selectionOrder(),['G','A']);assert.ok(await page.evaluate(()=>MoleculeVisualizer.App.renderer().previewOnly));
+ const previewAtom=await page.evaluate(()=>{const {x,y}=MoleculeVisualizer.App.renderer().projectedAtoms[0];return {x,y};});
+ await keys.dblclick({position:previewAtom});
+ assert.deepEqual(await selectionOrder(),['G','A'],'a preview double click must not change input selection');
+ await page.evaluate(()=>MoleculeVisualizer.EnergyProfile.reset());
+ await keys.press('w');
+ await keys.press('Control+r');assert.deepEqual(await selected(),['X']);await keys.press('Control+a');assert.equal((await selected()).length,7);
  await page.evaluate(()=>{const m=MoleculeVisualizer,s=m.Model.createState({atoms:[{id:'A',element:'C',x:0,y:0,z:0},{id:'B',element:'C',x:1.5,y:0,z:0},{id:'C',element:'H',x:1.5,y:1,z:0},{id:'D',element:'H',x:1.5,y:0,z:1},{id:'F',element:'H',x:-1,y:0,z:0},{id:'X',element:'He',x:8,y:0,z:0}],bonds:[['A','B'],['B','C'],['B','D'],['A','F']].map(([atom1,atom2])=>({atom1,atom2})),selectedAtomIds:['A']});m.App.setState(s,false);});
- const keys=page.locator('canvas'),selected=()=>page.evaluate(()=>[...MoleculeVisualizer.App.getState().selectedAtomIds].sort());
- await keys.press('Control+e');assert.deepEqual(await selected(),['A','B','F']);
- await keys.press('Control+w');assert.deepEqual(await selected(),['A','B','C','D','F']);
- await keys.press('Control+r');assert.deepEqual(await selected(),['X']);await keys.press('Control+a');assert.equal((await selected()).length,6);
  // B removes all internal edges; Shift+B adds missing edges without replacing boundaries.
  await page.evaluate(()=>{const m=MoleculeVisualizer,s=m.App.getState();s.selectedAtomIds=new Set(['A','B','C']);s.bonds[0].order=2;m.App.setState(s,true);});
  const bondBefore=await page.evaluate(()=>MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState()));

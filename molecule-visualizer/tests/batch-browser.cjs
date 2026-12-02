@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  try{
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))requests.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('#viewer canvas');
   const water=x=>`O 0 0 0\nH ${x} 0 0\nH -.24 .92 0`,text=water(1.1)+'\n\n'+water(1.3)+'\n--\n'+water(1.1);
   const original=await page.evaluate(()=>MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState()));
   await clickWorkspaceCommand(page, '#btnBatchOptimize');await openCalculationPane(page, 'connection');await page.fill('#engineToken',token);await page.click('#engineConnect');await page.waitForFunction(()=>document.getElementById('engineConnected').textContent.includes('接続済み'));

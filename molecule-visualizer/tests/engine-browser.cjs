@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  const token=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Bridge did not start: '+stderr)),20000);engine.stdout.on('data',d=>{output+=d;const m=output.match(/Token: ([^\s]+)/);if(m){clearTimeout(timeout);resolve(m[1]);}});engine.on('exit',code=>{clearTimeout(timeout);reject(Error('Bridge exited '+code+': '+stderr));});});
  try{
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:8765'});
   let downloads=0;page.on('download',()=>downloads++);
   const assertCoordinates=async()=>assert.equal(await page.evaluate(()=>{
@@ -105,7 +105,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await spin('afirFmax','0.3','0.31');await spin('afirMove','0.04','0.05');await spin('afirGamma','100','101');
   for(let i=0;i<3;i++){
     const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return {x:a.x,y:a.y};},i);
-    await page.locator('canvas').click({position:p});await page.fill('#afirName','Group '+(i+1));await page.click('#afirAddFragment');
+    await page.locator('#viewer canvas').click({position:p});await page.fill('#afirName','Group '+(i+1));await page.click('#afirAddFragment');
   }
   await page.selectOption('#afirA','f1');await page.selectOption('#afirB','f2');await page.fill('#afirGamma','40');await page.click('#afirAddPair');
   await page.selectOption('#afirA','f2');await page.selectOption('#afirB','f3');await page.selectOption('#afirMode','repel');await page.fill('#afirGamma','20');await page.click('#afirAddPair');
@@ -180,7 +180,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.click('#profileToggle');assert.equal(await page.locator('#profilePanel').isVisible(),false);assert.equal(await page.locator('#profileToggle').getAttribute('aria-expanded'),'false');
   assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().previewOnly),false);
   await page.click('#profileToggle');assert.equal(await page.locator('#profilePanel').isVisible(),true);assert.equal(await page.locator('#profileRange').inputValue(),'3');
-  await page.locator('canvas').focus();await page.locator('canvas').press('ArrowRight');
+  await page.locator('#viewer canvas').focus();await page.locator('#viewer canvas').press('ArrowRight');
   assert.equal(await page.evaluate(()=>JSON.stringify(MoleculeVisualizer.App.getState().atoms)),before,'preview keyboard must not edit input');
   await page.click('#profileRestore');
   assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().previewOnly),false);
@@ -301,7 +301,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().projectedBonds.length),1);await page.evaluate(()=>MoleculeVisualizer.Studio.stop());
   await page.click('#frameNext');assert.equal(await page.evaluate(()=>MoleculeVisualizer.App.renderer().projectedBonds.length),0);
   // Local UI fallback is served without Jekyll front matter and works at mobile width.
-  const local=await browser.newPage({viewport:{width:390,height:844}});await local.goto('http://127.0.0.1:8766/');await local.waitForSelector('canvas');await local.click('#btnExternalEngine');assert.equal(await local.locator('#engineURL').inputValue(),'http://127.0.0.1:8766');
+  const local=await browser.newPage({viewport:{width:390,height:844}});await local.goto('http://127.0.0.1:8766/');await local.waitForSelector('#viewer canvas');await local.click('#btnExternalEngine');assert.equal(await local.locator('#engineURL').inputValue(),'http://127.0.0.1:8766');
   await local.click('#enginePanelConnect');await local.fill('#engineToken',token);await local.click('#engineConnect');await local.waitForFunction(()=>document.getElementById('engineConnected').textContent.includes('接続済み'));
   const dimensions=await local.locator('#engineDialog').evaluate(e=>({client:e.clientWidth,scroll:e.scrollWidth}));assert.ok(dimensions.scroll<=dimensions.client+2,'dialog must fit mobile width');await local.screenshot({path:'test-artifacts/engine-mobile.png'});
   assert.equal(await local.locator('#engineLive').isChecked(),true);

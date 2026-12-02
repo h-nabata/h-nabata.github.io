@@ -16,7 +16,7 @@ const {startupToken}=require('./native-bridge-test.cjs');
     const page=await browser.newPage({viewport:{width:1400,height:1050}}), submissions=[], errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))submissions.push(r.postDataJSON());});
-    await page.goto(url);await page.waitForSelector('canvas');
+    await page.goto(url);await page.waitForSelector('#viewer canvas');
     await page.click('#btnExternalEngine');
     await openCalculationPane(page,'connection');await page.fill('#engineToken',token);await page.fill('#engineURL',url);
     await page.click('#engineConnect');await page.waitForFunction(()=>!!MoleculeVisualizer.EngineUI.getConnection());

@@ -371,7 +371,7 @@
 
   const corners=[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
   const tetrahedra=[[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
-  function march(grid,channel,isovalue,interval,limit) {
+  function march(grid,channel,isovalue,interval,limit,polarity='both') {
     const {origin,steps,dimensions,values,stride}=grid;
     const [nx,ny,nz]=dimensions;
     const positive=[],negative=[];
@@ -429,47 +429,51 @@
         if (value<min) min=value;
         if (value>max) max=value;
       }
-      if (min<isovalue && max>=isovalue) triangulate(x,y,z,dx,dy,dz,isovalue,1,positive);
-      if (min<=-isovalue && max>-isovalue) triangulate(x,y,z,dx,dy,dz,isovalue,-1,negative);
+      if (polarity!=='negative' && min<isovalue && max>=isovalue) triangulate(x,y,z,dx,dy,dz,isovalue,1,positive);
+      if (polarity!=='positive' && min<=-isovalue && max>-isovalue) triangulate(x,y,z,dx,dy,dz,isovalue,-1,negative);
       if (positive.length+negative.length>limit*9) return null;
     }
     return {positive:new Float32Array(positive),negative:new Float32Array(negative)};
   }
 
-  function touchesGridBoundary(grid,channel,isovalue) {
+  function touchesGridBoundary(grid,channel,isovalue,polarity) {
     const [nx,ny,nz]=grid.dimensions;
     const {stride,values}=grid;
-    const outside=(x,y,z)=>Math.abs(values[((x*ny+y)*nz+z)*stride+channel])>=isovalue;
+    const outside=(x,y,z)=>{
+      const value=values[((x*ny+y)*nz+z)*stride+channel];
+      return (polarity!=='negative'&&value>=isovalue)||(polarity!=='positive'&&value<=-isovalue);
+    };
     for (let y=0;y<ny;y++) for (let z=0;z<nz;z++) if (outside(0,y,z)||outside(nx-1,y,z)) return true;
     for (let x=0;x<nx;x++) for (let z=0;z<nz;z++) if (outside(x,0,z)||outside(x,ny-1,z)) return true;
     for (let x=0;x<nx;x++) for (let y=0;y<ny;y++) if (outside(x,y,0)||outside(x,y,nz-1)) return true;
     return false;
   }
 
-  function surface(source,fieldIndex,isovalue,spacing=0.23) {
+  function surface(source,fieldIndex,isovalue,spacing=0.23,polarity='both') {
     integer(fieldIndex,0,source.fields.length-1,'表示する軌道または格子データを選んでください。');
     if (!(isovalue>0 && Number.isFinite(isovalue))) throw Error('等値面の絶対値を正の有限値で指定してください。');
     if (!(spacing>=0.1 && spacing<=1)) throw Error('格子間隔は0.1〜1 Åで指定してください。');
+    if (!['both','positive','negative'].includes(polarity)) throw Error('表示する等値面の符号を選んでください。');
     const isCube=source.format==='cube';
     const channel=isCube?fieldIndex:0;
     let grid;
     let touchesBounds;
     if (isCube) {
       grid=source.grid;
-      touchesBounds=touchesGridBoundary(grid,channel,isovalue);
+      touchesBounds=touchesGridBoundary(grid,channel,isovalue,polarity);
     } else {
       const evaluator=orbitalEvaluator(source,fieldIndex);
       for (let padding=2.25; ; padding*=1.5) {
         grid=orbitalGrid(source,evaluator,spacing,padding);
-        touchesBounds=touchesGridBoundary(grid,channel,isovalue);
+        touchesBounds=touchesGridBoundary(grid,channel,isovalue,polarity);
         if (!touchesBounds || padding>=7.5) break;
       }
     }
     let interval=1;
     let mesh;
-    while (!mesh) mesh=march(grid,channel,isovalue,interval++,MAX_TRIANGLES);
+    while (!mesh) mesh=march(grid,channel,isovalue,interval++,MAX_TRIANGLES,polarity);
     return {...mesh,coarsened:interval>2||Boolean(grid.coarsened),touchesBounds};
   }
 
-  MV.VolumeData={parseCube,parseFchk,surface,orbitalEvaluator,BOHR,MAX_TRIANGLES};
+  MV.VolumeData={parseCube,parseFchk,surface,orbitalEvaluator,march,BOHR,MAX_TRIANGLES};
 })(typeof window === 'undefined' ? self : window);

@@ -4,7 +4,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   const result=await page.evaluate(async()=>{
    const M=MoleculeVisualizer,app=M.App,r=app.renderer();
    const s=M.Model.createState({atoms:Array.from({length:1000},(_,i)=>({id:'a'+(i+1),element:'C',x:i%20,y:Math.floor(i/20)%20,z:Math.floor(i/400)}))});

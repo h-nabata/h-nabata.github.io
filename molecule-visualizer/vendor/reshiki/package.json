@@ -1,0 +1,45 @@
+{
+  "name": "@ameyanagi/reshiki",
+  "version": "0.17.1",
+  "description": "ReShiki in the browser: the drawing editor in WebAssembly",
+  "homepage": "https://github.com/Ameyanagi/ReShiki/tree/main/packages/editor#readme",
+  "bugs": "https://github.com/Ameyanagi/ReShiki/issues",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ameyanagi/ReShiki.git",
+    "directory": "packages/editor"
+  },
+  "files": [
+    "src",
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./src/element.js"
+  ],
+  "exports": {
+    "./editor": {
+      "types": "./src/editor.d.ts",
+      "default": "./src/editor.js"
+    },
+    "./element": {
+      "types": "./src/element.d.ts",
+      "default": "./src/element.js"
+    },
+    "./embed": {
+      "types": "./src/embed.d.ts",
+      "default": "./src/embed.js"
+    },
+    "./frame.html": "./src/frame.html",
+    "./reshiki_bg.wasm": "./dist/editor/reshiki_bg.wasm"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "../../scripts/build_wasm.sh",
+    "test": "bun test",
+    "demo": "bun examples/serve.ts"
+  }
+}

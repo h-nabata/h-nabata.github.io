@@ -26,7 +26,7 @@ async function run(){
     browser=await chromium.launch({headless:true});
     const page=await browser.newPage({viewport:{width:1400,height:1020}}),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    await page.goto('http://127.0.0.1:'+port);await page.waitForSelector('canvas');
+    await page.goto('http://127.0.0.1:'+port);await page.waitForSelector('#viewer canvas');
     for(const [i,system] of systems.entries()){
       if(i)await page.click('#engineClose');
       await page.locator('#fileInput').setInputFiles(path.join(root,'examples/materials',system.file));

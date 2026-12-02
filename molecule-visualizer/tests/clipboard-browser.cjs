@@ -5,9 +5,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  try{
   const context=await browser.newContext({viewport:{width:1360,height:1050},permissions:['clipboard-read','clipboard-write']});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   const state=()=>page.evaluate(()=>JSON.parse(MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState())));
-  const select=async i=>{const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return {x:a.x,y:a.y};},i);await page.locator('canvas').click({position:p});};
+  const select=async i=>{const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return {x:a.x,y:a.y};},i);await page.locator('#viewer canvas').click({position:p});};
   const count=async n=>{await page.waitForFunction(n=>MoleculeVisualizer.App.getState().atoms.length===n,n);};
   await page.check('#multiSelect');await select(0);await select(1);const original=await state();
   await page.keyboard.press('Control+c');const copied=await page.evaluate(()=>navigator.clipboard.readText());assert.match(copied,/V3000/);
@@ -16,7 +16,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.equal(await page.locator('#toolMove').getAttribute('aria-pressed'),'true');
   await page.keyboard.press('Control+z');await count(3);await page.keyboard.press('Control+Shift+z');await count(5);
   // Drag either pasted atom: both move rigidly and internal/host bonds stay unchanged.
-  const p=await page.evaluate(()=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===4),r=document.querySelector('canvas').getBoundingClientRect();return {x:a.x+r.x,y:a.y+r.y};});
+  const p=await page.evaluate(()=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===4),r=document.querySelector('#viewer canvas').getBoundingClientRect();return {x:a.x+r.x,y:a.y+r.y};});
   await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x-45,p.y+35,{steps:5});await page.mouse.up();
   const moved=await state();assert.notDeepEqual(moved.atoms[3],next.atoms[3]);assert.deepEqual(moved.atoms.slice(0,3),original.atoms);assert.deepEqual(moved.bonds,next.bonds);
   for(const axis of ['x','y','z'])assert.ok(Math.abs((moved.atoms[4][axis]-moved.atoms[3][axis])-(next.atoms[4][axis]-next.atoms[3][axis]))<1e-10);

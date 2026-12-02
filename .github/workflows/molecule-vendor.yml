@@ -26,6 +26,8 @@ jobs:
           done
           curl -fL https://raw.githubusercontent.com/openbabel/openbabel/master/COPYING -o molecule-visualizer/vendor/openbabel/COPYING
           echo 'Open Babel WebAssembly source and build instructions: https://github.com/partridgejiang/cheminfo-to-web/tree/4ccb195c2916e99905abf264bf6212f2b4f9a10d/OpenBabel3' > molecule-visualizer/vendor/openbabel/SOURCE.txt
+      - name: Verify the pinned ReShiki browser assets
+        run: python3 molecule-visualizer/scripts/vendor-reshiki.py --check
       - uses: actions/upload-artifact@v4
         with:
           name: molecule-engines

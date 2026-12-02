@@ -4,7 +4,7 @@ const {chromium}=require('playwright'),{execFileSync}=require('node:child_proces
  const baseline=execFileSync('git',['show','0b1ce3a38659c588d1f60c224c87ef73da1e5eca:molecule-visualizer/renderer3dmol.js'],{encoding:'utf8'});
  const browser=await chromium.launch({headless:true});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('canvas');
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto('http://127.0.0.1:8765/molecule-visualizer/');await page.waitForSelector('#viewer canvas');
   const rows=await page.evaluate(async baseline=>{
    const M=MoleculeVisualizer,after=M.Renderer3DMol;(0,eval)(baseline);const before=M.Renderer3DMol;M.Renderer3DMol=after;
    const rows=[];

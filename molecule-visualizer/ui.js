@@ -106,8 +106,19 @@
     syncViewControls();
     const values=selected;
     try{setMeasure(values.length===2?`${Geometry.distance(...values).toFixed(3)} Å`:values.length===3?`${Geometry.angle(...values).toFixed(2)}°`:values.length===4?`${Geometry.dihedral(...values).toFixed(2)}°`:"2 / 3 / 4 原子を順に選択してください");}catch(e){setMeasure(e.message);}
+    MV.BuriedVolumeUI?.sync();
+    MV.PolarizabilityUI?.sync();
   }
   let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null;
+  function coordinateDraftText(){return xyzDirty?(xyzPreviewDraft?.text??byId('dataText').value):null;}
+  function preserveCoordinateDraft(){
+    const draft=coordinateDraftText();
+    if(draft===null)return;
+    byId('previousXYZDraft').value=draft;
+    byId('previousXYZDraftPanel').hidden=false;
+    xyzDirty=false;xyzPreviewDraft=null;
+    byId('inputFormat').value='auto';
+  }
   function largeMacromolecule(s){
     return s.atoms.length>2000&&['pdb','mmcif'].includes(s.metadata.sourceFormat);
   }
@@ -133,6 +144,7 @@
     byId('btnCopySelection').disabled=!getDisplayedState().atoms.some(a=>state.selectedAtomIds.has(a.id));
     for(const id of ['btnRemoveCell','cellRemove'])byId(id).disabled=!getDisplayedState().metadata.cell;
     const preview=Boolean(renderer?.previewOnly);
+    for(const id of ['btnExpandSelection','btnSelectConnected'])byId(id).disabled=preview||!state.selectedAtomIds.size;
     el.readOnly=preview;
     for(const id of ['dataApply','cellLowerTriangular','btnDataFile','inputFormat'])byId(id).disabled=preview;
     byId('dataReset').textContent=preview?'入力構造に戻る':'現在の構造を再表示';
@@ -165,16 +177,16 @@
       byId('coordinateFormat').value=isMol&&!parsed.metadata.cell?'mol3000':'xyz';byId('inputFormat').value='auto';
       setState(parsed,false);setStatus(`${parsed.atoms.length}原子 / ${parsed.metadata.trajectory?.length||1}構造を読み込みました。`+(parsed.metadata.importWarnings||[]).join(' '));return;
     }
-    const next=Model.cloneEditableState(state),same=next.atoms.length===parsed.atoms.length&&next.atoms.every((a,i)=>a.element===parsed.atoms[i].element);
+    const same=state.atoms.length===parsed.atoms.length&&state.atoms.every((a,i)=>a.element===parsed.atoms[i].element);
     if(largeMacromolecule(state)&&!same)throw Error('大きなPDB・mmCIF構造では原子数と元素順を保って座標を編集してください。別の構造は「ファイルを開く」から読み込めます。');
-    if(isMol){next.atoms=parsed.atoms;next.bonds=parsed.bonds;next.metadata={...next.metadata,...parsed.metadata,cell:null};next.selectedAtomIds.clear();next.selectedBondIds.clear();next.metadata.suppressedBondKeys=[];byId('coordinateFormat').value='mol3000';}
-    else if(same)next.atoms.forEach((a,i)=>{const b=parsed.atoms[i];Object.assign(a,{x:b.x,y:b.y,z:b.z});if(Object.keys(b.xyzExtras||{}).length)a.xyzExtras=b.xyzExtras;});
-    else{next.atoms=parsed.atoms;next.bonds=[];next.selectedAtomIds.clear();next.selectedBondIds.clear();next.metadata.suppressedBondKeys=[];}
+    const next=same?Model.cloneEditableState(state):parsed;
+    if(same)next.atoms.forEach((a,i)=>{const b=parsed.atoms[i];Object.assign(a,{x:b.x,y:b.y,z:b.z});if(Object.keys(b.xyzExtras||{}).length)a.xyzExtras=b.xyzExtras;});
+    else next.viewSettings={...state.viewSettings};
     // For a coordinate-only paste keep the project's atom IDs and restraints.
     // Explicit extended XYZ masks replace these restraints, even when all axes are mobile.
     const comment=input.trimStart().split(/\r\n|[\r\n\u0085\u2028\u2029]/)[1]||'';
     const fields=comment.match(/\bProperties=([^\s]+)/i)?.[1].split(':')||[];
-    if(fields.some((key,i)=>i%3===0 && ['move_mask','mv_fractional_move'].includes(key))){
+    if(same&&fields.some((key,i)=>i%3===0 && ['move_mask','mv_fractional_move'].includes(key))){
       const ids=new Map(parsed.atoms.map((a,i)=>[a.id,next.atoms[i].id]));
       next.metadata.constraints=MV.Constraints.defaults();
       if(parsed.metadata.constraints)next.metadata.constraints={...parsed.metadata.constraints,
@@ -185,11 +197,19 @@
     }
     const xyzHeader=IO.normalizeXYZInput(input).match(/^\s*\d+[ \t]*\n([^\n]*)/);
     if(xyzHeader)next.metadata.title=parsed.metadata.title;
+    else next.metadata.title=state.metadata.title;
+    const previousCell=state.metadata.cell;
     if(parsed.metadata.cell){
-      if(next.metadata.cell&&!/\b(?:Lattice|pbc)="/i.test(xyzHeader?.[1]||''))parsed.metadata.cell.pbc=next.metadata.cell.pbc.slice();
+      if(previousCell&&!/\b(?:Lattice|pbc)="/i.test(xyzHeader?.[1]||''))parsed.metadata.cell.pbc=previousCell.pbc.slice();
       next.metadata.cell=parsed.metadata.cell;
+    }else if(!same&&previousCell)next.metadata.cell=JSON.parse(JSON.stringify(previousCell));
+    if(!same)Bonding.refreshInferredBonds(next);
+    else {
+      const geometryChanged=!MV.Periodic.sameCell(previousCell,next.metadata.cell)||
+        state.atoms.some((a,i)=>a.x!==next.atoms[i].x||a.y!==next.atoms[i].y||a.z!==next.atoms[i].z);
+      if(geometryChanged)for(const key of ['externalCalculation','afirCalculation','trajectoryExtraction','modeDisplacement'])delete next.metadata[key];
+      if(next.metadata.trajectory)next.metadata.trajectory[next.metadata.frameIndex||0]=MV.Periodic.snapshot(next);
     }
-    if(!isMol&&!same)Bonding.refreshInferredBonds(next);
     pushHistory('structure text');xyzDirty=false;byId('inputFormat').value='auto';setState(next,true);setStatus('座標・構造データを適用しました。「戻す」で復元できます。');
   }
   function removeCell(){
@@ -291,6 +311,8 @@
 
   function loadText(text) { loadImportedState(IO.parseAuto(text)); }
   function loadImportedState(nextState) {
+    preserveCoordinateDraft();
+    MV.VibrationUI?.clear?.();
     pushHistory("load");nextState.viewSettings={...state.viewSettings,...IO.projectViewSettings(nextState)};
     setState(nextState,false);setStatus(`${state.atoms.length} 原子 / ${state.metadata.trajectory?.length||1}構造を読み込みました。`+(state.metadata.importWarnings||[]).join(" "));
     byId("importError").textContent="";byId("importDialog").close();
@@ -486,40 +508,21 @@
     return map;
   }
 
-  function expandSelectionOneBond() {
-    if (state.selectedAtomIds.size === 0) return;
-    const adj = adjacencyMap();
-    const next = new Set(state.selectedAtomIds);
-    state.selectedAtomIds.forEach(atomId => {
-      const neighbors = adj.get(atomId);
-      if (!neighbors) return;
-      neighbors.forEach(id => next.add(id));
-    });
-    Model.setSelectedAtoms(state, Array.from(next));
-    Model.setSelectedBonds(state, []);
-    rerenderSelectionOnly();
-    setStatus(`Expanded selection: ${state.selectedAtomIds.size} atom(s)`);
-  }
-
-  function selectConnectedMoleculesFromSelection() {
-    if (state.selectedAtomIds.size === 0) return;
-    const adj = adjacencyMap();
-    const visited = new Set();
-    const stack = Array.from(state.selectedAtomIds);
-    while (stack.length > 0) {
-      const atomId = stack.pop();
-      if (visited.has(atomId)) continue;
-      visited.add(atomId);
-      const neighbors = adj.get(atomId);
-      if (!neighbors) continue;
-      neighbors.forEach(id => {
-        if (!visited.has(id)) stack.push(id);
-      });
+  function expandBondSelection(connected) {
+    const selected = state.selectedAtomIds;
+    if (!selected.size || renderer?.previewOnly) return;
+    const adjacency = adjacencyMap();
+    const next = new Set(selected);
+    // Iterate the original seeds for one hop, or visit each newly selected atom in insertion order.
+    for (const atomId of (connected ? next : selected)) {
+      for (const neighbor of adjacency.get(atomId) ?? []) next.add(neighbor);
     }
-    Model.setSelectedAtoms(state, Array.from(visited));
+    Model.setSelectedAtoms(state, [...next]);
     Model.setSelectedBonds(state, []);
     rerenderSelectionOnly();
-    setStatus(`Selected connected molecule: ${state.selectedAtomIds.size} atom(s)`);
+    const added = next.size - selected.size;
+    setStatus(added ? `${connected?'連結した原子':'隣接原子'}${added}個を追加しました（選択 ${next.size}原子）。` :
+      `追加できる${connected?'連結原子':'隣接原子'}はありません（選択 ${next.size}原子）。`);
   }
 
   function editBondSide(kind, amount, event) {
@@ -727,6 +730,7 @@
       atom.z += delta.z;
     });
     dragMoved = true;
+    MV.BuriedVolumeUI?.sync();
     renderer.updateSelection(state);
   }
 
@@ -750,7 +754,7 @@
       const rotate=(axis,angle)=>{const c=Math.cos(angle),sin=Math.sin(angle);atoms.forEach(a=>{const v=[a.x-center[0],a.y-center[1],a.z-center[2]],dot=v.reduce((sum,x,i)=>sum+x*axis[i],0),cross=[axis[1]*v[2]-axis[2]*v[1],axis[2]*v[0]-axis[0]*v[2],axis[0]*v[1]-axis[1]*v[0]];[a.x,a.y,a.z]=v.map((x,i)=>center[i]+x*c+cross[i]*sin+axis[i]*dot*(1-c));});};
       rotate(renderer.viewVectorToWorld([0,1,0]),dx*.008);rotate(renderer.viewVectorToWorld([1,0,0]),dy*.008);
     }
-    dragMoved=true;renderer.updateSelection(state);
+    dragMoved=true;MV.BuriedVolumeUI?.sync();renderer.updateSelection(state);
   }
   function handleCanvasDragEnd() {
     if (!dragMoved) return;
@@ -1037,10 +1041,13 @@
 
     if(editingText || !inCanvas || e.isComposing || e.altKey || document.querySelector("dialog[open]")){finishBondKeyEdit();return;}
     if(bondKeyEdit&&(!e.repeat||bondKeyId(e)!==bondKeyEdit.keyId||e.ctrlKey||e.metaKey))finishBondKeyEdit();
+    if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&(key==="e"||key==="w")){
+      consumeShortcut(e);
+      if(!e.repeat)expandBondSelection(key==="w");
+      return;
+    }
     if(e.ctrlKey||e.metaKey){
       if(key==="a"){consumeShortcut(e);selectAll();return;}
-      if(key==="e"){consumeShortcut(e);if(!e.repeat)expandSelectionOneBond();return;}
-      if(key==="w"){consumeShortcut(e);selectConnectedMoleculesFromSelection();return;}
       if(key==="r"){consumeShortcut(e);if(!e.repeat)selectInvert();return;}
       if(key==="z"){consumeShortcut(e);e.shiftKey?redo():undo();return;}
       if(key==="y"){consumeShortcut(e);redo();return;}
@@ -1069,8 +1076,6 @@
       return;
     }
     if (key === "m") { consumeShortcut(e); setMode("move"); return; }
-    if (inCanvas && key === "e") { consumeShortcut(e); expandSelectionOneBond(); return; }
-    if (inCanvas && key === "w") { consumeShortcut(e); selectConnectedMoleculesFromSelection(); return; }
     if (key === "escape") { consumeShortcut(e); MV.Studio?.clearAxis(); clearSelection(); return; }
     if (key === "a" && !(e.ctrlKey || e.metaKey)) { consumeShortcut(e); selectAll(); return; }
     if (key === "1" || key === "2" || key === "3") { consumeShortcut(e); setSelectedBondOrder(Number(key)); return; }
@@ -1215,18 +1220,52 @@
     bind('btnDownloadMol3000','click',()=>downloadText(IO.stateToMolV3000Text(getDisplayedState()),'structure.mol'));
     bind('btnExportText','click',()=>byId('exportText').value=IO.stateToXYZText(freezeDisplayedStructure()));
     bind('btnSaveProject','click',()=>{downloadText(IO.stateToProjectText(getDisplayedState()),safeFilename()+'.json');setStatus('プロジェクトを保存しました。');});
-    bind('btnNew','click',()=>{pushHistory('new');state=Model.createState({viewSettings:state.viewSettings});setMode('select');render(false);setStatus('新規構造です。原子追加またはサンプルから始めてください。');});
+    bind('btnNew','click',()=>{preserveCoordinateDraft();pushHistory('new');state=Model.createState({viewSettings:state.viewSettings});setMode('select');render(false);setStatus('新規構造です。原子追加またはサンプルから始めてください。');});
     bind('structureTitle','change',()=>{pushHistory('rename');state.metadata.title=byId('structureTitle').value.trim()||'無題の構造';saveLocal();syncUI();});
     const readFiles=async files=>{
       if(!files?.length)return;
       const request=++importRequest;
       if(files.length===1&&MV.OrbitalsUI?.canOpen(files[0]))return MV.OrbitalsUI.openFile(files[0]);
       if(files.length===1&&/\.cdxml$/i.test(files[0].name))return MV.Studio.openDrawingFile(files[0]);
-      const before=IO.stateToProjectText(state),draft=byId('dataText').value;
-      setStatus('構造ファイルを読み込んでいます…');const next=await MV.Formats.readFiles(files);
+      const before=IO.stateToProjectText(state),draft=coordinateDraftText();
+      setStatus('構造ファイルを読み込んでいます…');
+      let next, vibration, tensorRecords=[];
+      const analysisWarnings=[];
+      const file=files[0];
+      if(files.length===1&&/\.(?:log|out|txt|hess|json)$/i.test(file.name)&&(MV.VibrationImport||MV.Polarizability)){
+        const record=await MV.Formats.readText(file);
+        try{vibration=MV.VibrationImport?.parse(record.text,record.name);}
+        catch(error){analysisWarnings.push('振動解析: '+error.message);}
+        if(/\.(?:log|out|txt)$/i.test(file.name)){
+          try{tensorRecords=MV.Polarizability?.parseGaussianLog(record.text)??[];}
+          catch(error){analysisWarnings.push('分極率: '+error.message);}
+        }
+        if(!vibration&&!tensorRecords.length&&analysisWarnings.length)throw Error(analysisWarnings.join(' / '));
+        if(vibration)next=vibration.state;
+        else if(tensorRecords.length){
+          const geometry=tensorRecords.findLast(tensor=>tensor.geometry)?.geometry;
+          if(geometry){
+            try{next=MV.Formats.parse(record.text,'auto',{filename:record.name});}
+            catch{
+              const atoms=geometry.symbols.map((element,i)=>{const [x,y,z]=geometry.positions[i];return {element,x,y,z};});
+              next=Model.createState({atoms,metadata:{title:record.name,sourceFile:record.name,sourceFormat:'gaussian-log'}});
+              Bonding.refreshInferredBonds(next);
+            }
+          }
+        }else next=MV.Formats.parse(record.text,'auto',{filename:record.name});
+      }else next=await MV.Formats.readFiles(files);
       if(request!==importRequest)return;
-      if(IO.stateToProjectText(state)!==before||byId('dataText').value!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
-      loadImportedState(next);
+      if(IO.stateToProjectText(state)!==before||coordinateDraftText()!==draft)throw Error('読み込み中に構造・編集が変わったため、適用を中止しました。再度ファイルを開いてください。');
+      if(next)loadImportedState(next);
+      if(tensorRecords.length)MV.PolarizabilityUI?.setRecords(tensorRecords,file.name,{show:!vibration});
+      if(vibration){
+        MV.VibrationUI.set(vibration.vibrations,state,vibration.summary);
+        MV.VibrationUI.show();
+      }else if(tensorRecords.length&&!next)setStatus('分極率テンソルを読み込みました。');
+      if(analysisWarnings.length){
+        setStatus(analysisWarnings.join(' / '),true);
+        if(!vibration)byId('polarizabilityStatus').textContent+=' '+analysisWarnings.join(' / ');
+      }
     };
     bind('fileInput','change',async e=>{try{await readFiles(e.target.files);}catch(error){report(error);}finally{e.target.value='';}});
     const app=document.querySelector('.mv-app');
@@ -1236,6 +1275,7 @@
     document.querySelectorAll('[data-example]').forEach(el=>el.addEventListener('click',()=>{
       const sample=exampleState(el.dataset.example);
       sample.viewSettings={...state.viewSettings};
+      preserveCoordinateDraft();
       pushHistory('sample');setState(sample,false);
       setStatus('サンプルを読み込みました。以前の構造は「戻す」で復元できます。');
     }));
@@ -1261,7 +1301,7 @@
         saveDisplayPreference('xyzHeader');
       }catch(error){byId('xyzHeader').checked=!byId('xyzHeader').checked;byId('xyzEditStatus').textContent='入力を修正してからヘッダーを切り替えてください。'+error.message;}
     });
-    bind('dataReset' ,'click',()=>{if(renderer.previewOnly){MV.VibrationUI?.restore();byId('profileRestore').click();}else xyzDirty=false;syncXYZEditor();});
+    bind('dataReset' ,'click',()=>{if(renderer.previewOnly){MV.VibrationUI?.restore();byId('profileRestore').click();}else{xyzDirty=false;byId('inputFormat').value='auto';}syncXYZEditor();});
     bind('cellLowerTriangular','click',()=>{try{if(xyzDirty)applyXYZEditor();MV.App.change('lower triangular cell',s=>{MV.Periodic.lowerTriangular(s);},true);setStatus('原子と格子を一緒に回転し、TVを下三角化しました。');}catch(error){report(error);}});
     bind('dataApply','click',()=>{try{applyXYZEditor();}catch(error){byId('xyzEditStatus').textContent=error.message;report(error);}});
     bind('btnDataDock','click',()=>{
@@ -1278,13 +1318,14 @@
     bind('btnZoomOut','click',()=>{renderer.zoom=Math.max(.1,renderer.zoom/1.2);renderer.draw();});
     [['XY',0,0],['XZ',Math.PI/2,0],['YZ',0,Math.PI/2]].forEach(([name,x,y])=>bind('btnView'+name,'click',()=>{renderer.setViewAngles(x,y);renderer.draw();}));
     bind('btnPNG','click',()=>{const a=document.createElement('a');a.download=safeFilename()+'.png';a.href=renderer.canvas.toDataURL('image/png');a.click();setStatus('表示画像を保存しました。');});
-    bind('btnSelectConnected','click',selectConnectedMoleculesFromSelection);bind('btnExpandSelection','click',expandSelectionOneBond);
+    bind('btnExpandSelection','click',()=>{expandBondSelection(false);renderer.focusCanvas();});
+    bind('btnSelectConnected','click',()=>{expandBondSelection(true);renderer.focusCanvas();});
     global.addEventListener('pagehide',()=>{try{localStorage.setItem('molecule-studio-v1',IO.stateToProjectText(state));}catch(error){/* Export remains available when storage is blocked. */}});
   }
 
   function init() {
     renderer = new Renderer3DMol("viewer");
-    renderer.onStateRendered=syncXYZEditor;
+    renderer.onStateRendered=()=>{syncXYZEditor();MV.OrbitalsUI?.sync?.();MV.BuriedVolumeUI?.sync();};
     renderer.ensureViewer();
     renderer.onAtomContextSelect = atomId => {
       const wasSelected=state.selectedAtomIds.has(atomId);
@@ -1323,7 +1364,7 @@
     init,
     getState: function () { return state; },
     getDisplayedState, freezeDisplayedStructure, useDisplayedStructure, removeCell,
-    hasCoordinateDraft: () => xyzDirty,
+    hasCoordinateDraft: () => xyzDirty, preserveCoordinateDraft,
     save: saveLocal,
     setState, setViewSettings,
     renderer: () => renderer,

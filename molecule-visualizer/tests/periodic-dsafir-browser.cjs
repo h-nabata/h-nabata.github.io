@@ -23,7 +23,7 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
-    await page.waitForSelector('canvas');
+    await page.waitForSelector('#viewer canvas');
     await page.locator('#fileInput').setInputFiles(path.join(root, 'examples/graphene-li-dsafir.xyz'));
     await page.waitForFunction(() => MoleculeVisualizer.App.getState().metadata.trajectory?.length === 2);
     await clickWorkspaceCommand(page, '#btnConstraints');
@@ -44,7 +44,7 @@ async function main() {
       return {x:li.x,y:li.y};
     });
     await page.click('#btnClearSel');
-    await page.locator('canvas').click({position:active});
+    await page.locator('#viewer canvas').click({position:active});
     await page.fill('#afirName','Adsorbate');
     await page.click('#afirAddFragment');
     const carbon=await page.evaluate(()=>{
@@ -52,12 +52,12 @@ async function main() {
       const atom=renderer.projectedAtoms.find(p=>p.atom.element==='C'&&renderer.pickAtom(p.x,p.y)?.id===p.atom.id);
       return {x:atom.x,y:atom.y};
     });
-    await page.locator('canvas').click({position:carbon});
+    await page.locator('#viewer canvas').click({position:carbon});
     await page.fill('#afirName','Manual substrate group');
     await page.click('#afirAddFragment');
     await page.selectOption('#afirMode','repel');
     await page.click('#afirAddPair');
-    await page.locator('canvas').click({position:active});
+    await page.locator('#viewer canvas').click({position:active});
     await page.fill('#afirMultiplicity','2');
     await page.fill('#afirSteps','2');
     await page.uncheck('#afirLive');

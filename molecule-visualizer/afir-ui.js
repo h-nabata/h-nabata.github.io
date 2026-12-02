@@ -12,7 +12,7 @@
   };
   const message=text=>{$('afirStatus').textContent=text;};
   const fingerprint=s=>JSON.stringify([s.atoms,s.bonds,s.metadata]);
-  const dirty=()=>/未適用|編集中/.test($('xyzEditStatus').textContent);
+  const dirty=()=>app().hasCoordinateDraft();
   function button(text,handler){const b=document.createElement('button');b.className='mv-btn';b.textContent=text;b.type='button';b.addEventListener('click',()=>safe(handler));return b;}
   function safe(f){try{return f();}catch(e){message(e.message);}}
   function edit(f){if(job)throw Error('計算中はAFIR設定を変更できません。');if(dirty())throw Error('編集中の座標を適用するか、編集を取り消してください。');app().useDisplayedStructure();app().change('AFIR settings',s=>{s.metadata.afir=JSON.parse(JSON.stringify(s.metadata.afir||MV.AFIR.defaults()));f(s.metadata.afir,s);});}
@@ -169,16 +169,20 @@
           const base=MV.Periodic.snapshot(j.original);
           MV.EnergyProfile.set({title:'AFIR · 計算中（評価済みの途中結果）',kind:'afir',energies:j.liveEnergies,biasEnergies:j.liveBiases,base:()=>base,positions:i=>i===p.next-1?p.positions:null},MV.EnergyProfile.following());
         }catch(e){j.livePreview=false;MV.EnergyProfile.restore();message(e.message+' ライブ表示を停止しました。計算は継続しています。');}
-      });if(r){MV.AFIRRunner.validateResult(r,j);result={...j,result:r};showResult(r);}else {MV.EnergyProfile.restore();message('計算を中止しました。入力構造は保持しています。');}
+      });if(r){MV.AFIRRunner.validateResult(r,j);result={...j,result:r};showResult(r);}else {
+        MV.EnergyProfile.restore();
+        message(j.terminalStatus==='interrupted'?'サービス停止により探索が中断されました。入力構造は保持しています。':'計算を中止しました。入力構造は保持しています。');
+      }
     }catch(e){if(job===j)MV.EnergyProfile.restore();message(e.message);}finally{queuePosting=false;if(job===j){job=null;MV.EnergyProfile.finish();}sync();}
   }
   function showResult(r){
     MV.ModelFUI?.showResult(r,MV.AFIRRunner.input(result),'afirModelFResult');
-    const reason={converged:'人工力下で収束',step_limit:'未収束（ステップ上限）',cancelled:'中止（途中までの構造列）',failed:'計算失敗（途中までの構造列）'}[r.reason]||'未検証';
+    const reason={converged:'人工力下で収束',step_limit:'未収束（ステップ上限）',cancelled:'中止（途中までの構造列）',failed:'計算失敗（途中までの構造列）',interrupted:'サービス停止（途中までの構造列）'}[r.reason]||'未検証';
     $('afirResult').hidden=false;$('afirResultSummary').textContent=`${r.engine} / ${r.method} · ${reason} · ${r.steps}ステップ · 最大有効力 ${r.effectiveFmax.toPrecision(4)} eV/Å${r.fixedAtoms?.length?'（可動原子のみ） · 固定 '+r.fixedAtoms.length+'原子':''}`;
     showProfile(r,result,!!job?.livePreview&&MV.EnergyProfile.following());
     MV.DiagnosticsUI?.load(r,result);MV.StructureAnalysisUI?.setSource?.(r,result);MV.JobHistoryUI?.refresh?.();
-    message(r.error?`計算失敗: ${r.error}。保存済みの途中経過を確認できます。`:'探索を終了しました。人工力下の構造列を保存・再生できます。');
+    if(r.reason==='interrupted')message('サービス停止により探索が中断されました。保存済みの途中構造を確認できます。');
+    else message(r.error?`計算失敗: ${r.error}。保存済みの途中経過を確認できます。`:'探索を終了しました。人工力下の構造列を保存・再生できます。');
   }
   function showProfile(r,j,follow=false){
     const base=MV.Periodic.snapshot(j.original);
@@ -189,7 +193,7 @@
   function apply(){
     if(!result||dirty()||fingerprint(app().getState())!==result.fingerprint)throw Error('計算開始後に構造・設定が変わったため適用できません。結果JSONは保存できます。');
     const j=result,r=j.result;MV.AFIRRunner.validateResult(r,j);
-    const base=MV.Periodic.snapshot(j.original);const frames=r.images.map((positions,i)=>{const s=MV.Model.createState(base);s.atoms.forEach((a,k)=>{[a.x,a.y,a.z]=positions[k];});delete s.metadata.externalCalculation;s.metadata.afirCalculation={...(r.provenance?.uma?{uma:r.provenance.uma}:{}),...(j.modelInput?.llmlip?{llmlip:r.provenance.llmlip}:{}),...(j.modelInput?.solvation?{solvation:j.modelInput.solvation,umaDevice:j.modelInput.umaDevice}:{}),fixedAtoms:r.fixedAtoms||[],engine:r.engine,method:r.method,physicalEnergyEV:r.energies[i],biasEnergyEV:r.biasEnergies[i],step:i,validation:'biased-trajectory-not-ts',atomIds:r.atomIds};s.metadata.totalCharge=j.config.charge;s.metadata.multiplicity=j.config.multiplicity;MV.ModelF?.attach(s,j.modelInput||{},r,i);MV.Bonding.refreshInferredBonds(s);return MV.Periodic.snapshot(s);});
+    const base=MV.Periodic.snapshot(j.original);const frames=r.images.map((positions,i)=>{const s=MV.Model.createState(base);s.atoms.forEach((a,k)=>{[a.x,a.y,a.z]=positions[k];});delete s.metadata.externalCalculation;s.metadata.afirCalculation={...(r.provenance?.uma?{uma:r.provenance.uma}:{}),...(j.modelInput?.llmlip?{llmlip:r.provenance.llmlip}:{}),...(j.modelInput?.solvation?{solvation:j.modelInput.solvation,umaDevice:j.modelInput.umaDevice}:{}),fixedAtoms:r.fixedAtoms||[],engine:r.engine,method:r.method,reason:r.reason,converged:r.converged,physicalEnergyEV:r.energies[i],biasEnergyEV:r.biasEnergies[i],step:i,validation:'biased-trajectory-not-ts',atomIds:r.atomIds};s.metadata.totalCharge=j.config.charge;s.metadata.multiplicity=j.config.multiplicity;MV.ModelF?.attach(s,j.modelInput||{},r,i);MV.Bonding.refreshInferredBonds(s);return MV.Periodic.snapshot(s);});
     const next=MV.Model.createState(frames[0]);MV.Bonding.refreshInferredBonds(next);next.metadata.trajectory=frames;next.metadata.frameIndex=0;next.viewSettings={...app().getState().viewSettings,afirOverlay:visible};j.applied=true;j.trajectory=frames;app().change('AFIR trajectory',()=>next,true);$('dataReset').click();$('afirApply').disabled=true;showProfile(r,j);MV.Studio.play();message(frames.length>1?'構造列を適用し、FRAMESで再生しています。「戻す」で入力へ戻ります。推定結合は計算結果の各フレームで判定済みです。手動指定の結合は保持します。':'評価済みの構造が1点のためアニメーションはありません。「戻す」で入力へ戻ります。');
   }
   function init(){

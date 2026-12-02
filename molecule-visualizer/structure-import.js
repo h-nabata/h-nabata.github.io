@@ -43,7 +43,14 @@
     if(!list.length)throw Error('対応する座標ブロックが見つかりません。');
     const first=list[0],signature=s=>s.atoms.map(a=>a.element).join(','),same=list.every(s=>signature(s)===signature(first));
     // File-order correspondence only; never guess a permutation or align geometries.
-    if(same)for(const s of list.slice(1)){const ids=new Map(s.atoms.map((a,i)=>[a.id,first.atoms[i].id]));s.atoms.forEach((a,i)=>a.id=first.atoms[i].id);s.bonds.forEach(b=>{b.atom1=ids.get(b.atom1);b.atom2=ids.get(b.atom2);});if(s.metadata.constraints)s.metadata.constraints.fixedAtomIds=s.metadata.constraints.fixedAtomIds.map(id=>ids.get(id));for(const row of s.metadata.optimization?.fixedComponents||[])row.atomId=ids.get(row.atomId);}
+    if(same)for(const s of list.slice(1)){
+      const ids=new Map(s.atoms.map((atom,i)=>[atom.id,first.atoms[i].id]));
+      for(const atom of s.atoms)atom.id=ids.get(atom.id);
+      for(const bond of s.bonds){bond.atom1=ids.get(bond.atom1);bond.atom2=ids.get(bond.atom2);}
+      if(s.metadata.constraints)s.metadata.constraints.fixedAtomIds=s.metadata.constraints.fixedAtomIds.map(id=>ids.get(id));
+      for(const row of s.metadata.optimization?.fixedComponents||[])row.atomId=ids.get(row.atomId);
+      for(const group of s.metadata.stereoGroups||[])group.atomIds=group.atomIds.map(id=>ids.get(id));
+    }
     const warnings=[...new Set(list.flatMap(s=>s.metadata.importWarnings||[]))];
     if(!same)warnings.push('構造間で原子数・元素順序が異なります。経路計算には原子の対応が必要です。');
     first.metadata.importWarnings=warnings;return F.frames(list);
@@ -357,6 +364,14 @@
     text=clean(text);const name=filename.replace(/\\/g,'/').split('/').pop().toLowerCase(),ext=name.split('.').pop();
     // Distinctive content wins over ambiguous extensions (.com/.inp/.in/.log/.out).
     if(text.trimStart().startsWith('{'))return 'json';
+    const ct=IO.detectCTFile(text);
+    if(ct)return ct;
+    // An XYZ comment can contain arbitrary text, including headings from a calculation log.
+    const [count,comment,...rows]=text.trimStart().split('\n');
+    if(/^\d+\s*$/.test(count)){
+      const firstRow=rows.find(row=>row.trim())?.trim()||'';
+      if((Number(count)===0&&!firstRow)||/\bProperties=/i.test(comment||'')||IO.ELEMENTS.includes(firstRow.split(/\s+/,1)[0]))return 'xyz';
+    }
     if(/^\s*(?:Standard|Input|Z-Matrix) orientation:\s*$/m.test(text))return 'gaussian-log';
     if(/CARTESIAN COORDINATES\s*\((?:ANGSTROE?M|A\.U\.)\)/i.test(text))return 'orca-log';
     if(/^\s*#\s*(?:Geometry\s+of\b|NODE\b|ITR[.\s]|STEP\b)/im.test(text))return 'grrm-log';
@@ -374,8 +389,6 @@
     if(/^\s*geometry\b[^\n]*\n/im.test(text)&&/^\s*end\s*$/im.test(text))return 'nwchem';
     if(/^\s*(?:Direct|Cartesian)\s+configuration\s*=/im.test(text))return 'xdatcar';
     if(/^\s*\d+\s+[CSF]\s*$/im.test(text.split('\n')[0]))return 'gen';
-    const initial=text.trimStart().split('\n');
-    if(/^\s*\d+\s*$/.test(initial[0])&&/^\s*(?:[A-Z][a-z]?|D|T)\s+/.test(initial[2]||''))return 'xyz';
     const legacy=oldDetect(text);
     if(['json','sdf','mol','mol2','cif','pdb'].includes(legacy))return ext==='pdbqt'?'pdbqt':legacy;
     if(hints[ext])return hints[ext];

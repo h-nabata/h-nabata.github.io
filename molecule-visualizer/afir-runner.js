@@ -14,7 +14,7 @@
     const data=input(j),n=data.symbols.length;
     MV.Constraints?.validateResult(r,data);MV.GroupConstraints?.validateResult(r,data);MV.Optimization?.validateResult(r,data);
     MV.EngineUI.validateSolvationResult(r,data);MV.ModelF?.validateResult(r,data);
-    if(!r||r.schema!=='molecule-afir-trajectory/1'||r.validation!=='biased-trajectory-not-ts'||JSON.stringify(r.atomIds)!==JSON.stringify(data.atomIds)||JSON.stringify(r.symbols)!==JSON.stringify(data.symbols)||JSON.stringify(r.cell)!==JSON.stringify(data.cell)||r.charge!==data.charge||r.multiplicity!==data.multiplicity||r.units?.energy!=='eV'||r.units?.length!=='angstrom'||r.units?.force!=='eV/angstrom'||!r.conditionId||!['converged','step_limit','cancelled','failed'].includes(r.reason)||r.converged!==(r.reason==='converged'))throw Error('AFIR結果の原子対応・計算条件・単位・検証状態が一致しません。');
+    if(!r||r.schema!=='molecule-afir-trajectory/1'||r.validation!=='biased-trajectory-not-ts'||JSON.stringify(r.atomIds)!==JSON.stringify(data.atomIds)||JSON.stringify(r.symbols)!==JSON.stringify(data.symbols)||JSON.stringify(r.cell)!==JSON.stringify(data.cell)||r.charge!==data.charge||r.multiplicity!==data.multiplicity||r.units?.energy!=='eV'||r.units?.length!=='angstrom'||r.units?.force!=='eV/angstrom'||!r.conditionId||!['converged','step_limit','cancelled','failed','interrupted'].includes(r.reason)||r.converged!==(r.reason==='converged'))throw Error('AFIR結果の原子対応・計算条件・単位・検証状態が一致しません。');
     if(!Array.isArray(r.images)||r.images.length<1||r.images.length>data.maxSteps+1||r.steps!==r.images.length-1||!Number.isInteger(r.evaluations)||r.evaluations<r.images.length||!r.images.every(p=>Array.isArray(p)&&p.length===n&&p.every(v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=10000))))throw Error('AFIR構造列が不正です。');
     for(const key of ['energies','biasEnergies','biasedEnergies','imageFmax','physicalFmax'])if(!Array.isArray(r[key])||r[key].length!==r.images.length||!r[key].every(Number.isFinite))throw Error('AFIRのエネルギー・力の配列が不正です。');
     if(!Array.isArray(r.forces)||r.forces.length!==r.images.length||r.forces.some(p=>!Array.isArray(p)||p.length!==n||p.some(v=>!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))))throw Error('AFIRの物理的な力の配列が不正です。');
@@ -42,9 +42,18 @@
       while(true){
         const live=j.livePreview&&MV.EnergyProfile?.following();
         const state=MV.EngineUI.pollJob?await MV.EngineUI.pollJob(j,live):await MV.EngineUI.request(j.connection,`/api/jobs/${j.id}`+(live?`?preview=1&after=${j.previewCursor||0}`:''));
-        if(state.status==='completed'||state.status==='cancelled'||state.status==='error'){
-          if(state.result){validateResult(state.result,j);return state.result;}
-          if(state.status==='error')throw Error(state.error||'計算エンジンが失敗しました。');return null;
+        if(['completed','cancelled','error','interrupted'].includes(state.status)){
+          if(state.result){
+            const interrupted=state.status==='interrupted';
+            let result=state.result;
+            // Older bridge versions label an interrupted partial result as a failure.
+            if(interrupted&&result.reason==='failed')result={...result,reason:'interrupted'};
+            if(interrupted&&result.reason!=='interrupted')throw Error('AFIR計算と結果の停止状態が一致しません。');
+            validateResult(result,j);return result;
+          }
+          if(state.status==='error')throw Error(state.error||'計算エンジンが失敗しました。');
+          j.terminalStatus=state.status;
+          return null;
         }
         const p=state.progress||{};progress((p.phase==='loading_model'?(j.connection.info.llmlip?'llmlip.rsのローカルモデルを読み込み中…':'UMAモデルを読み込み中（初回はダウンロードを含みます）…'):`AFIR探索中: ${p.step??0} / ${j.config.maxSteps} ステップ`)+(p.fmax!=null?` · 最大有効力 ${p.fmax.toPrecision(4)} eV/Å`:'')+(j.cancelled||state.status==='stopping'?' · 停止処理中':''),state.preview);
         MV.DiagnosticsUI?.update(p,{mode:'afir',data:input(j),jobId:j.id});

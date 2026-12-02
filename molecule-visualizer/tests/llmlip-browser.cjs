@@ -11,9 +11,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const token=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('bridge startup: '+err)),60000);engine.stdout.on('data',d=>{out+=d;const m=out.match(/Token: (\S+)/);if(m){clearTimeout(timer);resolve(m[1]);}});engine.on('exit',code=>{clearTimeout(timer);reject(Error('bridge exit '+code+': '+err));});});
   browser=await chromium.launch({headless:true});page=await browser.newPage({viewport:{width:1280,height:1000}});const errors=[],posted=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))posted.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:8778/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8778/');await page.waitForSelector('#viewer canvas');
   await clickWorkspaceCommand(page, '#btnConstraints');const point=await page.evaluate(()=>{const p=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===1);return{x:p.x,y:p.y};});
-  await page.locator('canvas').click({position:point});await page.click('#constraintAddSelected');assert.equal(await page.locator('#constraintAtoms').inputValue(),'1');
+  await page.locator('#viewer canvas').click({position:point});await page.click('#constraintAddSelected');assert.equal(await page.locator('#constraintAtoms').inputValue(),'1');
   await page.click('#btnExternalEngine');await openCalculationPane(page, 'connection');await page.fill('#engineURL','http://127.0.0.1:8778');await page.selectOption('#engineChoice','llmlip');await page.fill('#engineToken',token);await page.click('#engineConnect');
   await page.waitForFunction(()=>document.getElementById('engineConnected').textContent.includes('接続済み'));
   await openCalculationPane(page, 'setup');

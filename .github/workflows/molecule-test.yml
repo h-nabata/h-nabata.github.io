@@ -197,7 +197,11 @@ jobs:
           node molecule-visualizer/tests/browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/workspace-toolbar-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/structural-view-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/visual-analysis-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/buried-volume-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/drawing-export-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/drawing-editor-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/drawing-3d-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/dsafir-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/engine-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/batch-browser.cjs || molecule_test_status=1

@@ -1,0 +1,87 @@
+.mv-app .mv-vector-atoms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .85rem;
+  max-height: 9rem;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--mv-line);
+  border-radius: var(--mv-control);
+}
+
+.mv-app .mv-buried-volume-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+.mv-app .mv-buried-volume label,
+.mv-app .mv-polarizability-dialog label {
+  min-width: 0;
+}
+
+.mv-app .mv-buried-volume input[type="number"] {
+  width: 100%;
+}
+
+.mv-app .mv-buried-orientation {
+  display: grid;
+  grid-template-columns: minmax(8rem, 11.25rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .8rem;
+  padding: .65rem;
+  margin: .65rem 0;
+  background: var(--mv-cool);
+  border: 1px solid var(--mv-line);
+  border-radius: var(--mv-control);
+}
+
+.mv-app #buriedVolumeOrientation {
+  display: block;
+  width: 100%;
+  max-width: 11.25rem;
+  height: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.mv-app #buriedVolumeOrientation:active { cursor: grabbing; }
+.mv-app .mv-buried-result:not(:empty) {
+  display: block;
+  background: var(--mv-quiet);
+  margin-top: .5rem;
+  padding: .45rem .65rem;
+  border-radius: var(--mv-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-app .mv-surface-legend:not([hidden]) {
+  display: block;
+  margin: .5rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-app .mv-polarizability-dialog { width: min(43rem, calc(100vw - 1rem)); }
+
+.mv-app .mv-polarizability-grid {
+  display: grid;
+  grid-template-columns: minmax(17rem, 1fr) minmax(8rem, .85fr);
+  align-items: center;
+  gap: .9rem;
+}
+
+.mv-app .mv-polarizability-grid table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-app .mv-polarizability-grid caption { text-align: left; font-weight: 600; }
+.mv-app #polarizabilityFigure {
+  width: 100%;
+  background: var(--mv-cool);
+  border: 1px solid var(--mv-line);
+  border-radius: var(--mv-control);
+}
+
+@media (max-width: 38rem) {
+  .mv-app :is(.mv-polarizability-grid, .mv-buried-orientation) { grid-template-columns: minmax(0, 1fr); }
+  .mv-app #buriedVolumeOrientation { margin-inline: auto; }
+}

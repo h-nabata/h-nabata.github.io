@@ -34,7 +34,7 @@ async function run(){
     const token=await startupToken(service);
     browser=await chromium.launch({headless:true});
     const page=await browser.newPage({viewport:{width:1300,height:980}});
-    await page.goto('http://127.0.0.1:'+port);await page.waitForSelector('canvas');
+    await page.goto('http://127.0.0.1:'+port);await page.waitForSelector('#viewer canvas');
     await page.locator('#fileInput').setInputFiles({name:'POSCAR',mimeType:'text/plain',buffer:Buffer.from(input)});
     await page.waitForFunction(()=>MoleculeVisualizer.App.getState().metadata.sourceFormat==='poscar');
     const fixed=()=>page.evaluate(()=>MoleculeVisualizer.Constraints.indices(MoleculeVisualizer.App.getState()));

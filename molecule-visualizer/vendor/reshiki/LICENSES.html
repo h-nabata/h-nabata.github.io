@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>組み込み版ReShikiのライセンス | Molecule Studio</title>
+<h1>組み込み版ReShiki 0.17.1のライセンス</h1>
+<p>ReShikiはAmeyanagiと貢献者が開発した化学構造式エディタです。Molecule Studioは公式パッケージの作図本体を配布します。WebAssemblyは配信用にgzipで圧縮・分割し、ブラウザで元のバイト列に戻します。読み込み部分とフレームのコンテンツセキュリティ設定を変更しています。</p>
+<ul>
+  <li><a href="https://reshiki.com/developer/npm-package/">ReShiki公式のブラウザ版ドキュメント</a>・<a href="https://github.com/Ameyanagi/ReShiki/tree/df04a65472563b122e2e791e0b18a01175bdfff4">対応するソースコード</a></li>
+  <li><a href="dist/licenses/LICENSE">本体ライセンスの適用範囲</a>・<a href="dist/licenses/LICENSE-MIT">MIT</a>・<a href="dist/licenses/LICENSE-APACHE">Apache 2.0</a></li>
+  <li><a href="dist/licenses/NOTICE">著作権および帰属表示</a>・<a href="dist/licenses/THIRD-PARTY-NOTICES.txt">第三者のライセンスと通知全文</a></li>
+</ul>
+<h2>NMRの参照データ</h2>
+<p>ReShikiに含まれるNMR予測用の参照データには、nmrshiftdb2の情報が含まれます。派生データはnmrshiftdb2 Database Licenseに従って提供します。</p>
+<ul>
+  <li><a href="nmr/index.tsv" download>派生データの全件を取得（TSV）</a>・<a href="nmr/DATABASE-LICENSE.txt">データのライセンス全文</a></li>
+  <li><a href="https://github.com/Ameyanagi/ReShiki/blob/df04a65472563b122e2e791e0b18a01175bdfff4/data/nmr/README.md">原典、版、変換方法、再生成手順</a></li>
+</ul>
+<h2>化合物名の参照データ</h2>
+<p>公式パッケージの命名ワーカーには、IUPAC Blue Book 2013のP-25.2.1表2.8から取得した保存名が含まれます。配布元はこの表のライセンスを表明していません（SPDX NOASSERTION）。Molecule Studioの組み込み版はこのワーカーを省き、画像を作図本体で生成します。公式パッケージの<a href="dist/licenses/THIRD-PARTY-NOTICES.txt">第三者通知</a>を全文掲載しています。</p>
+</html>

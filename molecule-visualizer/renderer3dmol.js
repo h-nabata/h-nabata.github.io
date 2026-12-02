@@ -228,9 +228,10 @@
     const fov=Math.max(10,Math.min(90,Number(this.state.viewSettings.fov)||45));
     this.cameraDistance=height/Math.max(1,Math.min(width,height))*Math.max(4.2,span*1.15)/(2*Math.tan(fov*Math.PI/360));
     const atoms = this.state.atoms || [];
+    const volume=MV.OrbitalsUI?.getMesh(this.state);
     if (atoms.length === 0) {
-      this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;
-      if(MV.OrbitalsUI?.getMesh(this.state))MV.OrbitalsUI.draw(this,center,scale,width,height);
+      this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;this.cartoonBackbone=null;
+      if(volume)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
       else this.drawEmpty(width, height);
       if(this.state?.viewSettings.showAxes)this.drawAxes(center,scale,width,height);
       return;
@@ -273,7 +274,8 @@
     const cartoonMode = this.state.viewSettings.cartoonMode || 'overlay';
     const cartoon = cartoonMode !== 'off' ? MV.Cartoon?.prepare(atoms) : null;
     const backbone = cartoonMode === 'backbone' ? cartoon?.backboneIds : null;
-    MV.OrbitalsUI?.draw(this,center,scale,width,height);
+    this.cartoonBackbone = backbone;
+    if(volume&&!volume.mode)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
     if(style!=='vdw'){
       const alpha=opacity(bondOpacity);
       this.ctx.save();
@@ -291,11 +293,14 @@
     }
     for(const pa of cache.sortedAtoms)this.drawAtom(pa,backbone?.has(pa.atom.id)?0:sphereOpacity);
     if(cartoon)MV.Cartoon.draw(this,cartoon,center,scale,width,height,cartoonMode);
+    if(volume?.mode)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
     this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0,backbone);
 
     MV.OptimizationUI?.draw(this,atomById,center,scale,width,height);
     this.drawVibrationVectors(center,scale,width,height);
     this.drawAnalysisOverlay(center,scale,width,height);
+    this.drawBuriedVolume(center,scale,width,height);
+    MV.PolarizabilityUI?.draw(this,center,scale,width,height);
 
     const selected=[...this.state.selectedAtomIds].map(id=>atomById.get(id)).filter(Boolean);
     if(MV.Measurements)this.drawMeasurements(center,scale,width,height);
@@ -305,6 +310,52 @@
     }
     if(this.state.viewSettings.showAxes)this.drawAxes(center,scale,width,height);
     if (this.selectionBox) this.drawSelectionBox();
+  };
+
+  const buriedVolumeAxisColors=['#a43e41','#177863','#315ca5'];
+
+  Renderer3DMol.prototype.drawBuriedVolume=function(center,scale,width,height){
+    const overlay=MV.BuriedVolumeUI?.overlayFor(this.state);
+    if(!overlay)return;
+    const {origin,axes,radius,region}=overlay;
+    const project=offset=>{
+      const [x,y,z]=origin.map((value,i)=>value+offset[i]);
+      return this.project({x,y,z},center,scale,width,height);
+    };
+    const pivot=project([0,0,0]);
+    if(!pivot.visible)return;
+    const ctx=this.ctx;
+    ctx.save();
+    for(let axis=0;axis<3;axis++){
+      const u=axes[(axis+1)%3],v=axes[(axis+2)%3];
+      const boundary=MV.BuriedVolume.regions[region].includes(axis);
+      ctx.beginPath();
+      ctx.strokeStyle=boundary?buriedVolumeAxisColors[axis]:'#536c7e';
+      ctx.globalAlpha=boundary?.74:.27;
+      ctx.lineWidth=boundary?1.6:1;
+      ctx.setLineDash(boundary?[]:[3,4]);
+      let continuing=false;
+      for(let step=0;step<=48;step++){
+        const angle=step*Math.PI/24;
+        const p=project(u.map((value,i)=>radius*(value*Math.cos(angle)+v[i]*Math.sin(angle))));
+        if(p.visible){if(continuing)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);}
+        continuing=p.visible;
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha=.93;
+    ctx.font='600 12px system-ui, sans-serif';
+    ctx.textAlign='left';
+    for(let axis=0;axis<3;axis++){
+      const tip=project(axes[axis].map(x=>x*radius));
+      if(!tip.visible||Math.hypot(tip.x-pivot.x,tip.y-pivot.y)<3)continue;
+      ctx.strokeStyle=ctx.fillStyle=buriedVolumeAxisColors[axis];
+      ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(pivot.x,pivot.y);ctx.lineTo(tip.x,tip.y);ctx.stroke();
+      ctx.fillText(['X′','Y′','Z′'][axis],tip.x+4,tip.y-3);
+    }
+    ctx.restore();
   };
 
   Renderer3DMol.prototype.drawVibrationVectors=function(center,scale,width,height){
@@ -634,12 +685,23 @@
 
   Renderer3DMol.prototype.pickAtom = function (x, y) {
     if(this.drawRequest!==null)this.draw();
-    let hit=null;
+    const {style,atomOpacity}=this.state?.viewSettings||{};
+    const drawSpheres=drawsAtomSpheres(style)&&opacity(atomOpacity)>0;
+    let sphere=null, point=null, pointDistance=Infinity;
     for(const pa of this.projectedAtoms){
-      const dx=x-pa.x,dy=y-pa.y,r=Math.max(10,pa.radius+3);
-      if(dx*dx+dy*dy<=r*r&&(!hit||pa.z>hit.z))hit=pa;
+      const d2=(x-pa.x)**2+(y-pa.y)**2;
+      const painted=drawSpheres&&!this.cartoonBackbone?.has(pa.atom.id);
+      const reach=painted?Math.max(10,pa.radius+3):10;
+      if(d2>reach*reach)continue;
+      if(painted&&d2<=pa.radius*pa.radius){
+        if(!sphere||pa.z>sphere.z)sphere=pa;
+      }else if(d2<pointDistance||(d2===pointDistance&&pa.z>point.z)){
+        point=pa;
+        pointDistance=d2;
+      }
     }
-    return hit?hit.atom:null;
+    if(point && (!sphere || pointDistance<(x-sphere.x)**2+(y-sphere.y)**2))return point.atom;
+    return sphere?.atom||null;
   };
 
   Renderer3DMol.prototype.pickBond = function (x, y) {

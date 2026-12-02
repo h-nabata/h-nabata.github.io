@@ -90,6 +90,39 @@ test('space filling retains its spheres, and bond selection remains visible at z
   assert.equal(highlight.alpha,.95);
 });
 
+test('point styles pick the closest atom center even when another center is in front',()=>{
+  const {renderer}=fixture({style:'wire'},{atoms:[
+    {id:'rear',element:'C',x:0,z:-.6}, {id:'front',element:'C',x:.04,z:.6}
+  ]});
+  for(const [style,atomOpacity] of [['wire',1],['stick',1],['stickball',0]]){
+    Object.assign(renderer.state.viewSettings,{style,atomOpacity});
+    renderer.draw();
+    const [rear,front]=renderer.projectedAtoms;
+    assert.ok(front.z>rear.z && front.x-rear.x<10);
+    assert.equal(renderer.pickAtom(rear.x,rear.y).id,'rear');
+    assert.equal(renderer.pickAtom(front.x,front.y).id,'front');
+  }
+  renderer.state.viewSettings.atomOpacity=1;
+  renderer.draw();
+  const [rear]=renderer.projectedAtoms;
+  assert.equal(renderer.pickAtom(rear.x,rear.y).id,'front','overlapping rendered spheres still pick the front surface');
+});
+
+test('molecular surfaces cover atom spheres while labels remain above the surface',()=>{
+  const {renderer,commands,mv}=fixture({style:'stickball'});
+  let mesh={};
+  mv.OrbitalsUI={getMesh:()=>mesh,extent:()=>0,draw:()=>commands.push({op:'surface'})};
+  commands.length=0;
+  renderer.draw();
+  assert.ok(commands.findIndex(d=>d.op==='surface')<commands.findIndex(d=>d.op==='sprite'));
+  mesh={mode:'sas'};
+  commands.length=0;
+  renderer.draw();
+  const surface=commands.findIndex(d=>d.op==='surface');
+  assert.ok(commands.findLastIndex(d=>d.op==='sprite')<surface);
+  assert.ok(surface<commands.findIndex(d=>d.op==='label'));
+});
+
 
 test('camera motion reuses periodic bond offsets, with invalidation on coordinate and cell edits', () => {
   const {renderer,mv}=fixture({style:'wire'});

@@ -1,0 +1,31 @@
+ Synthetic Gaussian-format fixture for Molecule Studio integration tests.
+ The coordinates, modes and tensor exercise the interface and are fixture values.
+
+ #p hf/sto-3g freq polar
+
+ Charge = 0 Multiplicity = 1
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.000000
+      2          1           0        0.000000    0.757000    0.587000
+      3          1           0        0.000000   -0.757000    0.587000
+ ---------------------------------------------------------------------
+
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+                      1                      2                      3
+                     A1                     A1                     B2
+ Frequencies --   -120.0000              1595.0000              3650.0000
+ Red. masses --      1.2000                 1.1000                 1.0500
+ Frc consts  --      0.1000                 0.7500                 1.1200
+ IR Inten    --      0.0000                16.5000                44.0000
+  Atom  AN      X      Y      Z        X      Y      Z        X      Y      Z
+    1   8      0.00   0.00   0.10     0.00   0.00  -0.10     0.00   0.10   0.00
+    2   1      0.00   0.30  -0.50     0.00   0.20   0.50     0.00  -0.70   0.40
+    3   1      0.00  -0.30  -0.50     0.00  -0.20   0.50     0.00  -0.70  -0.40
+
+ Exact polarizability:  11.000   1.000  13.000  -2.000   3.000  17.000
+
+ Normal termination of Gaussian 16.

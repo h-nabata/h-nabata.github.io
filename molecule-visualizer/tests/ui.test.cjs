@@ -307,14 +307,16 @@ test('bulk bond edit adopts displayed geometry and undoes the entire operation o
 function shortcutMolecule(M){
  return M.createState({atoms:[{id:'A',element:'C',x:0,y:0,z:0},{id:'B',element:'C',x:1.5,y:0,z:0},{id:'C',element:'H',x:1.5,y:1,z:0},{id:'D',element:'H',x:1.5,y:0,z:1},{id:'F',element:'H',x:-1,y:0,z:0},{id:'X',element:'He',x:8,y:0,z:0}],bonds:[['A','B'],['B','C'],['B','D'],['A','F']].map(([atom1,atom2])=>({atom1,atom2,order:1})),selectedAtomIds:['A','B']});
 }
-test('Ctrl selection shortcuts expand one edge, select connected components, invert, and respect canvas focus',()=>{
+test('Selection shortcuts expand one edge, select connected components, invert, and respect canvas focus',()=>{
  const {MV,canvas,nodes,doc}=boot(),app=MV.App,s=shortcutMolecule(MV.Model);s.selectedAtomIds=new Set(['A']);app.setState(s,true);canvas.focus();
- const press=(key,extra={})=>canvas.fire('keydown',{key,ctrlKey:true,...extra}),selected=()=>[...app.getState().selectedAtomIds].sort();
+ const press=(key,extra={})=>canvas.fire('keydown',{key,...extra}),selected=()=>[...app.getState().selectedAtomIds].sort();
+ for(const key of ['e','w'])for(const modifier of ['ctrlKey','metaKey'])assert.ok(!press(key,{[modifier]:true}).defaultPrevented);
+ assert.deepEqual(selected(),['A']);
  assert.ok(press('e').defaultPrevented);assert.deepEqual(selected(),['A','B','F']);press('e',{repeat:true});assert.deepEqual(selected(),['A','B','F']);
  assert.ok(press('w').defaultPrevented);assert.deepEqual(selected(),['A','B','C','D','F']);
- assert.ok(press('r').defaultPrevented);assert.deepEqual(selected(),['X']);press('r',{repeat:true});assert.deepEqual(selected(),['X']);
- press('a');assert.equal(selected().length,6);app.getState().selectedAtomIds.clear();press('w');assert.equal(selected().length,0);
- app.getState().selectedAtomIds=new Set(['A']);nodes.get('dataText').focus();assert.ok(!press('r',{target:nodes.get('dataText')}).defaultPrevented);assert.deepEqual(selected(),['A']);
+ assert.ok(press('r',{ctrlKey:true}).defaultPrevented);assert.deepEqual(selected(),['X']);press('r',{ctrlKey:true,repeat:true});assert.deepEqual(selected(),['X']);
+ press('a',{ctrlKey:true});assert.equal(selected().length,6);app.getState().selectedAtomIds.clear();press('w');assert.equal(selected().length,0);
+ app.getState().selectedAtomIds=new Set(['A']);nodes.get('dataText').focus();assert.ok(!press('r',{ctrlKey:true,target:nodes.get('dataText')}).defaultPrevented);assert.deepEqual(selected(),['A']);
  doc.activeElement=null;assert.ok(!press('e').defaultPrevented);assert.deepEqual(selected(),['A']);canvas.focus();nodes.get('helpDialog').open=true;assert.ok(!press('w').defaultPrevented);nodes.get('helpDialog').open=false;
  assert.ok(!press('e',{isComposing:true}).defaultPrevented);assert.ok(!press('e',{altKey:true}).defaultPrevented);
 });
@@ -450,6 +452,38 @@ test('malformed imported AFIR settings cannot break the editor and can be reset 
  nodes.get('btnAFIR').click();assert.equal(nodes.get('afirPanel').hidden,false);
  nodes.get('afirReset').click();assert.equal(MV.App.getState().metadata.afir.schema,'molecule-afir/1');
  nodes.get('btnUndo').click();assert.equal(MV.App.getState().metadata.afir.schema,'bad');assert.equal(nodes.get('afirRun').disabled,true);
+});
+
+test('AFIR shows a service interruption and preserves only the evaluated part of the result',async()=>{
+ const {MV,nodes}=boot(true,true),app=MV.App;
+ const link={info:{engine:'tblite',method:'GFN2-xTB'}};
+ MV.EngineUI={getConnection:()=>link,isBusy:()=>false,modelSummary:()=>''};
+ app.change('prepare AFIR pair',s=>{s.metadata.afir={...MV.AFIR.defaults(),fragments:[
+  {id:'a',label:'A',atomIds:[s.atoms[0].id]},{id:'b',label:'B',atomIds:[s.atoms[1].id]}],pairs:[{a:'a',b:'b',mode:'attract',gamma:100}]};});
+ const input=app.getState(),positions=input.atoms.map(a=>[a.x,a.y,a.z]);
+ const bias=MV.AFIR.evaluate(input.atoms,input.metadata.afir).energyEV;
+ const partial={engine:'tblite',method:'GFN2-xTB',reason:'interrupted',converged:false,error:'計算サービスが停止しました。',steps:0,effectiveFmax:1,
+  images:[positions],energies:[-1],biasEnergies:[bias],atomIds:input.atoms.map(a=>a.id)};
+ let returned=null;
+ MV.AFIRRunner={available:()=>true,input:()=>({}),validateResult(){},run:async j=>{j.terminalStatus='interrupted';return returned;}};
+ nodes.get('afirLive').checked=false;
+ nodes.get('profileTitle').textContent='';
+ const run=()=>nodes.get('afirRun').events.click[0]();
+ await run();
+ assert.equal(app.getState(),input);
+ assert.match(nodes.get('afirStatus').textContent,/中断.*入力構造は保持/);
+ assert.equal(nodes.get('afirResult').hidden,true);
+ returned=partial;
+ await run();
+ assert.equal(app.getState(),input);
+ assert.equal(nodes.get('afirResult').hidden,false);
+ assert.match(nodes.get('afirResultSummary').textContent,/サービス停止（途中までの構造列）/);
+ assert.match(nodes.get('afirStatus').textContent,/中断.*途中構造/);
+ nodes.get('afirApply').click();
+ assert.equal(app.getState().metadata.afirCalculation.reason,'interrupted');
+ assert.equal(app.getState().metadata.afirCalculation.converged,false);
+ assert.equal(app.getState().metadata.afirCalculation.physicalEnergyEV,-1);
+ assert.equal(app.getState().metadata.afirCalculation.biasEnergyEV,bias);
 });
 
 test('energy plot focus previews coordinates without changing input, export or undo; playback and plot stay synchronized',()=>{
@@ -658,6 +692,13 @@ test('normal-mode rows, arrows and animation stay transient; explicit displaceme
  assert.equal(app.renderer().previewOnly,true);assert.ok(app.renderer().projectedModeArrows.length>0);assert.equal(app.renderer().vibrationVectors.color,'#c62828');
  const beforeScale=JSON.stringify(app.renderer().state.atoms);nodes.get('vibrationVectorScale').value='2';nodes.get('vibrationVectorScale').fire('input');
  assert.equal(app.renderer().vibrationVectors.vectors[0][0],2);assert.equal(app.renderer().vibrationVectors.vectors[1][0],-1);assert.equal(JSON.stringify(app.renderer().state.atoms),beforeScale);assert.equal(nodes.get('vibrationAmplitude').value,'0.15');
+ const master=nodes.get('vibrationShowVectors'), atomToggle=nodes.get('vibrationVectorAtoms').children[1].children[0];
+ atomToggle.checked=false;atomToggle.fire('change');assert.equal(app.renderer().vibrationVectors.vectors[0],null);assert.equal(app.renderer().vibrationVectors.vectors[1][0],-1);
+ master.checked=false;master.fire('change');assert.equal(app.renderer().vibrationVectors,null);
+ master.checked=true;master.fire('change');assert.equal(app.renderer().vibrationVectors.vectors[0],null);
+ nodes.get('vibrationVectorsAll').click();assert.equal(app.renderer().vibrationVectors.vectors[0][0],2);
+ nodes.get('vibrationVectorsNone').click();assert.ok(app.renderer().vibrationVectors.vectors.every(v=>v===null));
+ nodes.get('vibrationVectorsAll').click();assert.equal(JSON.stringify(app.renderer().state.atoms),beforeScale);
  nodes.get('vibrationRows').children[1].click();assert.equal(app.renderer().vibrationVectors.color,'#176cb0');assert.equal(JSON.stringify(app.getState().atoms),original);
  nodes.get('vibrationPlay').click();assert.match(nodes.get('vibrationPlay').textContent,/停止/);assert.equal(JSON.stringify(app.getState().atoms),original);
  nodes.get('vibrationAmplitude').value='.04';nodes.get('vibrationAmplitude').fire('input');nodes.get('vibrationPlus').click();

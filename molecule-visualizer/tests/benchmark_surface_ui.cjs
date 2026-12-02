@@ -6,7 +6,7 @@ const {chromium} = require('playwright');
   try{
     const page=await browser.newPage({viewport:{width:1400,height:1000},deviceScaleFactor:1});
     await page.goto('http://127.0.0.1:8765/molecule-visualizer/');
-    await page.waitForSelector('canvas');
+    await page.waitForSelector('#viewer canvas');
     const rows=await page.evaluate(async()=>{
       const M=MoleculeVisualizer, app=M.App, renderer=app.renderer(), rows=[];
       for(const count of [500,1000,2000]){

@@ -9,7 +9,6 @@
   const basis = axes.map(axis => ({...zero, [axis]: 1}));
   const length = point => Math.hypot(point.x, point.y, point.z);
   const finitePoint = point => axes.every(axis => Number.isFinite(point[axis]));
-  const cartesianExtras = new Set(['force', 'forces', 'vel', 'velocity', 'velocities', 'velo', 'momenta']);
   const get = id => document.getElementById(id);
 
   function direction(from, to) {
@@ -74,44 +73,13 @@
     return {x: G.dot(rotation[0], vector), y: G.dot(rotation[1], vector), z: G.dot(rotation[2], vector)};
   }
 
-  function rotateComponents(locked, rotation) {
-    if (!Array.isArray(locked) || locked.length !== 3 || !locked.every(flag => typeof flag === 'boolean')) {
-      throw Error('方向固定の設定が不正です。拘束一覧で指定を確認してください。');
-    }
-    return rotation.map(row => {
-      const mapped = axes.map((axis, i) => Math.abs(row[axis]) > 1e-10 ? locked[i] : null)
-        .filter(flag => flag !== null);
-      if (mapped.some(flag => flag !== mapped[0])) {
-        throw Error('回転後のCartesian方向固定をX・Y・Zの組合せで表せません。該当する方向固定を解除してから座標を合わせてください。');
-      }
-      return mapped[0];
-    });
-  }
-
-  function rotateExtras(extras, rotation) {
-    if (!extras) return extras;
-    let updated = extras;
-    for (const [name, column] of Object.entries(extras)) {
-      if (!cartesianExtras.has(name.toLowerCase()) || column.type !== 'R' || column.values.length !== 3) continue;
-      const [x, y, z] = column.values.map(value => Number(String(value).replace(/[dD]/g, 'e')));
-      const vector = {x, y, z};
-      if (!finitePoint(vector)) throw Error('拡張XYZのベクトル列に有限でない値があります。');
-      if (updated === extras) updated = {...extras};
-      const transformed = rotate(vector, rotation);
-      if (!finitePoint(transformed)) throw Error('変換後の拡張XYZのベクトル列が有限でありません。');
-      updated[name] = {...column, values: axes.map(axis => String(transformed[axis]))};
-    }
-    return updated;
-  }
-
   function transformFrame(frame, transform, rotationChanges) {
     const {rotation, origin, destination = zero} = transform;
     const metadata = {...frame.metadata};
     const atoms = frame.atoms.map(atom => {
       const position = G.vadd(rotate(G.vsub(atom, origin), rotation), destination);
       if (!finitePoint(position)) throw Error('変換後の原子座標が有限であることを確認してください。');
-      if (!rotationChanges) return {...atom, ...position};
-      return {...atom, ...position, xyzExtras: rotateExtras(atom.xyzExtras, rotation)};
+      return {...atom, ...position};
     });
     const cell = metadata.cell;
     if (cell && rotationChanges) {
@@ -121,19 +89,8 @@
       });
       metadata.cell = MV.Periodic.cell(vectors, cell.pbc);
     }
-    const fixed = metadata.optimization?.fixedComponents;
-    if (rotationChanges && fixed?.length) {
-      const fixedComponents = fixed.map(row => row.enabled === false || row.basis === 'fractional'
-        ? row
-        : {...row, axes: rotateComponents(row.axes, rotation)});
-      metadata.optimization = {...metadata.optimization, fixedComponents};
-    }
-    if (rotationChanges && !metadata.selectiveImported && metadata.sourceFormat === 'espresso') {
-      for (const atom of atoms) {
-        if (!atom.selective) continue;
-        atom.selective = rotateComponents(atom.selective.map(flag => flag.toUpperCase() === 'F'), rotation)
-          .map(locked => locked ? 'F' : 'T');
-      }
+    if (rotationChanges) {
+      MV.Model.rotateCartesianProperties(atoms, metadata, rotation.map(row => axes.map(axis => row[axis])));
     }
     // A saved result still belongs to the geometry and coordinate frame of
     // its original calculation, even where a scalar energy is invariant.

@@ -8,9 +8,9 @@ const C=require('../group-constraints.js');
   const token=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(stderr)),20000);engine.stdout.on('data',d=>{output+=d;const m=output.match(/Token: ([^\s]+)/);if(m){clearTimeout(timer);resolve(m[1]);}});engine.on('exit',code=>{clearTimeout(timer);reject(Error('bridge '+code+' '+stderr));});});
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1360,height:1050}}),errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/jobs'))requests.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('canvas');
+  await page.goto('http://127.0.0.1:8766/');await page.waitForSelector('#viewer canvas');
   const download=async selector=>{const pending=page.waitForEvent('download');await page.click(selector);return fs.readFileSync(await (await pending).path(),'utf8');};
-  const select=async indices=>{await page.click('#btnClearSel');for(const i of indices){const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return{x:a.x,y:a.y};},i);await page.locator('canvas').click({position:p});}};
+  const select=async indices=>{await page.click('#btnClearSel');for(const i of indices){const p=await page.evaluate(i=>{const a=MoleculeVisualizer.App.renderer().projectedAtoms.find(a=>a.index===i+1);return{x:a.x,y:a.y};},i);await page.locator('#viewer canvas').click({position:p});}};
   const done=()=>page.waitForFunction(()=>!MoleculeVisualizer.EngineUI.isBusy()&&!document.getElementById('engineResult').hidden,{},{timeout:60000});
   await page.evaluate(()=>{
     const M=MoleculeVisualizer;

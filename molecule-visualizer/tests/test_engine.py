@@ -9,7 +9,9 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 os.environ['OMP_NUM_THREADS'] = os.environ['OPENBLAS_NUM_THREADS'] = '1'
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'local-engine'))
@@ -264,29 +266,78 @@ class HTTPBoundary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary=Path(directory)/'slow-engine'
             binary.write_text('#!'+sys.executable+'\nimport time\ntime.sleep(30)\n');binary.chmod(0o755)
-            for timeout in (60,1):
-                config={**CONFIG,'engine':'gxtb','binary':str(binary),'jobTimeout':timeout,'evaluationTimeout':30}
-                jobs=b.Jobs(config)
-                try:
-                    job=jobs.start(b.validate(WATER,'gxtb'))
-                    deadline=time.monotonic()+5;children=[]
-                    while time.monotonic()<deadline:
-                        children=b.psutil.Process(jobs.job['process'].pid).children(recursive=True)
-                        if children:break
-                        time.sleep(.03)
-                    self.assertTrue(children)
-                    queued=jobs.start(b.validate(WATER,'gxtb'))
-                    self.assertEqual(queued['status'],'queued')
-                    jobs.cancel(queued['id'])
-                    self.assertEqual(jobs.get(queued['id'])['status'],'cancelled')
-                    if timeout==60:jobs.cancel(job['id'])
-                    jobs.job['thread'].join(timeout=8)
-                    self.assertFalse(jobs.job['thread'].is_alive())
-                    self.assertFalse(jobs.job['process'].is_alive())
-                    self.assertTrue(all(not c.is_running() or c.status()==b.psutil.STATUS_ZOMBIE for c in children))
-                    self.assertEqual(jobs.get(job['id'])['status'],'cancelled' if timeout==60 else 'error')
-                    self.assertFalse(Path(jobs.job['directory']).exists())
-                finally:jobs.close()
+            config = {**CONFIG, 'engine':'gxtb', 'binary':str(binary), 'evaluationTimeout':30}
+            for cause, expected in (('cancel', 'cancelled'), ('timeout', 'error')):
+                with self.subTest(cause=cause):
+                    jobs = b.Jobs(config)
+                    try:
+                        job = jobs.start(b.validate(WATER, 'gxtb'))
+                        worker = jobs.job['process']
+                        deadline = time.monotonic() + 10
+                        children = []
+                        while time.monotonic() < deadline:
+                            children = b.psutil.Process(worker.pid).children(recursive=True)
+                            if children:
+                                break
+                            time.sleep(.03)
+                        self.assertTrue(children, 'the native engine must start before the job is stopped')
+                        queued = jobs.start(b.validate(WATER, 'gxtb'))
+                        self.assertEqual(queued['status'], 'queued')
+                        jobs.cancel(queued['id'])
+                        self.assertEqual(jobs.get(queued['id'])['status'], 'cancelled')
+                        if cause == 'cancel':
+                            jobs.cancel(job['id'])
+                        else:
+                            # Expire the real deadline after observing the native child. Process
+                            # startup on a loaded runner must not consume this test's deadline.
+                            with jobs.lock:
+                                jobs.job['started'] = time.monotonic() - config['jobTimeout'] - 1
+                        jobs.job['thread'].join(timeout=8)
+                        self.assertFalse(jobs.job['thread'].is_alive())
+                        self.assertFalse(worker.is_alive())
+                        for child in children:
+                            try:
+                                if child.is_running():
+                                    self.assertEqual(child.status(), b.psutil.STATUS_ZOMBIE)
+                            except b.psutil.NoSuchProcess:
+                                pass
+                        stopped = jobs.get(job['id'])
+                        self.assertEqual(stopped['status'], expected)
+                        if cause == 'timeout':
+                            self.assertIn('計算時間の上限', stopped['error'])
+                        self.assertFalse(Path(jobs.job['directory']).exists())
+                    finally:
+                        jobs.close()
+
+    def test_cancellation_wins_over_an_in_flight_monitor_check(self):
+        for condition in ('timeout', 'worker exited'):
+            with self.subTest(condition=condition), tempfile.TemporaryDirectory() as directory:
+                jobs = b.Jobs(CONFIG)
+                process, messages = Mock(), Mock()
+                process.is_alive.return_value = False
+                job = {'id':'running', 'status':'running', 'data':b.validate(WATER, 'tblite'),
+                       'started':0., 'process':process, 'queue':messages, 'directory':directory}
+                jobs.job = job
+
+                def checked_clock():
+                    if condition == 'timeout' and job['status'] == 'running':
+                        # `_find` also reads the clock during cancellation.
+                        clock.monotonic = time.monotonic
+                        jobs.cancel(job['id'])
+                        return CONFIG['jobTimeout'] + 1
+                    return 0.
+
+                def checked_queue(timeout):
+                    jobs.cancel(job['id'])
+                    raise b.queue.Empty
+
+                clock = SimpleNamespace(monotonic=checked_clock)
+                messages.get.side_effect = checked_queue
+                # Trigger cancellation between the monitor's loop guard and terminal check.
+                with patch.object(b, 'time', clock):
+                    jobs.monitor(job)
+                self.assertEqual(jobs.get(job['id'])['status'], 'cancelled')
+                self.assertNotIn('error', job)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -59,6 +59,12 @@
     projectViews.set(result,saved);
     return result;
   }
-  function parseAuto(t){if(String(t).trim().startsWith('{'))return parseProject(t);if(/V[23]000/.test(t))return parseMolToState(t);return parseXYZToState(t);}
-  MV.IO={ELEMENTS,normalizeXYZText,parseXYZAtoms,parseXYZToState,parseMolToState,atomsToXYZText,stateToXYZText,stateToMolText,stateToSDFText:s=>stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n',stateToProjectText,parseProject,parseAuto,projectViewSettings:s=>projectViews.get(s)};
+  function detectCTFile(text){
+    const counts=String(text).split(/\r\n|[\r\n\u0085\u2028\u2029]/,4)[3];
+    if(!counts||!/^.{6}[ \d]*V[23]000\s*$/.test(counts) ||
+      ![counts.slice(0,3),counts.slice(3,6)].every(field=>/^\d+$/.test(field.trim())))return null;
+    return /^\$\$\$\$[^\S\r\n]*$/m.test(text)?'sdf':'mol';
+  }
+  function parseAuto(t){if(String(t).trim().startsWith('{'))return parseProject(t);if(detectCTFile(t))return parseMolToState(t);return parseXYZToState(t);}
+  MV.IO={ELEMENTS,normalizeXYZText,parseXYZAtoms,parseXYZToState,parseMolToState,detectCTFile,atomsToXYZText,stateToXYZText,stateToMolText,stateToSDFText:s=>stateToMolText(s)+(s.metadata.sdfProperties?String(s.metadata.sdfProperties)+'\n\n':'')+'$$$$\n',stateToProjectText,parseProject,parseAuto,projectViewSettings:s=>projectViews.get(s)};
 })(window);
