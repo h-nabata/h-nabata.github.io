@@ -1,0 +1,3591 @@
+[
+  {
+    "name": "test_abbreviation_map_and_modes_1",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {
+      "journalAbbreviations": {
+        "Example Journal": "Ex. J."
+      }
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_abbreviation_map_and_modes_2",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {
+      "journalMode": "full"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Example Journal",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_abbreviation_map_and_modes_3",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {
+      "journalMode": "short"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Ex. J.",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_aliases_do_not_double_authors_4",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nA1  - Einstein, Albert\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "A1": [
+            "Einstein, Albert"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_ambiguous_names_remain_literal_5",
+    "source": "TY  - JOUR\nAU  - Albert Einstein\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "literal": "Albert Einstein"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "ambiguous_author_name",
+          "message": "人物名「Albert Einstein」の姓と名を判別できないため、そのまま保持しました。個人名は「姓, 名」、団体名は「{団体名}」としてください。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Albert Einstein"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_bad_boundary_does_not_swallow_next_record_6",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER: bad\nTY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 2\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        },
+        {
+          "id": "ris-2",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "2"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "malformed_boundary",
+          "message": "TY/ERと思われる不正な行でレコードを分離しました。区切りを修正してください。",
+          "record": 1,
+          "line": 8,
+          "severity": "error"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ]
+        },
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "2"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_bare_doi_retains_literal_query_fragment_characters_7",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - 10.1234/example?part#end\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example?part#end"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "10.1234/example?part#end"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_bare_doi_retains_literal_query_fragment_characters_8",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - doi: 10.1234/example?part#end\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example?part#end"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "doi: 10.1234/example?part#end"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_basic_journal_9",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nVL  - 12\nIS  - 3\nSP  - 101\nEP  - 109\nDO  - 10.1234/example\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "volume": "12",
+          "issue": "3",
+          "page": "101-109",
+          "DOI": "10.1234/example"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "VL": [
+            "12"
+          ],
+          "IS": [
+            "3"
+          ],
+          "SP": [
+            "101"
+          ],
+          "EP": [
+            "109"
+          ],
+          "DO": [
+            "10.1234/example"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_book_and_chapter_fields_10",
+    "source": "TY  - BOOK\nED  - Curie, Marie\nTI  - Collected works\nPY  - 1910\nPB  - Example Press\nCY  - Paris\nET  - 2\nER  - \nTY  - CHAP\nAU  - Einstein, Albert\nTI  - A chapter\nT2  - Collected works\nPY  - 1910\nSP  - 1\nEP  - 9\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "book",
+          "title": "Collected works",
+          "editor": [
+            {
+              "family": "Curie",
+              "given": "Marie"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          },
+          "publisher": "Example Press",
+          "publisher-place": "Paris",
+          "edition": "2"
+        },
+        {
+          "id": "ris-2",
+          "type": "chapter",
+          "title": "A chapter",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          },
+          "container-title": "Collected works",
+          "page": "1-9"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "BOOK"
+          ],
+          "ED": [
+            "Curie, Marie"
+          ],
+          "TI": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "PB": [
+            "Example Press"
+          ],
+          "CY": [
+            "Paris"
+          ],
+          "ET": [
+            "2"
+          ],
+          "ER": [
+            ""
+          ]
+        },
+        {
+          "TY": [
+            "CHAP"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A chapter"
+          ],
+          "T2": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "SP": [
+            "1"
+          ],
+          "EP": [
+            "9"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_c7_without_sp_does_not_append_page_count_11",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nC7  - 074111\nEP  - 12\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "074111"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "article_number_end_page_conflict",
+          "message": "C7の記事番号に対して異なるEPがあります。EPを終了ページとして連結せず、記事番号を保持しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "C7": [
+            "074111"
+          ],
+          "EP": [
+            "12"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_chapter_bt_remains_container_not_primary_title_12",
+    "source": "TY  - CHAP\nAU  - Einstein, Albert\nTI  - A chapter\nBT  - Collected works\nPY  - 1910\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "chapter",
+          "title": "A chapter",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          },
+          "container-title": "Collected works"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "CHAP"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A chapter"
+          ],
+          "BT": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_chapter_bt_remains_container_not_primary_title_13",
+    "source": "TY  - CHAP\nAU  - Einstein, Albert\nBT  - Collected works\nPY  - 1910\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "chapter",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          },
+          "container-title": "Collected works"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_title",
+          "message": "タイトル（TI/T1）がありません。値を補完していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "CHAP"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "BT": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_comma_names_suffixes_and_unicode_14",
+    "source": "TY  - JOUR\nAU  - de la Cruz, María-Luisa\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nAU  - Smith, John, Jr.\nAU  - Jones, III, James\nSP  - S1\nEP  - S5\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "de la Cruz",
+              "given": "María-Luisa"
+            },
+            {
+              "family": "Smith",
+              "given": "John",
+              "suffix": "Jr."
+            },
+            {
+              "family": "Jones",
+              "given": "James",
+              "suffix": "III"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "S1-S5"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "de la Cruz, María-Luisa",
+            "Smith, John, Jr.",
+            "Jones, III, James"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "S1"
+          ],
+          "EP": [
+            "S5"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_conflicting_author_aliases_warn_and_prefer_au_15",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nA1  - Curie, Marie\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "conflicting_author_aliases",
+          "message": "AU, A1の人物一覧が一致しません。AUを使用しました。人物を自動で追加・削除していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "A1": [
+            "Curie, Marie"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_conflicting_dois_16",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - 10.1234/first\nUR  - https://doi.org/10.1234/second\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/first",
+          "URL": "https://doi.org/10.1234/second"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "conflicting_dois",
+          "message": "DO/URに異なるDOIがあります。DOの最初の有効な値を優先しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "10.1234/first"
+          ],
+          "UR": [
+            "https://doi.org/10.1234/second"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_corporate_names_explicit_17",
+    "source": "TY  - JOUR\nAU  - {The Example Consortium}\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nAU  - World Health Organization,\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "literal": "The Example Consortium"
+            },
+            {
+              "literal": "World Health Organization"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "{The Example Consortium}",
+            "World Health Organization,"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_from_ur_discards_tracking_but_preserves_source_url_18",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nUR  - https://doi.org/10.1234/example?utm_source=export#section\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example",
+          "URL": "https://doi.org/10.1234/example?utm_source=export#section"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "UR": [
+            "https://doi.org/10.1234/example?utm_source=export#section"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_from_url_and_invalid_doi_19",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - invalid DOI\nUR  - https://dx.doi.org/10.1234/valid\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/valid",
+          "URL": "https://dx.doi.org/10.1234/valid"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "invalid_doi",
+          "message": "DOの値「invalid DOI」はDOIとして解釈できないため、DOI欄には出力していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "invalid DOI"
+          ],
+          "UR": [
+            "https://dx.doi.org/10.1234/valid"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_prefix_normalization_and_punctuation_preservation_20",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - doi: https://doi.org/10.1234%2Ftest(abc).\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/test(abc)."
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "doi: https://doi.org/10.1234%2Ftest(abc)."
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_resolver_query_and_fragment_are_not_identifier_21",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - https://doi.org/10.1234/example?utm_source=export#section\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "https://doi.org/10.1234/example?utm_source=export#section"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_resolver_query_and_fragment_are_not_identifier_22",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - http://dx.doi.org/10.1234/example?utm_source=export#section\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "http://dx.doi.org/10.1234/example?utm_source=export#section"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_resolver_query_and_fragment_are_not_identifier_23",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - doi: https://doi.org/10.1234/example?utm_source=export#section\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "doi: https://doi.org/10.1234/example?utm_source=export#section"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_doi_url_path_decoded_after_query_fragment_split_24",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nDO  - https://doi.org/10.1234/example%3Fpart%23end?utm_source=export#section\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "DOI": "10.1234/example?part#end"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "DO": [
+            "https://doi.org/10.1234/example%3Fpart%23end?utm_source=export#section"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_elocator_and_accession_do_not_mix_25",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nC7  - 012345\nAN  - WOS:1234\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "012345"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "C7": [
+            "012345"
+          ],
+          "AN": [
+            "WOS:1234"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_elocator_and_accession_do_not_mix_26",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nAN  - WOS:1234\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J."
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_locator",
+          "message": "ページ範囲・記事番号・DOIがなく、文献の所在を特定する情報が不足しています。AN（アクセッション番号）はページとして扱っていません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "AN": [
+            "WOS:1234"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_empty_input_and_empty_record_errors_27",
+    "source": "",
+    "options": {},
+    "expected": {
+      "items": [],
+      "diagnostics": [
+        {
+          "code": "no_records",
+          "message": "RIS文献レコードが見つかりません。",
+          "record": null,
+          "line": null,
+          "severity": "error"
+        }
+      ],
+      "records": []
+    }
+  },
+  {
+    "name": "test_empty_input_and_empty_record_errors_28",
+    "source": "TY  - JOUR\nER  - \n",
+    "options": {},
+    "expected": {
+      "items": [],
+      "diagnostics": [
+        {
+          "code": "empty_record",
+          "message": "文献情報のない空のレコードを除外しました。",
+          "record": 1,
+          "line": null,
+          "severity": "error"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_end_page_alone_not_repurposed_29",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nEP  - 109\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J."
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_start_page",
+          "message": "EPがありますがSPがありません。終了ページを開始ページとして使用していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        },
+        {
+          "code": "missing_locator",
+          "message": "ページ範囲・記事番号・DOIがなく、文献の所在を特定する情報が不足しています。AN（アクセッション番号）はページとして扱っていません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "EP": [
+            "109"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_existing_page_range_not_duplicated_30",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 101–109\nEP  - 109\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "101-109"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "101–109"
+          ],
+          "EP": [
+            "109"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_existing_range_conflict_warns_31",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 101–109\nEP  - 120\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "101-109"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "page_range_conflict",
+          "message": "SP内のページ範囲とEPが一致しません。SP内の範囲を優先しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "101–109"
+          ],
+          "EP": [
+            "120"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_explicit_elocator_overrides_incompatible_end_page_32",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nC7  - 074111\nSP  - 074111\nEP  - 12\nER  - ",
+    "options": {
+      "pages": "full"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "074111"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "article_number_end_page_conflict",
+          "message": "C7の記事番号に対して異なるEPがあります。EPを終了ページとして連結せず、記事番号を保持しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "C7": [
+            "074111"
+          ],
+          "SP": [
+            "074111"
+          ],
+          "EP": [
+            "12"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_explicit_elocator_overrides_incompatible_end_page_33",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nC7  - 074111\nSP  - 074111\nEP  - 12\nER  - ",
+    "options": {
+      "pages": "first"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "074111"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "article_number_end_page_conflict",
+          "message": "C7の記事番号に対して異なるEPがあります。EPを終了ページとして連結せず、記事番号を保持しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "C7": [
+            "074111"
+          ],
+          "SP": [
+            "074111"
+          ],
+          "EP": [
+            "12"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_first_page_override_34",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 101\nEP  - 109\nER  - ",
+    "options": {
+      "pages": "first"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "101"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "101"
+          ],
+          "EP": [
+            "109"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_first_page_override_35",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - S101–S109\nER  - ",
+    "options": {
+      "pages": "first"
+    },
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "S101"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "S101–S109"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_folded_title_and_unknown_tags_preserved_36",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - Long title\n      continued title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nZZ  - untouched\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "Long title continued title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "Long title\ncontinued title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ZZ": [
+            "untouched"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_invalid_date_not_invented_37",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - in press\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "invalid_date",
+          "message": "PYの日時「in press」を解釈できません。年を推測していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        },
+        {
+          "code": "missing_issued",
+          "message": "出版年（PY/Y1/DA）がありません。値を補完していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "in press"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_invalid_day_keeps_valid_year_month_38",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020/02/30\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020,
+                2
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "invalid_date_component",
+          "message": "PYの日時「2020/02/30」の日が不正です。有効な年月のみ使用しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020/02/30"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_legitimate_identical_authors_are_preserved_39",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nAU  - Einstein, Albert\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            },
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert",
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_missing_abbreviation_warns_without_guessing_40",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "journal_abbreviation_missing",
+          "message": "雑誌略称（JA/J2または指定辞書）がないため、正式名称を使用しました。略称を推測していません。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_missing_er_does_not_merge_records_41",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 10\nTY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 20\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "10"
+        },
+        {
+          "id": "ris-2",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "20"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_end_record",
+          "message": "次のTYの前にERがありません。別レコードとして分離しました。",
+          "record": 1,
+          "line": 8,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "10"
+          ]
+        },
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "20"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_missing_final_er_is_recovered_42",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_end_record",
+          "message": "ファイル末尾にERがありません。最後のレコードを保持しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_missing_type_warns_43",
+    "source": "AU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "missing_type",
+          "message": "TYがありません。雑誌に関連するフィールドからJOURとして処理しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_multiple_records_no_metadata_leakage_44",
+    "source": "﻿TY  - JOUR\r\nAU  - Einstein, Albert\r\nTI  - A verified title\r\nJF  - Example Journal\r\nJA  - Ex. J.\r\nPY  - 2020\r\nID  - duplicate\r\nVL  - 12\r\nSP  - 123\r\nEP  - 127\r\nER  - \r\n\r\nTY  - JOUR\r\nAU  - Curie, Marie\r\nTI  - A verified title\r\nJF  - Example Journal\r\nJA  - Ex. J.\r\nPY  - 2020\r\nID  - duplicate\r\nSP  - 012345\r\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "volume": "12",
+          "page": "123-127"
+        },
+        {
+          "id": "ris-2",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Curie",
+              "given": "Marie"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "012345"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "ID": [
+            "duplicate"
+          ],
+          "VL": [
+            "12"
+          ],
+          "SP": [
+            "123"
+          ],
+          "EP": [
+            "127"
+          ],
+          "ER": [
+            ""
+          ]
+        },
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Curie, Marie"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "ID": [
+            "duplicate"
+          ],
+          "SP": [
+            "012345"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_noncanonical_spacing_is_recoverable_45",
+    "source": "TY  - JOUR\nau - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "noncanonical_tag",
+          "message": "タグ「au」の大文字・空白をRIS標準形式として解釈しました。",
+          "record": 1,
+          "line": 2,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_richer_date_and_date_conflict_46",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nY1  - 2020/05/06/\nDA  - 2021/01/01\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020,
+                5,
+                6
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "conflicting_dates",
+          "message": "PY, Y1, DAの日時が一致しません。Y1を優先しました。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "Y1": [
+            "2020/05/06/"
+          ],
+          "DA": [
+            "2021/01/01"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_sp_only_is_not_guessed_to_be_an_elocator_47",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 074111\nEP  - 12\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "074111-12"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "074111"
+          ],
+          "EP": [
+            "12"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_truncated_author_list_warns_48",
+    "source": "TY  - JOUR\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nAU  - et al.\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A verified title",
+          "author": [
+            {
+              "family": "Einstein",
+              "given": "Albert"
+            },
+            {
+              "literal": "et al."
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2020
+              ]
+            ]
+          },
+          "container-title": "Example Journal",
+          "container-title-short": "Ex. J.",
+          "page": "1"
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "truncated_author_list",
+          "message": "省略済みの著者表記「et al.」があります。完全な著者一覧を取得してください。",
+          "record": 1,
+          "line": null,
+          "severity": "warning"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Einstein, Albert",
+            "et al."
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_unknown_type_excluded_but_raw_retained_49",
+    "source": "TY  - ALIEN\nAU  - Einstein, Albert\nTI  - A verified title\nJF  - Example Journal\nJA  - Ex. J.\nPY  - 2020\nSP  - 1\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [],
+      "diagnostics": [
+        {
+          "code": "unsupported_type",
+          "message": "RISの資料種別「ALIEN」には未対応です。このレコードの引用生成を停止しました。",
+          "record": 1,
+          "line": null,
+          "severity": "error"
+        }
+      ],
+      "records": [
+        {
+          "TY": [
+            "ALIEN"
+          ],
+          "AU": [
+            "Einstein, Albert"
+          ],
+          "TI": [
+            "A verified title"
+          ],
+          "JF": [
+            "Example Journal"
+          ],
+          "JA": [
+            "Ex. J."
+          ],
+          "PY": [
+            "2020"
+          ],
+          "SP": [
+            "1"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_whole_book_title_bt_alias_50",
+    "source": "TY  - BOOK\nAU  - Curie, Marie\nBT  - Collected works\nPY  - 1910\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "book",
+          "title": "Collected works",
+          "author": [
+            {
+              "family": "Curie",
+              "given": "Marie"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          }
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "BOOK"
+          ],
+          "AU": [
+            "Curie, Marie"
+          ],
+          "BT": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_whole_book_title_bt_alias_51",
+    "source": "TY  - EBOOK\nAU  - Curie, Marie\nBT  - Collected works\nPY  - 1910\nER  - ",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "book",
+          "title": "Collected works",
+          "author": [
+            {
+              "family": "Curie",
+              "given": "Marie"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                1910
+              ]
+            ]
+          }
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "EBOOK"
+          ],
+          "AU": [
+            "Curie, Marie"
+          ],
+          "BT": [
+            "Collected works"
+          ],
+          "PY": [
+            "1910"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "sample_52",
+    "source": "TY  - JOUR\nAU  - Henkelman, Graeme\nAU  - Uberuaga, Blas P.\nAU  - Jónsson, Hannes\nTI  - A climbing image nudged elastic band method for finding saddle points and minimum energy paths\nJO  - The Journal of Chemical Physics\nJA  - J. Chem. Phys.\nPY  - 2000\nVL  - 113\nIS  - 22\nSP  - 9901\nEP  - 9904\nDO  - 10.1063/1.1329672\nER  -\n\nTY  - JOUR\nAU  - Mardirossian, Narbe\nAU  - Head-Gordon, Martin\nTI  - Mapping the genome of meta-generalized gradient approximation density functionals: The search for B97M-V\nJO  - The Journal of Chemical Physics\nJA  - J. Chem. Phys.\nPY  - 2015\nVL  - 142\nIS  - 7\nSP  - 074111\nDO  - https://doi.org/10.1063/1.4907719\nER  -\n\nTY  - JOUR\nAU  - Batzner, Simon\nAU  - Musaelian, Albert\nAU  - Sun, Lixin\nAU  - Geiger, Mario\nAU  - Mailoa, Jonathan P.\nAU  - Kornbluth, Mordechai\nAU  - Molinari, Nicola\nAU  - Smidt, Tess E.\nAU  - Kozinsky, Boris\nTI  - E(3)-equivariant graph neural networks for data-efficient and accurate interatomic potentials\nJO  - Nature Communications\nJA  - Nat. Commun.\nPY  - 2022\nVL  - 13\nSP  - 2453\nDO  - 10.1038/s41467-022-29939-5\nER  -\n",
+    "options": {},
+    "expected": {
+      "items": [
+        {
+          "id": "ris-1",
+          "type": "article-journal",
+          "title": "A climbing image nudged elastic band method for finding saddle points and minimum energy paths",
+          "author": [
+            {
+              "family": "Henkelman",
+              "given": "Graeme"
+            },
+            {
+              "family": "Uberuaga",
+              "given": "Blas P."
+            },
+            {
+              "family": "Jónsson",
+              "given": "Hannes"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2000
+              ]
+            ]
+          },
+          "container-title": "The Journal of Chemical Physics",
+          "container-title-short": "J. Chem. Phys.",
+          "volume": "113",
+          "issue": "22",
+          "page": "9901-9904",
+          "DOI": "10.1063/1.1329672"
+        },
+        {
+          "id": "ris-2",
+          "type": "article-journal",
+          "title": "Mapping the genome of meta-generalized gradient approximation density functionals: The search for B97M-V",
+          "author": [
+            {
+              "family": "Mardirossian",
+              "given": "Narbe"
+            },
+            {
+              "family": "Head-Gordon",
+              "given": "Martin"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2015
+              ]
+            ]
+          },
+          "container-title": "The Journal of Chemical Physics",
+          "container-title-short": "J. Chem. Phys.",
+          "volume": "142",
+          "issue": "7",
+          "page": "074111",
+          "DOI": "10.1063/1.4907719"
+        },
+        {
+          "id": "ris-3",
+          "type": "article-journal",
+          "title": "E(3)-equivariant graph neural networks for data-efficient and accurate interatomic potentials",
+          "author": [
+            {
+              "family": "Batzner",
+              "given": "Simon"
+            },
+            {
+              "family": "Musaelian",
+              "given": "Albert"
+            },
+            {
+              "family": "Sun",
+              "given": "Lixin"
+            },
+            {
+              "family": "Geiger",
+              "given": "Mario"
+            },
+            {
+              "family": "Mailoa",
+              "given": "Jonathan P."
+            },
+            {
+              "family": "Kornbluth",
+              "given": "Mordechai"
+            },
+            {
+              "family": "Molinari",
+              "given": "Nicola"
+            },
+            {
+              "family": "Smidt",
+              "given": "Tess E."
+            },
+            {
+              "family": "Kozinsky",
+              "given": "Boris"
+            }
+          ],
+          "issued": {
+            "date-parts": [
+              [
+                2022
+              ]
+            ]
+          },
+          "container-title": "Nature Communications",
+          "container-title-short": "Nat. Commun.",
+          "volume": "13",
+          "page": "2453",
+          "DOI": "10.1038/s41467-022-29939-5"
+        }
+      ],
+      "diagnostics": [],
+      "records": [
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Henkelman, Graeme",
+            "Uberuaga, Blas P.",
+            "Jónsson, Hannes"
+          ],
+          "TI": [
+            "A climbing image nudged elastic band method for finding saddle points and minimum energy paths"
+          ],
+          "JO": [
+            "The Journal of Chemical Physics"
+          ],
+          "JA": [
+            "J. Chem. Phys."
+          ],
+          "PY": [
+            "2000"
+          ],
+          "VL": [
+            "113"
+          ],
+          "IS": [
+            "22"
+          ],
+          "SP": [
+            "9901"
+          ],
+          "EP": [
+            "9904"
+          ],
+          "DO": [
+            "10.1063/1.1329672"
+          ],
+          "ER": [
+            ""
+          ]
+        },
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Mardirossian, Narbe",
+            "Head-Gordon, Martin"
+          ],
+          "TI": [
+            "Mapping the genome of meta-generalized gradient approximation density functionals: The search for B97M-V"
+          ],
+          "JO": [
+            "The Journal of Chemical Physics"
+          ],
+          "JA": [
+            "J. Chem. Phys."
+          ],
+          "PY": [
+            "2015"
+          ],
+          "VL": [
+            "142"
+          ],
+          "IS": [
+            "7"
+          ],
+          "SP": [
+            "074111"
+          ],
+          "DO": [
+            "https://doi.org/10.1063/1.4907719"
+          ],
+          "ER": [
+            ""
+          ]
+        },
+        {
+          "TY": [
+            "JOUR"
+          ],
+          "AU": [
+            "Batzner, Simon",
+            "Musaelian, Albert",
+            "Sun, Lixin",
+            "Geiger, Mario",
+            "Mailoa, Jonathan P.",
+            "Kornbluth, Mordechai",
+            "Molinari, Nicola",
+            "Smidt, Tess E.",
+            "Kozinsky, Boris"
+          ],
+          "TI": [
+            "E(3)-equivariant graph neural networks for data-efficient and accurate interatomic potentials"
+          ],
+          "JO": [
+            "Nature Communications"
+          ],
+          "JA": [
+            "Nat. Commun."
+          ],
+          "PY": [
+            "2022"
+          ],
+          "VL": [
+            "13"
+          ],
+          "SP": [
+            "2453"
+          ],
+          "DO": [
+            "10.1038/s41467-022-29939-5"
+          ],
+          "ER": [
+            ""
+          ]
+        }
+      ]
+    }
+  }
+]

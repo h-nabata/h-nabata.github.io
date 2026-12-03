@@ -1,0 +1,14 @@
+{
+  "citeproc_module": {
+    "original_sha256": "55abba1a8b8b48c14323fd053f9646013b4b7a0c977938064ecf5195a502b9f1",
+    "module_sha256": "e6d57e278b062a36969bef848a3bd9371e3757ccfa104c3417261d00f6ea6444",
+    "changes": "Prepended local CommonJS module object; appended ES module default export. Processor source unchanged.",
+    "package_version": "2.4.63",
+    "license": "CPAL-1.0"
+  },
+  "citation_data": {
+    "sha256": "e0fbb1b11e0ae4b97bf103f0626101425e3d7f14be81f2c7f4b18add1eab2c45",
+    "styles": "9 independent styles; en-US and en-GB locales embedded verbatim",
+    "html_entities": "Python standard-library html.entities.html5 named-character data"
+  }
+}
