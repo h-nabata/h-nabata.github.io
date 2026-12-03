@@ -1,0 +1,18 @@
+{
+  "name": "bibtex-build",
+  "version": "1.0.0",
+  "description": "Rebuild the local BibTeX parser bundle",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@citation-js/core": "0.9.0",
+    "@citation-js/plugin-bibtex": "0.9.0",
+    "esbuild": "0.25.12"
+  },
+  "private": true
+}

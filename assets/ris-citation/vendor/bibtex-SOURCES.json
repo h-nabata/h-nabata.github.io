@@ -1,0 +1,180 @@
+{
+  "retrieved": "2026-12-04",
+  "bundle": "bibtex-engine.mjs",
+  "bundle_sha256": "1b321ff89d63faa5eeb5c5c0e85782a63e4aadc68687019f2a6c724fc65e6b50",
+  "bundle_bytes": 107679,
+  "builder": {
+    "name": "esbuild",
+    "version": "0.25.12",
+    "platform": "browser",
+    "target": "es2022",
+    "format": "esm"
+  },
+  "packages": [
+    {
+      "name": "@citation-js/plugin-bibtex",
+      "version": "0.9.0",
+      "license": "MIT",
+      "npm_tarball": "https://registry.npmjs.org/@citation-js/plugin-bibtex/-/plugin-bibtex-0.9.0.tgz",
+      "npm_integrity": "sha512-9n8EVP/kq+v7VuoWVI+p8SRE3KikQYd2c78NSRq9btC4b3XzuBA3qFI3uF6xyxbNLPtY7+Y4BQDayta2yrl1zQ==",
+      "upstream_repository": {
+        "type": "git",
+        "url": "https://github.com/citation-js/citation-js.git",
+        "directory": "packages/plugin-bibtex"
+      },
+      "git_head": "51a37ce28fd3508e5cc2957b7d17794cdbad8ed0"
+    },
+    {
+      "name": "@citation-js/core",
+      "version": "0.9.0",
+      "license": "MIT",
+      "npm_tarball": "https://registry.npmjs.org/@citation-js/core/-/core-0.9.0.tgz",
+      "npm_integrity": "sha512-IIIfDFirx8B7eYiYIg412If3WVJAefJUS7IsAnkW3YSuThHK4fW9Ibog6wCqmT6pfXW1VM9wfGPFvO2J5k859A==",
+      "upstream_repository": {
+        "type": "git",
+        "url": "https://github.com/citation-js/citation-js.git",
+        "directory": "packages/core"
+      },
+      "git_head": "51a37ce28fd3508e5cc2957b7d17794cdbad8ed0"
+    },
+    {
+      "name": "@citation-js/date",
+      "version": "0.5.1",
+      "license": "MIT",
+      "npm_tarball": "https://registry.npmjs.org/@citation-js/date/-/date-0.5.1.tgz",
+      "npm_integrity": "sha512-1iDKAZ4ie48PVhovsOXQ+C6o55dWJloXqtznnnKy6CltJBQLIuLLuUqa8zlIvma0ZigjVjgDUhnVaNU1MErtZw==",
+      "upstream_repository": {
+        "type": "git",
+        "url": "git+https://github.com/citation-js/date.git"
+      },
+      "git_head": null
+    },
+    {
+      "name": "moo",
+      "version": "0.5.3",
+      "license": "BSD-3-Clause",
+      "npm_tarball": "https://registry.npmjs.org/moo/-/moo-0.5.3.tgz",
+      "npm_integrity": "sha512-m2fmM2dDm7GZQsY7KK2cme8agi+AAljILjQnof7p1ZMDe6dQ4bdnSMx0cPppudoeNv5hEFQirN6u+O4fDE0IWA==",
+      "upstream_repository": "https://github.com/tjvr/moo.git",
+      "git_head": null
+    }
+  ],
+  "source_inputs": [
+    {
+      "path": "node_modules/@citation-js/core/lib-mjs/util/deepCopy.js",
+      "sha256": "1620e92e41c1abac08d96e78865c59ff1256f4209a0f8bcb320d67b830361f7b",
+      "bytes": 613
+    },
+    {
+      "path": "node_modules/@citation-js/core/lib-mjs/util/grammar.js",
+      "sha256": "bc3ba830d369888a05b26f400af4a25ace145afd5bfca1b5006333571edf5ea3",
+      "bytes": 1181
+    },
+    {
+      "path": "node_modules/@citation-js/core/lib-mjs/util/translator.js",
+      "sha256": "fab6f627a45151bb14e33b44d34945f132c630e526f628a49595153ca821dbea",
+      "bytes": 2948
+    },
+    {
+      "path": "bibtex-core-shim.mjs",
+      "sha256": "ab759bb23889bcb11ad7c44a690ed0d607428b4f31e8546a47e15667c58f68b9",
+      "bytes": 392
+    },
+    {
+      "path": "node_modules/moo/moo.js",
+      "sha256": "71bd0199863a2a2a6c067eaa385c55323ac196df886cbd059d90d968626b73a0",
+      "bytes": 18663
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/mapping/biblatexTypes.json",
+      "sha256": "9453657992a528927633bc060b457ce27e098f3bb87be19e9b06d26ea4484454",
+      "bytes": 2494
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/mapping/bibtexTypes.json",
+      "sha256": "14353d856a4436cf5c501af049030cf8e97824000ee4a857e388dc1de629cd12",
+      "bytes": 778
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/required.json",
+      "sha256": "7c84b93c4c40783bf90a93b17be91a05f2b4c2df95523e5036ad5a7e2f000ee3",
+      "bytes": 4133
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/fieldTypes.json",
+      "sha256": "a0127bec23f09b550caf6bd09d39988dbdb453ee81534207aa301cf2a824fb7a",
+      "bytes": 5221
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/unicode.json",
+      "sha256": "7247aa6e0dc457aac13ebac94517ac258a935e159ac85f94a70a18516206fef2",
+      "bytes": 3296
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/constants.js",
+      "sha256": "fb2d616a573375865f240253c7af0427d5077a7f6a54a03d7997764ab5303b71",
+      "bytes": 4146
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/config.js",
+      "sha256": "3023522d3d522bc1cef82ff252ababc968d8c70ee6ed97f47d3c35fd0ba0b04d",
+      "bytes": 466
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/file.js",
+      "sha256": "fa63d75d7b5ab3d3778871298a83ebee05a704325d60b84609e83258d5e951a9",
+      "bytes": 7771
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/name.js",
+      "sha256": "6f9232befe5890501357b1fa3e7603bf44aada620d5eed6b731efe6118cbd870",
+      "bytes": 2295
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/input/value.js",
+      "sha256": "c48216c655623effd0e72efdb9b170e0e0e86182c9016804b6185b7a916450b5",
+      "bytes": 16601
+    },
+    {
+      "path": "node_modules/@citation-js/date/lib/input.js",
+      "sha256": "49f1197bd4e922121a1a83005a019d64db92869598e772557dbe50f3f34ce1a2",
+      "bytes": 7042
+    },
+    {
+      "path": "node_modules/@citation-js/date/lib/output.js",
+      "sha256": "20012c2a6b71ad179f34f407409991213b73c790ce47191840c914e94b97dc2f",
+      "bytes": 796
+    },
+    {
+      "path": "node_modules/@citation-js/date/lib/index.js",
+      "sha256": "2a3ac395032956dba0c178b9947ceafbd979276a52c63825bc0be1602510d935",
+      "bytes": 538
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/mapping/shared.js",
+      "sha256": "27078c551fe2dd0671e09568101b2c9655e08191c74b941f7af123c20374d18a",
+      "bytes": 7888
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/mapping/biblatex.js",
+      "sha256": "4d10e4fca5b6e6643bb68de2af38abb689b53b7d86c59771f5ee4e8f9c526a25",
+      "bytes": 11614
+    },
+    {
+      "path": "node_modules/@citation-js/plugin-bibtex/lib-mjs/mapping/crossref.js",
+      "sha256": "53d7df4edb2bc5aad73b70acba38a2404a2e46a003b66a614ad1bb290216af94",
+      "bytes": 3619
+    },
+    {
+      "path": "bibtex-engine-entry.mjs",
+      "sha256": "015c9daab35f2578242b6c8607756275ecb57ba9025ede032269449c0b7318f0",
+      "bytes": 700
+    }
+  ],
+  "modifications": [
+    "Upstream input modules are bundled and tree-shaken by esbuild without editing their source files.",
+    "The @citation-js/core package entry point is replaced by a local shim exposing only the original pure Grammar/Translator helpers and an in-memory warning collector.",
+    "No Citation.js automatic input routing, DOI/URL plugins, network helpers or dynamic evaluation are included.",
+    "Grammar hardening, bounds, normalized metadata and protected-case behavior are implemented in ../bibtex-parser.mjs, not in the upstream bundle."
+  ]
+}

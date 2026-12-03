@@ -29,6 +29,26 @@ The npm metadata lists `AGPL-1.0`, while the distributed LICENSE and source
 header state **AGPL 3 or later**. The CPAL option above follows the distributed
 source and license notice.
 
+## BibTeX parser components
+
+BibTeX grammar, names, TeX values and metadata mapping use selected modules
+from [Citation.js](https://github.com/citation-js/citation-js), version **0.9.0**.
+The local bundle includes `@citation-js/plugin-bibtex`, pure helpers from
+`@citation-js/core`, `@citation-js/date` (MIT), and the `moo` lexer
+(BSD 3-Clause). It excludes Citation.js's network helpers and automatic
+URL/DOI import machinery.
+
+Complete component license notices are retained in
+[`vendor/bibtex-LICENSES.txt`](vendor/bibtex-LICENSES.txt). Exact package
+versions, immutable archive integrity values, source-input hashes, bundle hash
+and packaging changes are recorded in
+[`vendor/bibtex-SOURCES.json`](vendor/bibtex-SOURCES.json). The application
+adapter in `bibtex-parser.mjs` adds diagnostics, bounded expansion, metadata
+normalization and protected-case handling; these changes are separate from
+the bundled upstream source.
+Bundle construction and compatibility notes are documented in
+[`vendor/bibtex-README.md`](vendor/bibtex-README.md).
+
 ## Citation Style Language styles and locales
 
 - Styles repository: <https://github.com/citation-style-language/styles>.

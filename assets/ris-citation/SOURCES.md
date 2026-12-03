@@ -1,10 +1,10 @@
-# Browser RIS citation tool: sources
+# Browser RIS / BibTeX citation tool: sources
 
 The browser application uses local copies of citeproc-js and Citation Style
 Language (CSL) definitions. The converter does not retrieve metadata, journal
 abbreviations, styles or locales from a remote service while processing input.
 These references describe the bundled application data, not network requests
-made for an uploaded RIS file.
+made for a selected RIS or BibTeX file.
 
 ## Processor and style definitions
 
@@ -45,6 +45,15 @@ inside `vendor/citeproc.mjs`. [`vendor/BROWSER-BUNDLE.json`](vendor/BROWSER-BUND
 records the wrapper and data-module digests. License texts remain separate,
 unmodified files in `vendor/`.
 
+## BibTeX input components
+
+The local [`vendor/bibtex-engine.mjs`](vendor/bibtex-engine.mjs) bundles selected
+pure modules from [Citation.js](https://github.com/citation-js/citation-js),
+including `@citation-js/plugin-bibtex` 0.9.0. It does not include remote input
+plugins or metadata lookups. The fixed packages, licenses, source-input hashes,
+archive integrity and bundle digest are listed in
+[`vendor/bibtex-SOURCES.json`](vendor/bibtex-SOURCES.json).
+
 ## Reference character data
 
 The named HTML character table in `citation-data.mjs` is generated from Python
@@ -62,3 +71,5 @@ The conversion runtime is JavaScript and does not require Python.
 3. Batzner, S.; Musaelian, A.; Sun, L.; Geiger, M.; Mailoa, J. P.; Kornbluth, M.; Molinari, N.; Smidt, T. E.; Kozinsky, B. **E(3)-equivariant graph neural networks for data-efficient and accurate interatomic potentials.** *Nature Communications* 2022, 13, 2453. [出版社ページ・DOI: 10.1038/s41467-022-29939-5](https://www.nature.com/articles/s41467-022-29939-5)。著者9名の省略規則を比較できます。号は入力していません。
 
 `SP`は書き出し元によって論文番号にも使用されます。本デモでは識別子をそのまま保持し、末尾ページを補っていません。
+
+`bibtex-samples.mjs`は同じ3件の書誌情報をBibTeXで記述しています。`J{\'o}nsson`でアクセント、`{B97M-V}`と`{E(3)}`で大文字表記の保護、`pages = {074111}`で論文番号の保持を確認できます。略誌名は`shortjournal`に明示しています。
