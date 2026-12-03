@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; worker-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>{{ page.title }} | Nabata's personal page</title>
+  <meta name="description" content="{{ page.description | escape }}">
+  <link rel="canonical" href="https://h-nabata.github.io{{ page.url }}">
+  <link rel="icon" href="{{ '/img/favicon.ico' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/ris-citation/app.css' | relative_url }}">
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+  <header class="site-header">
+    <a class="site-brand" href="{{ '/' | relative_url }}">Nabata's personal page</a>
+    <button id="site-menu-toggle" class="menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false">メニュー</button>
+    <nav id="site-menu" class="site-menu" aria-label="サイト内のページ" hidden>
+      {% include main-menu-links.html %}
+    </nav>
+  </header>
+  {{ content }}
+</body>
+</html>
