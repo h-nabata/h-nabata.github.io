@@ -4,10 +4,16 @@ title: RIS / BibTeX引用文献フォーマッター
 description: RIS・BibTeXファイルをドラッグ＆ドロップし、ACS・Nature・RSC・AIP・Science・Elsevier形式へ変換します。ファイルは送信せずブラウザ内で処理します。
 permalink: /ris-citation.html
 ---
+<div class="top-wrapper">
+  <div class="container">
+    <h1>RIS / BibTeX</h1>
+    <p>引用文献フォーマッター<br>Hitoshi Nabata personal webpage</p>
+  </div>
+</div>
 <main id="main" class="citation-app">
   <nav class="breadcrumb" aria-label="パンくずリスト"><a href="{{ '/toc.html' | relative_url }}">目次</a><span aria-hidden="true">/</span><span>RIS / BibTeX引用文献フォーマッター</span></nav>
   <header class="page-heading">
-    <div><p class="eyebrow">REFERENCE TOOLS</p><h1><span>RIS / BibTeX</span><span>引用文献フォーマッター</span></h1><p class="intro">RIS・BibTeXを読み込み、投稿先に合わせた引用文献リストを作成します。</p></div>
+    <div><h2 class="tool-title">引用文献を作成する</h2><p class="intro">RIS・BibTeXを読み込み、投稿先に合わせた引用文献リストを作成します。</p></div>
     <span class="privacy-badge"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 10V7a6 6 0 0 1 12 0v3M5 10h14v11H5z"/></svg>ブラウザ内で処理</span>
   </header>
   <p class="privacy-note">読み込んだファイルの内容はサーバーへ送信しません。入力データの自動保存も行いません。</p>
@@ -69,6 +75,6 @@ permalink: /ris-citation.html
     <details><summary>BibTeXの読み込みについて</summary><p>@articleなどの文献、@stringによる文字列定義、TeXのアクセント、波括弧で保護した大文字表記を読み取ります。BibTeXのキーはCSL-JSONのcitation-labelに残します。未対応の記法や不足した書誌情報は、変換結果の確認事項に表示します。</p><p>crossrefの参照先も同じ入力に含めてください。参照先の親文献も文献リストに含まれます。出力は文献リストであり、LaTeX文書中の\citeに応じた文献抽出は行いません。</p></details>
     <details><summary>ローカル処理と入力データの扱い</summary><p>ファイル選択やドロップは、ブラウザがファイルを読み取るための操作です。引用の生成にサーバーは使いません。文献データをURL・アクセス解析・ブラウザの保存領域に書き込む処理もありません。ページを開く際に、同じサイトからプログラムとスタイル定義を読み込みます。</p><p>入力内容はこのページには保存されません。必要な結果は「保存」で書き出してください。元のRIS・BibTeXファイルは変更しません。</p></details>
   </section>
-  <footer class="tool-footer"><span>Citations powered by <a href="https://github.com/Juris-M/citeproc-js" target="_blank" rel="noopener noreferrer">citeproc-js — Frank Bennett</a></span><span><a href="{{ '/assets/ris-citation/THIRD_PARTY_NOTICES.md' | relative_url }}">出典・ライセンス</a> · <a href="https://github.com/h-nabata/h-nabata.github.io/tree/main/assets/ris-citation" target="_blank" rel="noopener noreferrer">ソースコード</a></span></footer>
 </main>
-<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}?v=bibtex-1"></script>
+{% include site-footer.html label="ツール更新" date="2026-12-04" display_date="2026/12/04" citation_tool=true %}
+<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}?v=site-layout-1"></script>

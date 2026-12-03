@@ -17,11 +17,20 @@ function initHeader() {
   const todaysDate = document.getElementById("todaysdate");
   const dayOfWeek = document.getElementById("dayofweek");
   if (todaysDate) {
-    todaysDate.innerHTML = showDate();
+    todaysDate.textContent = showDate();
   }
   if (dayOfWeek) {
-    dayOfWeek.innerHTML = showDayOfWeek();
+    dayOfWeek.textContent = showDayOfWeek();
   }
+}
+
+function setMenuOpen(menu, open) {
+  menu.style.display = open ? "flex" : "none";
+  document.querySelectorAll("[data-menu-target]").forEach((button) => {
+    if (button.dataset.menuTarget === menu.id) {
+      button.setAttribute("aria-expanded", String(open));
+    }
+  });
 }
 
 function toggleMenu(menuId) {
@@ -31,18 +40,23 @@ function toggleMenu(menuId) {
   if (!menu) {
     return;
   }
-  menu.style.display = menu.style.display === "flex" ? "none" : "flex";
+  setMenuOpen(menu, menu.style.display !== "flex");
 }
 
 function closeMenus() {
   document.querySelectorAll(".dropdown-menu").forEach((menu) => {
     if (menu.style.display === "flex") {
-      menu.style.display = "none";
+      setMenuOpen(menu, false);
     }
   });
 }
 
 document.addEventListener("click", (event) => {
+  const toggle = event.target.closest(".menu-icon[data-menu-target]");
+  if (toggle) {
+    toggleMenu(toggle.dataset.menuTarget);
+    return;
+  }
   if (event.target.closest(".dropdown-menu")) {
     return;
   }
@@ -51,3 +65,23 @@ document.addEventListener("click", (event) => {
   }
   closeMenus();
 });
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const openMenus = [...document.querySelectorAll(".dropdown-menu")]
+    .filter((menu) => menu.style.display === "flex");
+  if (!openMenus.length) return;
+  const activeMenu = openMenus.find((menu) => menu.contains(document.activeElement))
+    || openMenus[openMenus.length - 1];
+  const toggle = [...document.querySelectorAll("[data-menu-target]")]
+    .find((button) => button.dataset.menuTarget === activeMenu.id);
+  closeMenus();
+  toggle?.focus();
+  event.preventDefault();
+});
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initHeader, { once: true });
+} else {
+  initHeader();
+}

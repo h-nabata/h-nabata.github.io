@@ -407,7 +407,7 @@ $('copy').addEventListener('click', async () => {
       const helper = document.createElement('textarea');
       helper.value = selected === 'html' ? result.formats.text.text : value;
       helper.className = 'clipboard-helper';
-      document.body.append(helper);
+      $('main').append(helper);
       helper.select();
       const copied = document.execCommand('copy');
       helper.remove();
@@ -435,15 +435,5 @@ $('download').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   status('引用文献の保存を開始しました。');
 });
-
-const menuButton = $('site-menu-toggle');
-function closeMenu() { $('site-menu').hidden = true; menuButton.setAttribute('aria-expanded', 'false'); }
-menuButton.addEventListener('click', () => {
-  const opening = $('site-menu').hidden;
-  $('site-menu').hidden = !opening;
-  menuButton.setAttribute('aria-expanded', String(opening));
-});
-document.addEventListener('click', event => { if (!event.target.closest('.site-header')) closeMenu(); });
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('site-menu').hidden) { closeMenu(); menuButton.focus(); } });
 
 ensureWorker().catch(error => reportError(error.message));
