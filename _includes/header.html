@@ -8,8 +8,8 @@
       {% include extra-menu-notes.html %}
     {% endif %}
   </div>
-  <div class="menu-icon gaming" onclick="toggleMenu('menu-main')">&#9776;</div>
-  <div id="menu-main" class="header-right dropdown-menu">
+  <button class="menu-icon gaming" type="button" data-menu-target="menu-main" aria-controls="menu-main" aria-expanded="false" aria-label="サイト内のメニュー">&#9776;</button>
+  <nav id="menu-main" class="header-right dropdown-menu" aria-label="サイト内のページ">
     {% include main-menu-links.html %}
-  </div>
+  </nav>
 </header>

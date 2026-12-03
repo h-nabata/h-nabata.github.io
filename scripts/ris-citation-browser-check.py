@@ -105,15 +105,50 @@ def render_local_page(root: Path) -> str:
     content = match.group(2)
     layout = (root / "_layouts" / (metadata["layout"] + ".html")).read_text(encoding="utf-8")
     page = layout.replace("{{ content }}", content)
-    includes = {"main-menu-links.html"}
+    includes = {"header.html", "main-menu-links.html", "site-footer.html"}
+    include_pattern = r"{%\s*include\s+([\w.-]+)(.*?)%}"
+    argument_pattern = re.compile(r"\s+([\w]+)=(?:\"([^\"]*)\"|'([^']*)'|(true|false))(?=\s|$)")
 
-    def include(match):
-        name = match.group(1)
+    def include(match, ancestors=()):
+        name, arguments = match.groups()
         if name not in includes:
             raise RuntimeError("Preview does not support include: " + name)
-        return (root / "_includes" / name).read_text(encoding="utf-8")
+        if name in ancestors:
+            raise RuntimeError("Recursive include in preview: " + name)
+        source = (root / "_includes" / name).read_text(encoding="utf-8")
+        if name == "site-footer.html":
+            values = {}
+            position = 0
+            while arguments[position:].strip():
+                argument = argument_pattern.match(arguments, position)
+                if not argument:
+                    raise RuntimeError("Unsupported footer include arguments: " + arguments)
+                key, double_quoted, single_quoted, boolean = argument.groups()
+                if key not in {"label", "date", "display_date", "citation_tool"} or key in values:
+                    raise RuntimeError("Unsupported or repeated footer argument: " + key)
+                if (key == "citation_tool") != (boolean is not None):
+                    raise RuntimeError("Incorrect type for footer argument: " + key)
+                values[key] = (boolean == "true") if boolean is not None else (
+                    double_quoted if double_quoted is not None else single_quoted)
+                position = argument.end()
+            if not {"label", "date", "display_date"}.issubset(values):
+                raise RuntimeError("Footer preview requires label, date and display_date")
+            source = re.sub(r"{%\s*if\s+include\.citation_tool\s*%}(.*?){%\s*endif\s*%}",
+                            lambda condition: condition.group(1) if values.get("citation_tool", False) else "",
+                            source, flags=re.S)
+            source = re.sub(r"{{\s*include\.(label|date|display_date)\s*}}",
+                            lambda variable: values[variable.group(1)], source)
+        elif arguments.strip():
+            raise RuntimeError("Preview does not support arguments for include: " + name)
+        if name == "header.html":
+            if metadata.get("extra_menu") == "notes":
+                raise RuntimeError("The citation preview does not support the notes menu")
+            source = re.sub(r"{%\s*if\s+page\.extra_menu\s*==\s*(['\"])notes\1\s*%}.*?{%\s*endif\s*%}",
+                            "", source, flags=re.S)
+        return re.sub(include_pattern, lambda nested: include(nested, ancestors + (name,)),
+                      source, flags=re.S)
 
-    page = re.sub(r"{%\s*include\s+([\w.-]+)\s*%}", include, page)
+    page = re.sub(include_pattern, include, page, flags=re.S)
     page = re.sub(r"{{\s*(['\"])(.*?)\1\s*\|\s*relative_url\s*}}", lambda m: m.group(2), page)
     variables = {"site.url": "https://h-nabata.github.io", "page.url": "/ris-citation.html"}
     variables.update({"page." + key: str(value) for key, value in metadata.items()})
