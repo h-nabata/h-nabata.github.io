@@ -1,13 +1,13 @@
 ---
 layout: local-tool
-title: RIS引用文献フォーマッター
-description: RISファイルをドラッグ＆ドロップし、ACS・Nature・RSC・AIP・Science・Elsevier形式へ変換します。ファイルは送信せずブラウザ内で処理します。
+title: RIS / BibTeX引用文献フォーマッター
+description: RIS・BibTeXファイルをドラッグ＆ドロップし、ACS・Nature・RSC・AIP・Science・Elsevier形式へ変換します。ファイルは送信せずブラウザ内で処理します。
 permalink: /ris-citation.html
 ---
 <main id="main" class="citation-app">
-  <nav class="breadcrumb" aria-label="パンくずリスト"><a href="{{ '/toc.html' | relative_url }}">目次</a><span aria-hidden="true">/</span><span>RIS引用文献フォーマッター</span></nav>
+  <nav class="breadcrumb" aria-label="パンくずリスト"><a href="{{ '/toc.html' | relative_url }}">目次</a><span aria-hidden="true">/</span><span>RIS / BibTeX引用文献フォーマッター</span></nav>
   <header class="page-heading">
-    <div><p class="eyebrow">REFERENCE TOOLS</p><h1>RIS引用文献フォーマッター</h1><p class="intro">RISを読み込み、投稿先に合わせた引用文献リストを作成します。</p></div>
+    <div><p class="eyebrow">REFERENCE TOOLS</p><h1><span>RIS / BibTeX</span><span>引用文献フォーマッター</span></h1><p class="intro">RIS・BibTeXを読み込み、投稿先に合わせた引用文献リストを作成します。</p></div>
     <span class="privacy-badge"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 10V7a6 6 0 0 1 12 0v3M5 10h14v11H5z"/></svg>ブラウザ内で処理</span>
   </header>
   <p class="privacy-note">読み込んだファイルの内容はサーバーへ送信しません。入力データの自動保存も行いません。</p>
@@ -16,20 +16,21 @@ permalink: /ris-citation.html
     <section class="panel input-panel" aria-labelledby="input-heading">
       <div class="panel-heading"><h2 id="input-heading"><span class="step">1</span>文献を読み込む</h2><span id="engine-status" class="muted small" role="status">準備中…</span></div>
       <div class="panel-body">
-        <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="RISファイルを選択する。ドラッグ＆ドロップもできます。" aria-describedby="file-limit">
+        <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="RIS・BibTeXファイルを選択する。ドラッグ＆ドロップもできます。" aria-describedby="file-limit">
           <svg class="file-icon" aria-hidden="true" viewBox="0 0 48 48"><path d="M12 5h17l8 8v30H12zM29 5v9h8M19 24h11M19 31h11"/><path d="M6 18H3v22h5"/></svg>
-          <strong>RISファイルをここにドロップ</strong><span>またはクリックして選択</span>
+          <strong>RIS / BibTeXファイルをここにドロップ</strong><span>またはクリックして選択</span>
         </div>
-        <input id="ris-files" class="visually-hidden" type="file" accept=".ris,.txt,text/plain" multiple tabindex="-1" aria-label="RISファイルを選択">
-        <div class="file-actions"><button id="choose-files" type="button">ファイルを選択</button><p id="file-limit" class="muted small">.ris / .txt · 合計2 MiB・20ファイルまで</p></div>
+        <input id="ris-files" class="visually-hidden" type="file" accept=".ris,.bib,.bibtex,.txt,text/plain,application/x-bibtex" multiple tabindex="-1" aria-label="RIS・BibTeXファイルを選択">
+        <div class="file-actions"><button id="choose-files" type="button">ファイルを選択</button><p id="file-limit" class="muted small">.ris / .bib / .bibtex / .txt<br>合計2 MiB・1回20ファイルまで</p></div>
         <div class="input-settings">
           <label>読み込み方法<select id="load-mode"><option value="replace">入力を置き換える</option><option value="append">現在の入力に追加する</option></select></label>
           <label>ファイルの文字コード<select id="encoding"><option value="utf-8">UTF-8（標準）</option><option value="shift_jis">Shift_JIS / CP932</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option></select></label>
         </div>
+        <div class="format-settings"><label for="input-format">入力形式<select id="input-format"><option value="auto">自動判定（混在可）</option><option value="ris">RIS</option><option value="bibtex">BibTeX</option></select></label><span id="detected-format" class="muted small" aria-live="polite"></span></div>
         <p id="file-list" class="file-list small" aria-live="polite"></p>
-        <div class="source-heading"><label for="source">またはRISを貼り付ける</label><button id="clear" class="quiet" type="button">入力をクリア</button></div>
-        <textarea id="source" rows="12" spellcheck="false" autocomplete="off" aria-label="RISデータ" placeholder="TY  - JOUR&#10;AU  - Henkelman, Graeme&#10;TI  - A climbing image nudged elastic band method...&#10;JO  - The Journal of Chemical Physics&#10;PY  - 2000&#10;...&#10;ER  -"></textarea>
-        <div class="sample-row"><label class="visually-hidden" for="sample">入力サンプル</label><select id="sample"><option value="neb">CI-NEB｜ページ範囲</option><option value="b97">B97M-V｜論文番号</option><option value="nequip">NequIP｜著者9名</option><option value="all">3件をまとめて</option></select><button id="load-sample" type="button">サンプルを入れる</button></div>
+        <div class="source-heading"><label for="source">または文献データを貼り付ける</label><button id="clear" class="quiet" type="button">入力をクリア</button></div>
+        <textarea id="source" rows="12" spellcheck="false" autocomplete="off" aria-label="RIS・BibTeXデータ" placeholder="RISのTY  - JOURから始まるデータ、または&#10;BibTeXの@article{...}などを貼り付けられます。&#10;&#10;下のサンプル欄から両形式を試せます。"></textarea>
+        <div class="sample-row"><label class="visually-hidden" for="sample">入力サンプル</label><select id="sample"><optgroup label="RIS"><option value="neb">CI-NEB｜ページ範囲</option><option value="b97">B97M-V｜論文番号</option><option value="nequip">NequIP｜著者9名</option><option value="all">3件をまとめて</option></optgroup><optgroup label="BibTeX"><option value="bibtex">CI-NEB｜TeXのアクセント</option><option value="bibtex-all">BibTeXで3件をまとめて</option></optgroup></select><button id="load-sample" type="button">サンプルを入れる</button></div>
         <p class="muted small">サンプルの書誌情報は<a href="{{ '/assets/ris-citation/SOURCES.md' | relative_url }}">出典一覧</a>で確認できます。サンプルを入れると現在の入力を置き換えます。</p>
       </div>
     </section>
@@ -59,14 +60,15 @@ permalink: /ris-citation.html
         <button id="tab-csl-json" type="button" role="tab" data-format="csl-json" aria-selected="false" aria-controls="output" tabindex="-1">CSL-JSON</button>
       </div>
       <div id="diagnostics" class="diagnostics" aria-live="polite"></div>
-      <div id="output" class="output" role="tabpanel" aria-labelledby="tab-html" tabindex="0"><p class="empty-state">RISを読み込むと、ここに引用文献が表示されます。</p></div>
+      <div id="output" class="output" role="tabpanel" aria-labelledby="tab-html" tabindex="0"><p class="empty-state">RIS / BibTeXを読み込むと、ここに引用文献が表示されます。</p></div>
       <div class="result-actions"><p id="status" class="small" role="status" aria-live="polite">入力を待っています。</p><div class="export-actions"><button id="copy" type="button" disabled>書式付きコピー</button><button id="download" type="button" disabled>保存</button></div></div>
     </section>
   </div>
   <section class="usage-notes" aria-labelledby="usage-heading"><h2 id="usage-heading">使い方と書式について</h2>
-    <div class="note-columns"><div><h3>複数文献をまとめて変換</h3><p>複数レコードを含むRISにも対応します。複数ファイルは選択した順にまとめ、文献の並べ替えは選んだスタイルに従います。変換は500文献までです。</p></div><div><h3>書体を保って使う</h3><p>「書式付きコピー」は太字・斜体を含むHTMLをコピーします。LaTeXは引用文献の断片、CSL-JSONは書式を付ける前の書誌データです。</p></div><div><h3>投稿先の規定を確認</h3><p>ACS・RSC・AIP・Elsevierでも誌ごとの指定が異なります。略誌名や欠けた著者名は推測せず、確認が必要な入力にはメッセージを表示します。</p></div></div>
-    <details><summary>ローカル処理と入力データの扱い</summary><p>ファイル選択やドロップは、ブラウザがファイルを読み取るための操作です。引用の生成にサーバーは使いません。文献データをURL・アクセス解析・ブラウザの保存領域に書き込む処理もありません。ページを開く際に、同じサイトからプログラムとスタイル定義を読み込みます。</p><p>入力内容はこのページには保存されません。必要な結果は「保存」で書き出してください。元のRISファイルは変更しません。</p></details>
+    <div class="note-columns"><div><h3>RISとBibTeXをまとめて変換</h3><p>「自動判定」なら、.risと.bibを一緒に読み込めます。複数ファイルは選択した順にまとめ、文献の並べ替えは選んだスタイルに従います。変換は500文献までです。</p></div><div><h3>書体を保って使う</h3><p>「書式付きコピー」は太字・斜体を含むHTMLをコピーします。LaTeXは引用文献の断片、CSL-JSONは書式を付ける前の書誌データです。</p></div><div><h3>投稿先の規定を確認</h3><p>ACS・RSC・AIP・Elsevierでも誌ごとの指定が異なります。略誌名や欠けた著者名は推測せず、確認が必要な入力にはメッセージを表示します。</p></div></div>
+    <details><summary>BibTeXの読み込みについて</summary><p>@articleなどの文献、@stringによる文字列定義、TeXのアクセント、波括弧で保護した大文字表記を読み取ります。BibTeXのキーはCSL-JSONのcitation-labelに残します。未対応の記法や不足した書誌情報は、変換結果の確認事項に表示します。</p><p>crossrefの参照先も同じ入力に含めてください。参照先の親文献も文献リストに含まれます。出力は文献リストであり、LaTeX文書中の\citeに応じた文献抽出は行いません。</p></details>
+    <details><summary>ローカル処理と入力データの扱い</summary><p>ファイル選択やドロップは、ブラウザがファイルを読み取るための操作です。引用の生成にサーバーは使いません。文献データをURL・アクセス解析・ブラウザの保存領域に書き込む処理もありません。ページを開く際に、同じサイトからプログラムとスタイル定義を読み込みます。</p><p>入力内容はこのページには保存されません。必要な結果は「保存」で書き出してください。元のRIS・BibTeXファイルは変更しません。</p></details>
   </section>
   <footer class="tool-footer"><span>Citations powered by <a href="https://github.com/Juris-M/citeproc-js" target="_blank" rel="noopener noreferrer">citeproc-js — Frank Bennett</a></span><span><a href="{{ '/assets/ris-citation/THIRD_PARTY_NOTICES.md' | relative_url }}">出典・ライセンス</a> · <a href="https://github.com/h-nabata/h-nabata.github.io/tree/main/assets/ris-citation" target="_blank" rel="noopener noreferrer">ソースコード</a></span></footer>
 </main>
-<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}"></script>
+<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}?v=bibtex-1"></script>

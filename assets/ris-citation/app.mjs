@@ -1,6 +1,7 @@
 /* Local-only user interface. Bibliographies never leave the browser.
  * No fetch, analytics, storage, service worker or remote conversion service. */
 import { STYLE_REGISTRY, DEMO_RIS } from './citation-data.mjs';
+import { BIBTEX_SAMPLES, DEMO_BIBTEX } from './bibtex-samples.mjs';
 
 const $ = id => document.getElementById(id);
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -9,7 +10,7 @@ const CUSTOM_MAX_BYTES = 256 * 1024;
 const bytes = value => new TextEncoder().encode(value).length;
 const tabs = [...document.querySelectorAll('[data-format]')];
 const sampleRecords = DEMO_RIS.trim().split(/\n\s*\n(?=TY\s+-)/);
-const samples = { neb: sampleRecords[0], b97: sampleRecords[1], nequip: sampleRecords[2], all: DEMO_RIS };
+const samples = { neb: sampleRecords[0], b97: sampleRecords[1], nequip: sampleRecords[2], all: DEMO_RIS, bibtex: BIBTEX_SAMPLES[0], 'bibtex-all': DEMO_BIBTEX };
 let worker = null;
 let readyPromise = null;
 let readyReject = null;
@@ -109,7 +110,7 @@ function ensureWorker() {
   setBusy(false);
   readyPromise = new Promise((resolve, reject) => {
     readyReject = reject;
-    const activeWorker = new Worker(new URL('./citation-worker.mjs', import.meta.url), { type: 'module' });
+    const activeWorker = new Worker(new URL('./citation-worker.mjs?v=bibtex-1', import.meta.url), { type: 'module' });
     worker = activeWorker;
     readyTimer = setTimeout(() => {
       if (worker !== activeWorker) return;
@@ -152,6 +153,8 @@ function ensureWorker() {
       } else {
         result = message;
         $('count').textContent = `${message.items.length}件`;
+        const inputLabels = { ris: 'RIS', bibtex: 'BibTeX', mixed: 'RIS + BibTeX' };
+        $('detected-format').textContent = `読み取り形式：${inputLabels[message.input_format] || 'RIS'}`;
         status(`${message.items.length}件の引用文献を作成しました。`);
         showOutput();
       }
@@ -169,6 +172,7 @@ function invalidate(message = '入力を変更しました。「変換する」�
   }
   result = null;
   $('count').textContent = '';
+  $('detected-format').textContent = '';
   $('diagnostics').replaceChildren();
   emptyOutput('変換後の引用文献がここに表示されます。');
   setBusy(false);
@@ -181,12 +185,12 @@ async function convert() {
   const currentRevision = revision;
   const source = $('source').value;
   if (!source.trim()) {
-    status('RISファイルを読み込むか、テキストを貼り付けてください。');
+    status('RIS / BibTeXファイルを読み込むか、テキストを貼り付けてください。');
     $('source').focus();
     return;
   }
   if (bytes(source) > MAX_BYTES) {
-    reportError('入力はUTF-8換算で2 MiBまでです。RISを分割してください。');
+    reportError('入力はUTF-8換算で2 MiBまでです。文献データを分割してください。');
     return;
   }
   try {
@@ -202,7 +206,7 @@ async function convert() {
     }, 45000) };
     setBusy(true);
     worker.postMessage({
-      id, source, style: $('style').value,
+      id, source, inputFormat: $('input-format').value, style: $('style').value,
       options: { journalMode: $('journal').value, pages: $('pages').value, doi: $('doi').value, title: $('title-mode').value },
       customStyleXml,
     });
@@ -252,7 +256,7 @@ async function readFile(file, encoding) {
   let text;
   try { text = new TextDecoder(selected, { fatal: true }).decode(buffer); }
   catch { throw new Error(`「${file.name}」の文字コードを読み取れません。「ファイルの文字コード」を選び直して、再度読み込んでください。`); }
-  if (text.includes('\0')) throw new Error(`「${file.name}」にテキスト以外のデータがあります。RIS形式のファイルを選んでください。`);
+  if (text.includes('\0')) throw new Error(`「${file.name}」にテキスト以外のデータがあります。RIS / BibTeX形式のファイルを選んでください。`);
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }
 
@@ -266,13 +270,14 @@ async function importFiles(fileList) {
   const encoding = $('encoding').value;
   try {
     if (files.length > MAX_FILES) throw new Error('一度に読み込めるファイルは20件までです。');
-    if (files.some(file => !/\.(ris|txt)$/i.test(file.name))) throw new Error('.ris または .txt ファイルを選んでください。');
-    if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) throw new Error('ファイルの合計は2 MiBまでです。RISを分割してください。');
+    if (files.some(file => !/\.(ris|bib|bibtex|txt)$/i.test(file.name))) throw new Error('.ris / .bib / .bibtex / .txt ファイルを選んでください。');
+    if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) throw new Error('ファイルの合計は2 MiBまでです。文献データを分割してください。');
     const texts = await Promise.all(files.map(file => readFile(file, encoding)));
     if (token !== importRevision) return;
     const source = [previous, ...texts].filter(text => text.trim()).join('\n\n');
-    if (bytes(source) > MAX_BYTES) throw new Error('追加後の入力はUTF-8換算で2 MiBまでです。RISを分割してください。');
+    if (bytes(source) > MAX_BYTES) throw new Error('追加後の入力はUTF-8換算で2 MiBまでです。文献データを分割してください。');
     $('source').value = source;
+    if (!append) { $('source').scrollTop = 0; $('source').scrollLeft = 0; }
     $('file-list').textContent = `${append ? '追加' : '読み込み'}：${files.map(file => file.name).join('、')}`;
     await convert();
   } catch (error) {
@@ -330,14 +335,17 @@ $('clear').addEventListener('click', () => {
 });
 $('load-sample').addEventListener('click', () => {
   importRevision++;
+  $('input-format').value = 'auto';
   $('source').value = samples[$('sample').value] || DEMO_RIS;
+  $('source').scrollTop = 0;
+  $('source').scrollLeft = 0;
   $('file-list').textContent = 'サンプルの書誌情報を読み込みました。';
   void convert();
 });
-for (const id of ['style', 'journal', 'pages', 'doi', 'title-mode']) $(id).addEventListener('change', () => {
+for (const id of ['style', 'journal', 'pages', 'doi', 'title-mode', 'input-format']) $(id).addEventListener('change', () => {
   if (id === 'style') clearCustom(false);
   if ($('source').value.trim()) void convert();
-  else invalidate('RISを読み込んでください。');
+  else invalidate('RIS / BibTeXを読み込んでください。');
 });
 for (const tab of tabs) {
   tab.addEventListener('click', () => switchFormat(tab.dataset.format));
@@ -376,7 +384,7 @@ $('custom-style').addEventListener('change', async event => {
     $('custom-name').textContent = `適用中：${file.name}`;
     $('custom-state').hidden = false;
     if ($('source').value.trim()) await convert();
-    else status('独自CSLを読み込みました。RISを読み込んでください。');
+    else status('独自CSLを読み込みました。RIS / BibTeXを読み込んでください。');
   } catch (error) {
     if (token === customReadRevision) reportError(error.message);
   }

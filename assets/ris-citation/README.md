@@ -1,6 +1,6 @@
-# RIS citation converter: browser modules
+# RIS / BibTeX citation converter: browser modules
 
-The page at `/ris-citation.html` processes selected, dropped or pasted RIS data
+The page at `/ris-citation.html` processes selected, dropped or pasted RIS and BibTeX data
 inside the browser. No citation server or package installation is needed.
 
 ## Architecture
@@ -9,15 +9,20 @@ inside the browser. No citation server or package installation is needed.
 | --- | --- |
 | `app.mjs` | Page controls, file reading, Worker lifecycle, copying and downloading |
 | `ris-parser.mjs` | RIS records → CSL-JSON plus record/line diagnostics |
+| `bibtex-parser.mjs` | BibTeX records, names and TeX notation → CSL-JSON |
+| `bibtex-scan.mjs` | BibTeX entry boundaries, independent of field parsing |
+| `bibliography-parser.mjs` | Content detection, explicit format selection, mixed input and stable entry order |
 | `citation-worker.mjs` | Input limits and the complete conversion pipeline |
 | `citation-renderer.mjs` | CSL engine integration, options, HTML allowlist, TeX escaping |
 | `citation-data.mjs` | Nine pinned CSL styles, two English locales, character data, demo RIS |
+| `bibtex-samples.mjs` | The same three demo papers as BibTeX, including accents and protected case |
 | `vendor/citeproc.mjs` | Complete citeproc-js processor source with an ES-module wrapper |
+| `vendor/bibtex-engine.mjs` | Locally bundled BibTeX grammar and value translators from Citation.js |
 
 All Worker imports are same-origin static assets loaded before its `ready`
 message. Parsing and rendering do not use network, DOM or storage APIs.
 The document contents are exchanged only between the page and its Worker.
-The Worker independently enforces 2 MiB input, 500 RIS records and 256 KiB
+The Worker independently enforces 2 MiB input, 500 combined records and 256 KiB
 custom CSL limits. Its pure `convertRequest()` export also runs in Node tests.
 
 ```javascript
@@ -28,7 +33,8 @@ worker.onmessage = ({data}) => {
   if (data.type === 'ready') {
     worker.postMessage({
       id: 1,
-      source: risText,
+      source: bibliographyText,
+      inputFormat: 'auto', // also 'ris' or 'bibtex'
       style: 'acs',
       options: {journalMode: 'auto', pages: 'full', doi: 'style', title: 'style'},
       customStyleXml: null
@@ -44,11 +50,32 @@ Each formatted bibliography includes `text`, `entries` and `entry_ids`.
 `csl-json` contains `text`. IDs preserve associations after CSL bibliography
 sorting. Worker requests and responses retain the caller's `id`; a controller
 can ignore obsolete requests or terminate an obsolete Worker.
+Responses also identify `input_format` (`ris`, `bibtex` or `mixed`). The page
+keeps one editable source buffer; selected files are combined in their given
+order. Auto detection uses content, so `.txt` input works with either format.
+The explicit RIS/BibTeX setting applies to the whole source and reports mixed
+input as an error instead of discarding the other format.
 
 HTML output is reconstructed from a small tag/attribute/style allowlist.
 TeX output escapes input text and adds only formatter-generated commands.
 Independent custom CSL files must define `bibliography` and use the bundled
 English locales; dependent styles, DTDs and external entities are rejected.
+
+## BibTeX input
+
+`.bib` and `.bibtex` files use the same local drop area, encoding controls,
+styles and exports as `.ris`. The original URL remains unchanged. BibTeX
+keys are preserved in CSL-JSON's `citation-label`; internal IDs remain unique.
+`@string`, string concatenation, comments, grouped corporate authors, name
+particles/suffixes, common TeX accents and protected title capitalization are
+handled before CSL rendering. No TeX command or preamble is executed.
+
+Cross-reference parents must be present in the same combined input. Parent
+entries are also output as references: this tool formats imported entries,
+and does not select them from a LaTeX document's `\cite` commands. Unknown
+macros, malformed records and missing/cyclic references are diagnosed; any
+parsing error disables copying of partial or stale results. Unrecognized
+TeX notation is retained with a warning rather than executed.
 
 ## Tests
 
@@ -71,18 +98,24 @@ Playwright Chromium browser, then run:
 ```bash
 python scripts/ris-citation-browser-check.py
 python scripts/ris-citation-custom-check.py
+python scripts/ris-citation-bibtex-check.py
 ```
 
-Both commands accept `--browser-bin /path/to/chromium`. The first also accepts
+All commands accept `--browser-bin /path/to/chromium`. The first and third also accept
 `--url https://h-nabata.github.io/ris-citation.html` to test the published page.
 The local preview substitutes only this page's known Liquid variables and
 includes; it is not a full Jekyll build. The checks cover file selection,
 drag and drop, encoding, custom CSL, stale-result cancellation, copying,
 downloads, narrow layouts and requests containing input data.
+BibTeX checks cover grammar, case/accents, mixed-format imports, cross-references,
+file encoding and parity with the same paper imported from RIS.
 
 ## Rebuild or update the bundled data
 
 Deployment uses the checked-in `.mjs` files directly; there is no build step.
+The pinned BibTeX bundle can be rebuilt independently using
+[`vendor/bibtex-README.md`](vendor/bibtex-README.md) and the lockfile in
+`vendor/bibtex-build/`. Runtime pages require no npm installation.
 For a dependency update:
 
 1. Obtain the desired citeproc npm tarball and immutable CSL style/locale
