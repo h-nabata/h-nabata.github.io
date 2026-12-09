@@ -4,9 +4,9 @@
   const MV = global.MoleculeVisualizer;
   const active = new Map();
   const phases = {queued:'待機中', starting:'開始中', running:'実行中', stopping:'中止処理中',
-    completed:'完了', finished:'実行終了', partial:'一部未完了', no_resolved_peak:'未収束（経路上の極大を確認できず）', step_limit:'未収束（ステップ上限）', unconnected:'探索点が未接続（ステップ上限）',
+    completed:'完了', finished:'実行終了', partial:'一部未完了', unconverged:'未収束で終了', endpoint_not_minimum:'端点の極小を確認できず終了', no_resolved_peak:'未収束（経路上の極大を確認できず）', step_limit:'未収束（ステップ上限）', unconnected:'探索点が未接続（ステップ上限）',
     cancelled:'中止', interrupted:'中断', error:'失敗', unknown:'状態不明'};
-  const terminal = new Set(['completed', 'finished', 'partial', 'no_resolved_peak', 'step_limit', 'unconnected', 'cancelled', 'interrupted', 'error']);
+  const terminal = new Set(['completed', 'finished', 'partial', 'unconverged', 'endpoint_not_minimum', 'no_resolved_peak', 'step_limit', 'unconnected', 'cancelled', 'interrupted', 'error']);
   let last = null, connection = null, timer = null, listing = null;
 
   function text(id, value) {
@@ -33,6 +33,12 @@
     const headline = queueOnly ? queueSummary : primary ? describe(primary) : '実行中の計算はありません';
     const node = text('activityJobs', headline);
     if (node) node.dataset.state = primary?.status || 'idle';
+    const profileStatus = text('profileJobStatus', primary ?
+      (records.length ? '計算状況' : '直近の計算') + ' · ' + headline : '');
+    if (profileStatus) {
+      profileStatus.hidden = !primary;
+      profileStatus.dataset.state = primary?.status || 'idle';
+    }
     // A modal hides the live workspace region. Keep its visible copy short;
     // engineMessage already announces progress inside the dialog.
     const showInDialog = records.length > 0 || primary?.status === 'unknown';
@@ -116,6 +122,15 @@
     }
     return fields.join(' · ');
   }
+  function resultStatus(result) {
+    const reason = result?.reason;
+    if (reason === 'step_limit') return result.dsafir ? 'unconnected' : 'step_limit';
+    if (reason === 'failed') return 'error';
+    if (['no_resolved_peak','endpoint_not_minimum','cancelled','interrupted'].includes(reason)) return reason;
+    if (result?.vibrations?.status === 'failed' || result?.thermochemistry?.status === 'failed') return 'partial';
+    if (['scan_node_unconverged','scan_nodes_unconverged'].includes(reason)) return 'unconverged';
+    return 'completed';
+  }
   function recordJob(c, state, mode, detached, context, fromListing = false) {
     if (!connection || c?.info !== connection.info || typeof state?.id !== 'string' || !state.id || !Object.hasOwn(phases, state.status)) return;
     const id = state.id, previous = active.get(id);
@@ -123,14 +138,10 @@
     if (!fromListing) showConnection(state.status !== 'unknown');
     mode = mode || state.data?.mode || state.mode;
     const label = context || previous?.context || MV.EngineUI?.modeLabel?.(mode) || previous?.label || mode || 'ローカル計算';
-    const p = state.progress || {}, reason = state.result?.reason;
+    const p = state.progress || {};
     let status = state.status;
     if (status === 'running' && previous?.status === 'stopping') status = 'stopping';
-    if (status === 'completed' && reason === 'step_limit') status = state.result?.dsafir ? 'unconnected' : 'step_limit';
-    if (status === 'completed' && reason === 'no_resolved_peak') status = reason;
-    if (status === 'completed' && reason === 'failed') status = 'error';
-    if (status === 'completed' && ['cancelled','interrupted'].includes(reason)) status = reason;
-    if (status === 'completed' && (state.result?.vibrations?.status === 'failed' || state.result?.thermochemistry?.status === 'failed')) status = 'partial';
+    if (status === 'completed') status = resultStatus(state.result);
     if (status === 'completed' && fromListing && !state.result) status = 'finished';
     const engine = state.data || !previous ? engineDescription(c.info,state.data) : previous.engine;
     const surface = state.data ? state.data.modelF?.surface : previous?.surface;
@@ -208,6 +219,7 @@
     recordJob(j.connection, {id:j.id,status:'unknown'}, j.data?.mode, true, j.activityLabel);
   }
   MV.Activity = {update, connect, submitted, recordJob, pollFailed, pathSCFPhase,
+    resultLabel:result => phases[resultStatus(result)],
     showMethod:label => { if (label) text('activityMethod',label); },
     showEditor:label => text('activityEditor',label)};
 })(window);

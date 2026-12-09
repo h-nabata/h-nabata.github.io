@@ -186,7 +186,7 @@
   }
   function showProfile(r,j,follow=false){
     const base=MV.Periodic.snapshot(j.original);
-    MV.EnergyProfile.set({title:'AFIR探索'+(j.modelInput?.modelF?' · '+MV.ModelF.label(j.modelInput.modelF):'')+(j.modelInput?.solvation?' · '+j.modelInput.solvation.solvent:'')+' · エネルギープロファイル',kind:'afir',details:()=>toggle(true),energies:r.energies,biasEnergies:r.biasEnergies,positions:i=>r.images[i],base:i=>{const s=MV.Model.createState(base);s.metadata.totalCharge=j.config.charge;s.metadata.multiplicity=j.config.multiplicity;MV.ModelF?.attach(s,j.modelInput||{},r,i);return MV.Periodic.snapshot(s);},exportXYZ:()=>exportXYZ(r,j)},follow);
+    MV.EnergyProfile.set({outcome:MV.Activity?.resultLabel(r),title:'AFIR探索'+(j.modelInput?.modelF?' · '+MV.ModelF.label(j.modelInput.modelF):'')+(j.modelInput?.solvation?' · '+j.modelInput.solvation.solvent:'')+' · エネルギープロファイル',kind:'afir',details:()=>toggle(true),energies:r.energies,biasEnergies:r.biasEnergies,positions:i=>r.images[i],base:i=>{const s=MV.Model.createState(base);s.metadata.totalCharge=j.config.charge;s.metadata.multiplicity=j.config.multiplicity;MV.ModelF?.attach(s,j.modelInput||{},r,i);return MV.Periodic.snapshot(s);},exportXYZ:()=>exportXYZ(r,j)},follow);
     if(j.trajectory===app().getState().metadata.trajectory&&j.trajectory)MV.EnergyProfile.bindTrajectory(j.trajectory);
   }
   function exportXYZ(r,j){const base=MV.Periodic.snapshot(j.original);MV.TrajectoryUI.open({title:'AFIR探索',name:j.original.metadata.title,kind:'afir',symbols:r.symbols,atomIds:r.atomIds,cell:r.cell,images:r.images,energies:r.energies,biasEnergies:r.biasEnergies,modelF:r.modelF,surfaceComponents:r.surfaceComponents,charge:r.charge,multiplicity:r.multiplicity,engine:r.engine,method:r.method,base:()=>base});}

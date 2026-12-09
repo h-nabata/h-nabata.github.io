@@ -87,7 +87,7 @@
     });
     marker=element('line',{y1:36,y2:150,stroke:'#55646d','stroke-dasharray':'3 3'});svg.append(marker);
     svg.append(element('text',{x:380,y:175,'font-size':12},next.kind==='md'?'時間 (fs) · '+Number(next.timeFs[0].toPrecision(6))+' 〜 '+Number(next.timeFs.at(-1).toPrecision(6)):isStep(next)?'最適化ステップ →':next.kind==='batch'?'入力構造 →':'経路の構造番号 →'));
-    $('profileTitle').textContent=next.title;$('profileLegend').textContent=next.legend|| (next.kind==='md'?'保存フレームのポテンシャルエネルギー。点を選ぶと時刻と構造を確認できます。':next.kind==='batch'?'各入力を独立に最適化した最終電子エネルギー。収束状態は結果表で確認してください。':next.biasEnergies?'緑：物理エネルギー　茶：物理エネルギー＋人工項。横軸は'+(isStep(next)?'探索ステップ':'構造番号')+'で、反応座標やTS検証結果ではありません。':(isStep(next)?'緑：物理エネルギー。横軸は最適化ステップです。':'緑：物理エネルギー。横軸は構造番号です（単一構造の評価では1点）。'));
+    $('profileTitle').textContent=[next.title,next.outcome].filter(Boolean).join(' · ');$('profileLegend').textContent=next.legend|| (next.kind==='md'?'保存フレームのポテンシャルエネルギー。点を選ぶと時刻と構造を確認できます。':next.kind==='batch'?'各入力を独立に最適化した最終電子エネルギー。収束状態は結果表で確認してください。':next.biasEnergies?'緑：物理エネルギー　茶：物理エネルギー＋人工項。横軸は'+(isStep(next)?'探索ステップ':'構造番号')+'で、反応座標やTS検証結果ではありません。':(isStep(next)?'緑：物理エネルギー。横軸は最適化ステップです。':'緑：物理エネルギー。横軸は構造番号です（単一構造の評価では1点）。'));
     $('profileXYZ').disabled=typeof next.exportXYZ!=='function';
     range=$('profileRange');range.max=next.energies.length-1;range.disabled=next.energies.length<2;
     // A response already in flight must also respect an explicit pause or hide.
@@ -110,7 +110,7 @@
     $('energyProfile').replaceChildren();$('profileValue').textContent='';$('profileLegend').textContent='';data=null;bound=null;$('profileXYZ').disabled=true;
     $('profileLiveControls').hidden=false;$('profileFollow').checked=true;$('profileRange').disabled=true;
   }
-  function finish(){live=null;$('profileLiveControls').hidden=true;if($('profileTitle').textContent.includes('計算中'))$('profileTitle').textContent='計算を終了 · 途中表示';panel(!$('profilePanel').hidden&&!!data);}
+  function finish(){live=null;$('profileLiveControls').hidden=true;if($('profileTitle').textContent.includes('計算中'))$('profileTitle').textContent='エネルギープロファイル · 途中結果';panel(!$('profilePanel').hidden&&!!data);}
   function reset(){restore();finish();data=null;bound=null;$('profileXYZ').disabled=true;panel(false);}
   function sync(){if(bound&&app().getState().metadata.trajectory===bound)select(app().getState().metadata.frameIndex||0,false);}
   function reveal(){visible=true;panel(true);$('viewer').scrollIntoView({block:'start',behavior:'smooth'});}

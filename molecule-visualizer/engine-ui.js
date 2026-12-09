@@ -639,11 +639,12 @@
   }
   function exportXYZ(r,j){$('engineDialog').close();MV.TrajectoryUI.open(resultSource(r,j));}
   function showProfile(r,j,follow=false){
+    const outcome=r.step==null?MV.Activity?.resultLabel(r):null;
     const t=r.trajectory||r,history=!!r.trajectory,ds=j.data.mode==='dsafir'?r.dsafir:null;
     if(j.data.mode==='md'){
       const stepNumbers=t.stepNumbers||[r.step];
       const timeFs=t.timeFs||stepNumbers.map(step=>step*j.data.md.timestepFs);
-      MV.EnergyProfile.set({kind:'md',title:'分子動力学 · '+MV.MDUI.methodLabel(j.data.md)+' · ポテンシャルエネルギー',
+      MV.EnergyProfile.set({kind:'md',outcome,title:'分子動力学 · '+MV.MDUI.methodLabel(j.data.md)+' · ポテンシャルエネルギー',
         stepNumbers,timeFs,temperatureK:t.temperatureK,pressureBar:t.pressureBar,volumeA3:t.volumeA3,
         fixedTopology:!!j.data.forceField,energies:t.energies,positions:i=>t.images[i],
         base:i=>({...j.frames[0],metadata:{...j.frames[0].metadata,cell:t.cells?.[i]||r.cell||j.data.cell}}),
@@ -655,7 +656,7 @@
     const legend=ds?(r.step!=null?'A側・B側の最新の探索点における物理エネルギー。':
       separated?`構造${ds.joinIndex+1}と${ds.joinIndex+2}の間は未接続です。各側で実際に評価した物理エネルギーを表示しています。`:
       '反応物Aから生成物Bまで、評価した構造の順に物理エネルギーを表示しています。') : undefined;
-    MV.EnergyProfile.set({fixedTopology:!!j.data.forceField,title:methodLabel(j.data)+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:Math.floor((r.images.length-1)/2),energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:i=>{const f=MV.Model.createState(baseFrame(j,history?0:i));f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;MV.ModelF?.attach(f,j.data,t,i);return MV.Periodic.snapshot(f);},details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
+    MV.EnergyProfile.set({outcome,fixedTopology:!!j.data.forceField,title:methodLabel(j.data)+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:Math.floor((r.images.length-1)/2),energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:i=>{const f=MV.Model.createState(baseFrame(j,history?0:i));f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;MV.ModelF?.attach(f,j.data,t,i);return MV.Periodic.snapshot(f);},details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
   }
   async function run(){
     if(MV.WorkflowUI?.isBusy()){message('計算手順の終了または中止を待ってください。');return;}
