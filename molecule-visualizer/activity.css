@@ -34,6 +34,15 @@
 #activityJobs:is([data-state="running"],[data-state="starting"],[data-state="completed"])::before { background: #137064; }
 #activityJobs:is([data-state="queued"],[data-state="stopping"],[data-state="step_limit"],[data-state="unconnected"],[data-state="no_resolved_peak"])::before { background: #97610a; }
 #activityJobs:is([data-state="error"],[data-state="unknown"],[data-state="interrupted"])::before { background: #a3453d; }
+#profileJobStatus {
+  margin: .4rem 0;
+  padding: .35rem .65rem;
+  border-inline-start: .25rem solid var(--border);
+  font-weight: 700;
+}
+#profileJobStatus:is([data-state="running"],[data-state="starting"]) { border-color: #2878a0; }
+#profileJobStatus[data-state="completed"] { border-color: #137064; }
+#profileJobStatus:is([data-state="error"],[data-state="interrupted"],[data-state="cancelled"],[data-state="unknown"]) { border-color: #a3453d; }
 .mv-activity-note { display: block; margin: .22rem 0 0 .94rem; font-size: .82rem; font-weight: 450; color: var(--muted); }
 .mv-activity-note:empty { display: none; }
 #activityConnection[data-state="connected"] { color: #09645e; }

@@ -1,7 +1,13 @@
 /* Explicitly started local workflows. The browser advances only validated jobs. */
 (function(global){
  'use strict';const M=global.MoleculeVisualizer,$=id=>document.getElementById(id);
- const recipes={minimum:{name:'MIN → 振動解析',steps:['optimize','vibrations']},reaction:{name:'CI-NEB → TS → 振動解析 → IRC',steps:['cineb','ts','vibrations','irc']},string:{name:'LUP系 → TS → 振動解析 → IRC',steps:['lup','ts','vibrations','irc']},conformers:{name:'配座生成 → 一括MIN → 重複除去',steps:['generate','batch','deduplicate']}};
+ const recipes={
+  minimum:{name:'MIN → 振動解析',steps:['optimize','vibrations']},
+  ts:{name:'TS最適化 → 振動解析',steps:['ts','vibrations']},
+  reaction:{name:'CI-NEB → TS → 振動解析 → IRC',steps:['cineb','ts','vibrations','irc']},
+  string:{name:'LUP系 → TS → 振動解析 → IRC',steps:['lup','ts','vibrations','irc']},
+  conformers:{name:'配座生成 → 一括MIN → 重複除去',steps:['generate','batch','deduplicate']}
+ };
  let active=null,results=[],record=null;
  const clone=x=>JSON.parse(JSON.stringify(x));
  function message(text){$('workflowMessage').textContent=text;}
@@ -47,12 +53,13 @@
    const periodic=!!base.cell?.pbc.some(Boolean);
    if(kind!=='conformers'&&(!connection.info.vibrations||!(periodic?connection.info.periodicGammaPoint:connection.info.vibrationProjection)||recipe.steps.some(mode=>!connection.info.modes.includes(mode))))throw Error('この計算手順には対象系の振動自由度を射影できるbridge.pyが必要です。更新後に再接続してください。');
    if(kind!=='conformers'&&(![2,4].includes(conditions.vibrations.nfree)||!Number.isFinite(conditions.vibrations.delta)||conditions.vibrations.delta<.0001||conditions.vibrations.delta>.1||!Number.isFinite(conditions.vibrations.imaginaryThreshold)||conditions.vibrations.imaginaryThreshold<0||conditions.vibrations.imaginaryThreshold>1000))throw Error('振動解析の差分条件・閾値を確認してください。');
-   if(['reaction','string'].includes(kind)&&(!Number.isFinite(conditions.trustRadius)||conditions.trustRadius<.001||conditions.trustRadius>.2||!Number.isFinite(conditions.irc.stepSize)||conditions.irc.stepSize<.005||conditions.irc.stepSize>.5))throw Error('TSの信頼半径・IRCの刻みを確認してください。');
+   if(recipe.steps.includes('ts')&&(!Number.isFinite(conditions.trustRadius)||conditions.trustRadius<.001||conditions.trustRadius>.2))throw Error('TSの信頼半径を確認してください。');
+   if(recipe.steps.includes('irc')&&(!Number.isFinite(conditions.irc.stepSize)||conditions.irc.stepSize<.005||conditions.irc.stepSize>.5))throw Error('IRCの刻みを確認してください。');
    if(kind!=='conformers'&&base.llmlip)M.LLMLIPUI?.validate({...base,mode:'vibrations'},connection.info);
    if(kind!=='conformers'&&base.symbols.length>200)throw Error('振動解析を含む手順は200原子までです。');
    if(kind==='conformers'&&base.cell?.pbc.some(Boolean))throw Error('配座探索の計算手順は非周期分子用です。');
    if(kind!=='conformers'&&((base.fixedAtoms?.length&&!periodic)||base.fixedComponents?.length||base.rigidGroups?.length||base.groupConstraints||base.internalConstraints?.length))throw Error('振動・TS・IRCを含む手順では拘束を解除してください。');
-   if(['reaction','string'].includes(kind)&&!connection.info.sellaVersion)throw Error('TS・IRCにはSellaが必要です。');
+   if(recipe.steps.includes('ts')&&!connection.info.sellaVersion)throw Error('TS最適化にはSellaが必要です。');
    active={connection,cancelled:false,jobId:null};results=[];record={schema:'molecule-workflow/1',recipe,conditions,started:new Date().toISOString(),jobs:[],status:'running'};
    $('workflowRun').disabled=true;$('workflowCancel').disabled=false;$('workflowSaveResults').disabled=true;
    if(kind==='conformers'){
@@ -67,7 +74,7 @@
    }else{
     let images=base.images,last=null;
     for(const [index,mode] of recipe.steps.entries()){
-     const d=stageInput(base,mode,images,conditions),j=await job(d,context,`${index+1}/${recipe.steps.length} ${mode}`);last=j;
+     const d=stageInput(base,mode,images,conditions),j=await job(d,context,`${index+1}/${recipe.steps.length} ${M.EngineUI.modeLabel?.(mode)||mode}`);last=j;
      if(mode==='vibrations'){
       const v=j.result.vibrations,expected=recipe.steps.includes('ts')?1:0;
       const count=periodic?(v?.spectrum==='gamma'?v.significantImaginaryCount:null):v?.projected?.significantImaginaryCount;

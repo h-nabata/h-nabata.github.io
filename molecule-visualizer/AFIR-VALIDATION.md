@@ -668,3 +668,7 @@ python molecule-visualizer/tests/benchmark_resource_parallel.py
 実GPUのUMA推論速度・VRAM比較、実g-xTBの並列速度、利用者の研究構造での長時間評価は未実施。ワーカーを増やすとCPUモデル状態とネイティブ計算領域のメモリは増える。単一の逐次緩和ステップを並列ノード数倍に高速化する実装ではない。
 
 機能コミット `2cb623187ab15be8a669b57fec3b2fe26adce5e4` の[CI 41001545453](https://github.com/h-nabata/h-nabata.github.io/actions/runs/41001545453)が成功。Python 153件中149件合格・4件skip、JavaScript 176件合格、ブラウザ15スイートと描画比較が完了した。skipは任意のg-xTB実行ファイル2件、UMA重み1件、AnySolv実モデル1件。AnySolv実モデルは独立ジョブで1件合格した。先行CIで見つかったbridge 1.13.0の接続許可漏れは修正済み。現在配布するPythonのバージョンで接続できる回帰を追加した後のローカルJavaScriptは177件合格。実tbliteへの接続、前処理MIN、並列振動、入力中の条件送信、原子選択、結果適用、Undo、プロジェクト／結果保存、PC／390px画面を確認した。テスト画像と描画計測値は同CIの `molecule-browser-results` artifactに保存。
+
+## TS最適化から振動解析までの一括実行
+
+アンモニアの反転を対象に、ブラウザでGFN2-xTB（tblite 0.8.0）とSella 2.6.0を使って検証した。TS最適化の初期信頼半径を0.03 Å、収束閾値を0.00001 eV/Å、振動解析を変位幅0.004 Åの4点差分に設定した。保存した手順JSONで、振動解析の入力座標がTS最適化の最終座標と一致すること、並進・回転を除いた有意な虚振動が1本であることを確認した。両段階の実行中と手順全体の完了がグラフ付近に表示され、最終座標を描画画面に適用できた。

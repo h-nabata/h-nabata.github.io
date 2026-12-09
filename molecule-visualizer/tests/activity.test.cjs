@@ -37,6 +37,7 @@ test('changing editing tools or draft calculation leaves the executed method, en
   assert.equal(output('activityEditor'),'原子移動モード');
   assert.equal(output('activityMethod'),'MIN');
   assert.equal(output(),'DS-AFIR · 実行中');
+  assert.equal(output('profileJobStatus'),'計算状況 · DS-AFIR · 実行中');
   assert.equal(output('activityJobDetail'),'tblite / GFN2-xTB · 8ステップ · 反応物側を探索 · 探索点間 0.235 Å');
   assert.match(output('activityQueue'),/待機中 1件 · AFIR-MIN/);
   assert.equal(output('activityConnection'),'接続済み · tblite / GFN2-xTB');
@@ -44,6 +45,7 @@ test('changing editing tools or draft calculation leaves the executed method, en
   assert.equal(output('activityLast'),'直近 · AFIR-MIN · 中止');
   activity.recordJob(c,{id:'one',status:'completed',result:{reason:'step_limit',steps:9,dsafir:{connected:false,gap:.234}}},'dsafir',false);
   assert.equal(state(),'unconnected');
+  assert.match(output('profileJobStatus'),/直近の計算 · DS-AFIR · 探索点が未接続/);
   assert.equal(output('activityJobHeading'),'直近の計算');
   assert.match(output(),/DS-AFIR · 探索点が未接続/);
 });
