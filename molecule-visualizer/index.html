@@ -1,10 +1,11 @@
 ---
 layout: default
+browser_tool: true
 title: 分子構造エディタ | Molecule Studio
 ---
 <link rel="stylesheet" href="./molecule-visualizer_style.css?v=pdb-sequence-20261202">
 <script defer src="./model.js?v=pdb-sequence-20261202"></script>
-<script defer src="./bonding.js?v=polymer-61"></script>
+<script defer src="./bonding.js?v=selection-20261212"></script>
 <script defer src="./geometry.js?v=audit-20261201"></script>
 <script defer src="./io.js?v=integrity-20261202"></script>
 <script defer src="./molfile.js?v=copolymer-20261202"></script>
@@ -16,21 +17,21 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./history.js?v=structural-view-20261202"></script>
 <script defer src="./fragment-clipboard.js?v=clipboard-36"></script>
 <script defer src="./constraints.js?v=periodic-124"></script>
-<script defer src="./constraints-ui.js?v=periodic-124"></script>
+<script defer src="./constraints-ui.js?v=selection-20261212"></script>
 <script defer src="./group-constraints.js?v=periodic-124"></script>
 <script defer src="./group-constraints-ui.js?v=periodic-124"></script>
 <script defer src="./optimization.js?v=periodic-124"></script>
-<script defer src="./optimization-ui.js?v=periodic-124"></script>
+<script defer src="./optimization-ui.js?v=selection-20261212"></script>
 <script defer src="./workflow-ui.js?v=workflow-20261209"></script>
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
 <link rel="stylesheet" href="./visual-analysis.css?v=buried-frame-20261202">
 <link rel="stylesheet" href="./ir-spectrum.css?v=20261202">
-<script defer src="./renderer3dmol.js?v=buried-frame-20261202"></script>
-<script defer src="./ui.js?v=structure-tools-20261202"></script>
+<script defer src="./renderer3dmol.js?v=selection-20261212"></script>
+<script defer src="./ui.js?v=selection-20261212"></script>
 <script defer src="./drawing-editors.js?v=integrity-20261202"></script>
 <script defer src="./drawing-transfer.js?v=integrity-20261202"></script>
 <script defer src="./studio.js?v=integrity-20261202b"></script>
-<script defer src="./advanced.js?v=integrity-20261202"></script>
+<script defer src="./advanced.js?v=selection-20261212"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./solvent-ui.js?v=structure-tools-20261202"></script>
 <script defer src="./polymer-ui.js?v=20261202"></script>
@@ -55,7 +56,7 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./calculation-panel.css?v=workspace-20261202">
 <script defer src="./calculation-panel.js?v=ensembles-59"></script>
 <script defer src="./md-ui.js?v=periodic-124"></script>
-<script defer src="./engine-ui.js?v=workflow-20261209"></script>
+<script defer src="./engine-ui.js?v=optimizer-20261212"></script>
 <script defer src="./vibration-import.js?v=20261202"></script>
 <script defer src="./vibration-ui.js?v=visual-analysis-20261202"></script>
 <script defer src="./ir-spectrum.js?v=20261202"></script>
@@ -124,7 +125,7 @@ title: 分子構造エディタ | Molecule Studio
       <summary aria-label="構造を準備"><span class="mv-label-wide">構造を準備</span><span class="mv-label-narrow" aria-hidden="true">構造準備</span></summary>
       <div class="mv-command-sheet">
         <section><h2>構造の作成</h2>
-          <button type="button" class="mv-btn" id="btnRelax">構造を整える<small>結合を保って原子の配置を調整</small></button>
+          <button type="button" class="mv-btn" id="btnRelax">構造を整える<small>結合と原子の固定を保って初期座標を調整</small></button>
           <button type="button" class="mv-btn" id="btnRandomStructures">配座・配向を生成</button>
           <button type="button" class="mv-btn" id="btnSolvent">溶媒分子を配置</button>
           <button type="button" class="mv-btn" id="btnReactionPath">初期経路を作る</button>
@@ -572,7 +573,20 @@ title: 分子構造エディタ | Molecule Studio
           </div>
           <p class="mv-small" id="pdbSequenceStatus" role="status"></p>
         </details>
-        <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div><div class="mv-panel">
+        <details class="mv-atom-list"><summary>原子一覧・選択</summary><div class="mv-row"><button class="mv-btn" id="btnSelectAll">全選択</button><button class="mv-btn" id="btnSelectInvert">選択を反転</button><label for="selByElem">元素</label><select id="selByElem"></select><button class="mv-btn" id="btnSelectByElem">選択</button></div>
+          <div class="mv-row">
+            <label for="atomNumberList">原子番号</label>
+            <input type="text" id="atomNumberList" size="14" placeholder="例 3, 1, 5-8" autocomplete="off" spellcheck="false">
+            <button type="button" class="mv-btn" id="selectByNumber">指定順に選択</button>
+            <button type="button" class="mv-btn" id="addByNumber">追加</button>
+          </div>
+          <div class="mv-row">
+            <label for="selectionRadius">選択原子からの距離 (Å)</label>
+            <input type="number" id="selectionRadius" class="mv-num" min="0.01" max="100" step="any" value="3.5">
+            <button type="button" class="mv-btn" id="addByRadius">距離内の原子を追加</button>
+          </div>
+          <p class="mv-small" id="selectionNote" role="status">番号は原子リストの順です。周期方向の距離には最小像を使います。</p>
+          <div class="mv-panel">
         <h2>原子リスト</h2>
         <div class="mv-table-pages" id="atomTablePages" aria-label="原子一覧のページ" role="group" hidden>
           <button type="button" class="mv-btn" id="atomTablePrev">前のページ</button>
@@ -1111,7 +1125,7 @@ H -0.3 1.0 0"></textarea>
     <label>接続トークン<input id="engineToken" type="password" autocomplete="off" spellcheck="false"></label>
   </div><div class="mv-row"><button class="mv-btn" id="engineConnect">接続を確認</button><span id="engineConnected" class="mv-small">未接続</span></div></fieldset>
   <details class="mv-engine-setup"><summary>初回のセットアップ・計算エンジンの選択</summary>
-    <p><a href="./local-engine/bridge.py?v=1.24.0&amp;rev=integrity-20261202" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
+    <p><a href="./local-engine/bridge.py?v=1.25.0&amp;rev=optimizer-20261212" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
     <p><a href="./PERIODIC.md" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
     <ul>
       <li><strong>tblite</strong>：GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBを利用します。非周期系と3方向周期系に対応します。3方向周期のセルではNPTも実行できます。面内だけを周期的にする表面には、部分周期に対応するエンジンを選んでください。</li>

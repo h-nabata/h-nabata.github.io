@@ -50,6 +50,7 @@
     this.pointerInside = false;
     this.cameraCenter = null; this.cameraSpan = null;
     this.drawRequest = null;
+    this.drawCount = 0;
   }
 
   Renderer3DMol.prototype.ensureViewer = function () {
@@ -104,6 +105,13 @@
 
   Renderer3DMol.prototype.updateSelection = function (state) {
     this.state = state;
+    // Pointer events can arrive several times per display frame. Keep all
+    // coordinate edits, then paint and measure just the latest geometry.
+    if (this.pointer?.historyStarted && global.requestAnimationFrame) {
+      this.measureOnDraw = true;
+      this.requestDraw();
+      return;
+    }
     this.draw();
     MV.MeasurementUI?.sync();
   };
@@ -171,21 +179,24 @@
     return this.cameraDistance/Math.max(this.cameraDistance*.02,this.cameraDistance-z);
   };
 
+  function placePoint(renderer,point,scale,width,height){
+    const factor=renderer.perspectiveFactor(point.z);
+    point.x=width/2+renderer.panX+point.viewX*scale*factor;
+    point.y=height/2+renderer.panY-point.viewY*scale*factor;
+    point.radius=renderer.atomRadius(point.atom.element,scale*factor);
+    return point;
+  }
+
   Renderer3DMol.prototype.project = function (atom, center, scale, width, height) {
     const rotated = this.rotate({
       x: atom.x - center.x,
       y: atom.y - center.y,
       z: atom.z - center.z
     });
-    const factor=this.perspectiveFactor(rotated.z);
-    return {
-      atom,
+    return placePoint(this,{
+      atom,viewX:rotated.x,viewY:rotated.y,z:rotated.z,
       visible:this.state?.viewSettings.projection!=="perspective" || rotated.z<this.cameraDistance*.98,
-      x: width / 2 + this.panX + rotated.x * scale * factor,
-      y: height / 2 + this.panY - rotated.y * scale * factor,
-      z: rotated.z,
-      radius: this.atomRadius(atom.element, scale * factor)
-    };
+    },scale,width,height);
   };
 
   function geometryMatches(cache,atoms,bonds,cellKey){
@@ -213,9 +224,48 @@
     });
   }
 
+  function projectGeometry(renderer,atoms,bonds,offsets,center,scale,width,height) {
+    const projectedAtoms=[], projectedBonds=[], atomById=new Map();
+    for(let i=0;i<atoms.length;i++){
+      const point=renderer.project(atoms[i],center,scale,width,height);
+      if(!point.visible)continue;
+      point.index=i+1;
+      projectedAtoms.push(point);
+      atomById.set(atoms[i].id,point);
+    }
+    for(let i=0;i<bonds.length;i++){
+      const bond=bonds[i],a=atomById.get(bond.atom1),b=atomById.get(bond.atom2);
+      if(!a||!b)continue;
+      if(!offsets){
+        projectedBonds.push({bond,a,b,index:i});
+        continue;
+      }
+      for(const offset of offsets[i]){
+        if(!offset){
+          projectedBonds.push({bond,a,b,index:i});
+          continue;
+        }
+        const translate=(atom,sign)=>renderer.project({
+          x:atom.x+sign*offset[0],y:atom.y+sign*offset[1],z:atom.z+sign*offset[2]
+        },center,scale,width,height);
+        const imageB=translate(b.atom,1),imageA=translate(a.atom,-1);
+        if(imageB.visible)projectedBonds.push({bond,a,b:imageB,index:i});
+        if(imageA.visible)projectedBonds.push({bond,a:imageA,b,index:i});
+      }
+    }
+    renderer.projectedAtoms=projectedAtoms;
+    renderer.projectedBonds=projectedBonds;
+    return atomById;
+  }
+
   Renderer3DMol.prototype.draw = function () {
     if(this.drawRequest!==null){global.cancelAnimationFrame?.(this.drawRequest);this.drawRequest=null;}
     if (!this.ctx || !this.state) return;
+    this.drawCount++;
+    if(this.measureOnDraw){
+      this.measureOnDraw=false;
+      MV.MeasurementUI?.sync();
+    }
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     this.ctx.fillStyle = "#f9fbfc";
@@ -240,34 +290,35 @@
     }
     const cell=this.state.metadata.cell;
     const cellKey=JSON.stringify(cell||null);
-    const cameraKey=[width,height,center.x,center.y,center.z,scale,this.panX,this.panY,this.cameraDistance,this.state.viewSettings.projection,this.state.viewSettings.style,...this.orientation].join('|');
+    const depthKey=[center.x,center.y,center.z,this.cameraDistance,this.state.viewSettings.projection,...this.orientation].join('|');
+    const screenKey=[width,height,scale,this.panX,this.panY,this.state.viewSettings.style].join('|');
     let cache=this.geometryCache;
     const bonds=this.state.bonds||[];
     const isSameGeometry=geometryMatches(cache,atoms,bonds,cellKey);
-    if(!isSameGeometry||cache.key!==cameraKey){
-      this.projectedAtoms=atoms.map((atom,index)=>Object.assign(this.project(atom,center,scale,width,height),{index:index+1})).filter(p=>p.visible);
-      const atomById=new Map(this.projectedAtoms.map(pa=>[pa.atom.id,pa]));
+    if(!isSameGeometry||cache.depthKey!==depthKey){
       // Which lattice copies carry a bond depends on the structure, not on the camera.
       const offsets=cell?(isSameGeometry?cache.offsets:periodicBondOffsets(atoms,bonds,cell)):null;
-      this.projectedBonds=bonds.flatMap((bond,index)=>{
-        const a=atomById.get(bond.atom1),b=atomById.get(bond.atom2);if(!a||!b)return [];
-        if(!offsets)return [{bond,a,b}];
-        return offsets[index].flatMap(offset=>{
-          if(!offset)return [{bond,a,b}];
-          const translate=(atom,sign)=>this.project({x:atom.x+sign*offset[0],y:atom.y+sign*offset[1],z:atom.z+sign*offset[2]},center,scale,width,height);
-          return [{bond,a,b:translate(b.atom,1)},{bond,a:translate(a.atom,-1),b}];
-        });
-      }).filter(p=>p.a.visible&&p.b.visible);
-      cache=this.geometryCache={key:cameraKey,cellKey,offsets,
+      const atomById=projectGeometry(this,atoms,bonds,offsets,center,scale,width,height);
+      cache=this.geometryCache={depthKey,screenKey,cellKey,offsets,
         atoms:isSameGeometry?cache.atoms:atoms.map(a=>({id:a.id,element:a.element,x:a.x,y:a.y,z:a.z})),
         bonds:isSameGeometry?cache.bonds:bonds.map(b=>({id:b.id,atom1:b.atom1,atom2:b.atom2,type:b.type})),atomById,
         sortedAtoms:this.projectedAtoms.slice().sort((a,b)=>a.z-b.z),sortedBonds:this.projectedBonds.slice().sort((a,b)=>(a.a.z+a.b.z)-(b.a.z+b.b.z))};
       this.projectionBuilds=(this.projectionBuilds||0)+1;
     }else{
-      // A new state may have equal coordinates but edited atom/bond attributes.
-      const byId=new Map(atoms.map(a=>[a.id,a])),bondById=new Map(bonds.map(b=>[b.id,b]));
-      for(const pa of this.projectedAtoms)pa.atom=byId.get(pa.atom.id);
-      for(const pb of this.projectedBonds)pb.bond=bondById.get(pb.bond.id);
+      // geometryMatches checked file order too. Refresh edited attributes by
+      // index even for clipped atoms or multiple images of a periodic bond.
+      for(const pa of this.projectedAtoms)pa.atom=atoms[pa.index-1];
+      for(const pb of this.projectedBonds)pb.bond=bonds[pb.index];
+      if(cache.screenKey!==screenKey){
+        // Pan, zoom and sphere style leave depth order and clipping unchanged.
+        // Always start with camera-space coordinates to avoid numerical drift.
+        for(const pa of this.projectedAtoms)placePoint(this,pa,scale,width,height);
+        if(cache.offsets)for(const {a,b} of this.projectedBonds){
+          if(!a.index)placePoint(this,a,scale,width,height);
+          if(!b.index)placePoint(this,b,scale,width,height);
+        }
+        cache.screenKey=screenKey;
+      }
     }
     const atomById=cache.atomById;
     const {style, atomOpacity, bondOpacity}=this.state.viewSettings;
@@ -278,13 +329,20 @@
     const backbone = cartoonMode === 'backbone' ? cartoon?.backboneIds : null;
     this.cartoonBackbone = backbone;
     if(volume&&!volume.mode)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
-    if(style!=='vdw'){
+    if(style!=='vdw' && (opacity(bondOpacity)>0 || this.state.selectedBondIds?.size)){
       const alpha=opacity(bondOpacity);
       this.ctx.save();
+      this.ctx.lineCap='round';
+      const stroke={width:style==='wire'?1.4:Math.max(2,Math.min(10,this.currentScale*.09))};
       for(const item of cache.sortedBonds){
+        // Leave space for triple bonds (5px offset), round caps and antialiasing.
+        // Never discard a bond crossing the viewport with both ends outside it.
+        const {a,b}=item;
+        if((a.x < -12 && b.x < -12)||(a.x > width+12 && b.x > width+12)||
+           (a.y < -12 && b.y < -12)||(a.y > height+12 && b.y > height+12))continue;
         const {id,atom1,atom2}=item.bond;
         if(backbone?.has(atom1)&&backbone.has(atom2)&&!this.state.selectedBondIds?.has(id))continue;
-        this.drawBond(item,alpha);
+        this.drawBond(item,alpha,stroke);
       }
       this.ctx.restore();
     }
@@ -293,7 +351,15 @@
     if(this.state.viewSettings.afirOverlay&&Array.isArray(fragments))for(const [i,fragment] of fragments.entries()){
       for(const id of new Set(Array.isArray(fragment?.atomIds)?fragment.atomIds:[])){if(!this.afirMemberships.has(id))this.afirMemberships.set(id,[]);this.afirMemberships.get(id).push(i);}
     }
-    for(const pa of cache.sortedAtoms)this.drawAtom(pa,backbone?.has(pa.atom.id)?0:sphereOpacity);
+    if(sphereOpacity || this.state.selectedAtomIds.size || this.afirMemberships.size){
+      for(const pa of cache.sortedAtoms){
+        // Keep offscreen projections for picking, labels, measurements and
+        // other overlays. Only skip painting fully clipped spheres and rings.
+        const padding=pa.radius+10+(this.afirMemberships.get(pa.atom.id)?.length||0)*3;
+        if(pa.x < -padding || pa.x > width+padding || pa.y < -padding || pa.y > height+padding)continue;
+        this.drawAtom(pa,backbone?.has(pa.atom.id)?0:sphereOpacity);
+      }
+    }
     if(cartoon)MV.Cartoon.draw(this,cartoon,center,scale,width,height,cartoonMode);
     if(volume?.mode)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
     this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0,backbone);
@@ -304,7 +370,7 @@
     this.drawBuriedVolume(center,scale,width,height);
     MV.PolarizabilityUI?.draw(this,center,scale,width,height);
 
-    const selected=[...this.state.selectedAtomIds].map(id=>atomById.get(id)).filter(Boolean);
+    const selected=MV.Measurements ? [] : [...this.state.selectedAtomIds].map(id=>atomById.get(id)).filter(Boolean);
     if(MV.Measurements)this.drawMeasurements(center,scale,width,height);
     else if(selected.length>=2&&selected.length<=4){
       const ctx=this.ctx;ctx.save();ctx.strokeStyle='#087e85';ctx.lineWidth=1.5;ctx.setLineDash([3,4]);ctx.beginPath();selected.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.setLineDash([]);
@@ -477,30 +543,47 @@
     ctx.setLineDash([]);['a','b','c'].forEach((label,i)=>{const p=corners[0],q=corners[1<<i];if(!p.visible||!q.visible)return;ctx.strokeStyle=['#d35c59','#48a775','#527bce'][i];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 13px sans-serif';ctx.fillText(label,q.x+5,q.y-5);});ctx.restore();
   };
 
-  Renderer3DMol.prototype.drawBond = function (item, alpha) {
+  const doubleOffsets=[-3.5,3.5],tripleOffsets=[-5,0,5];
+  Renderer3DMol.prototype.drawBond = function (item, alpha, stroke) {
     const selected = this.state.selectedBondIds && this.state.selectedBondIds.has(item.bond.id);
     if (!selected && alpha === 0) return;
     const order = item.bond.order === 4 ? 2 : Math.max(1, Math.min(3, Number(item.bond.order) || 1));
+    const ctx = this.ctx;
+    const baseAlpha = item.bond.source === "inferred" ? 0.72 : 0.95;
+    const opacity = baseAlpha * (selected ? 1 : alpha);
+    const width = selected ? 5 : stroke.width;
+    const dashed = item.bond.type !== "covalent";
+    const color = selected ? "#07959c" : (dashed ? "#b08d58" : "#85969e");
+    // Adjacent strokes often use identical settings. Keep them separate for
+    // correct alpha compositing at crossings, but avoid resetting the context.
+    if(stroke.alpha!==opacity)ctx.globalAlpha=stroke.alpha=opacity;
+    if(stroke.lineWidth!==width)ctx.lineWidth=stroke.lineWidth=width;
+    if(stroke.color!==color)ctx.strokeStyle=stroke.color=color;
+    if(stroke.dashed!==dashed){ctx.setLineDash(dashed?[5,4]:[]);stroke.dashed=dashed;}
+    if(order===1){
+      ctx.beginPath();
+      ctx.moveTo(item.a.x,item.a.y);
+      ctx.lineTo(item.b.x,item.b.y);
+      ctx.stroke();
+      return;
+    }
     const dx = item.b.x - item.a.x;
     const dy = item.b.y - item.a.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
-    const offsets = order === 1 ? [0] : (order === 2 ? [-3.5, 3.5] : [-5, 0, 5]);
-    const ctx = this.ctx;
-    ctx.lineCap = "round";
-    const style = this.state.viewSettings.style;
-    const baseAlpha = item.bond.source === "inferred" ? 0.72 : 0.95;
-    ctx.globalAlpha = baseAlpha * (selected ? 1 : alpha);
-    ctx.lineWidth = selected ? 5 : (style === "wire" ? 1.4 : Math.max(2, Math.min(10,this.currentScale * .09)));
-    ctx.strokeStyle = selected ? "#07959c" : (item.bond.type === "covalent" ? "#85969e" : "#b08d58");
-    offsets.forEach((offset, lineIndex) => {
-      ctx.setLineDash(item.bond.type !== "covalent" || (item.bond.order === 4 && lineIndex === 1) ? [5,4] : []);
+    const offsets = order === 2 ? doubleOffsets : tripleOffsets;
+    for(let i=0;i<offsets.length;i++){
+      const offset=offsets[i];
+      if(item.bond.order===4 && i===1 && !stroke.dashed){
+        ctx.setLineDash([5,4]);
+        stroke.dashed=true;
+      }
       ctx.beginPath();
       ctx.moveTo(item.a.x + nx * offset, item.a.y + ny * offset);
       ctx.lineTo(item.b.x + nx * offset, item.b.y + ny * offset);
       ctx.stroke();
-    });
+    }
   };
 
   Renderer3DMol.prototype.drawAtom = function (pa, sphereOpacity) {
@@ -532,25 +615,33 @@
     }
   };
 
+  function paintSphere(ctx,element,radius,x,y){
+    const color = ELEMENT_COLORS[element] || "#9ca3af";
+    const grad=ctx.createRadialGradient(x-radius*.35,y-radius*.45,radius*.1,x,y,radius);
+    grad.addColorStop(0,'#ffffff');grad.addColorStop(.22,color);grad.addColorStop(1,'#111827');
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fillStyle=grad;ctx.fill();
+    ctx.lineWidth=1.4;ctx.strokeStyle=element==='H'?'#9ca3af':'#111827';ctx.stroke();
+  }
+
   Renderer3DMol.prototype.drawAtomSphere = function (pa) {
-    const color = ELEMENT_COLORS[pa.atom.element] || "#9ca3af";
-    const paint=(ctx,x,y)=>{
-      const grad=ctx.createRadialGradient(x-pa.radius*.35,y-pa.radius*.45,pa.radius*.1,x,y,pa.radius);
-      grad.addColorStop(0,'#ffffff');grad.addColorStop(.22,color);grad.addColorStop(1,'#111827');
-      ctx.beginPath();ctx.arc(x,y,pa.radius,0,Math.PI*2);ctx.fillStyle=grad;ctx.fill();
-      ctx.lineWidth=1.4;ctx.strokeStyle=pa.atom.element==='H'?'#9ca3af':'#111827';ctx.stroke();
-    };
+    const element=pa.atom.element;
     const dpr=this.pixelRatio||1,pad=Math.ceil(pa.radius+2),size=pad*2;
-    let sprite;
     if(this.state.viewSettings.projection!=='perspective'&&size*dpr<=256&&typeof this.ctx.drawImage==='function'){
-      const sprites=this.atomSprites||(this.atomSprites=new Map()),key=[pa.atom.element,pa.radius,dpr].join(':');
-      sprite=sprites.get(key);
-      if(!sprite){
+      // Orthographic projection uses one radius per element at a given zoom.
+      const sprites=this.atomSprites||(this.atomSprites=new Map());
+      let sprite=sprites.get(element);
+      if(!sprite || sprite.radius!==pa.radius || sprite.dpr!==dpr){
         const bitmap=document.createElement('canvas'),ctx=bitmap.getContext?.('2d');
-        if(ctx){bitmap.width=bitmap.height=Math.ceil(size*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);paint(ctx,pad,pad);sprite=bitmap;sprites.set(key,sprite);while(sprites.size>64)sprites.delete(sprites.keys().next().value);}
+        if(!ctx)return paintSphere(this.ctx,element,pa.radius,pa.x,pa.y);
+        bitmap.width=bitmap.height=Math.ceil(size*dpr);
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+        paintSphere(ctx,element,pa.radius,pad,pad);
+        sprite={bitmap,radius:pa.radius,dpr};
+        sprites.set(element,sprite);
+        while(sprites.size>64)sprites.delete(sprites.keys().next().value);
       }
-    }
-    if(sprite)this.ctx.drawImage(sprite,pa.x-pad,pa.y-pad,size,size);else paint(this.ctx,pa.x,pa.y);
+      this.ctx.drawImage(sprite.bitmap,pa.x-pad,pa.y-pad,size,size);
+    }else paintSphere(this.ctx,element,pa.radius,pa.x,pa.y);
   };
 
   Renderer3DMol.prototype.drawAtomLabels = function (atoms, spheresVisible, backbone) {
@@ -597,7 +688,7 @@
     this.canvas.addEventListener("pointerdown",function(e){
       if(self.drawRequest!==null)self.draw();
       self.focusCanvas();const p=self.eventPoint(e);touches.set(e.pointerId,p);self.canvas.setPointerCapture(e.pointerId);
-      if(touches.size===2){if(self.pointer?.historyStarted) self.onDragEnd?.(e);self.pointer=null;self.selectionBox=null;gesture=pinch();return;}
+      if(touches.size===2){if(self.pointer?.historyStarted) self.onDragEnd?.(e);self.pointer=null;if(self.selectionBox){self.selectionBox=null;self.requestDraw();}gesture=pinch();return;}
       if(touches.size>2)return;
       const tip=e.button===0&&!e.altKey&&self.pickBuriedVolumeTip(p.x,p.y);
       const atom=tip?null:self.pickAtom(p.x,p.y),bond=tip||atom?null:self.pickBond(p.x,p.y);
@@ -643,6 +734,7 @@
     const finish=function(e){
       touches.delete(e.pointerId);self.canvas.style.cursor='';if(gesture){if(touches.size<2)gesture=null;self.pointer=null;return;}
       const ptr=self.pointer;if(!ptr||ptr.id!==e.pointerId)return;self.pointer=null;
+      const before=self.drawCount;
       if(ptr.historyStarted)self.onDragEnd?.(e);
       if(ptr.action==="box"){
         const ids=self.atomIdsInBox(self.selectionBox);self.selectionBox=null;
@@ -652,7 +744,8 @@
         }
       }
       else if(!self.previewOnly&&!ptr.moved&&["rotate","move","roll"].includes(ptr.action)&&e.type!=="pointercancel") {if(ptr.atomId)self.onAtomClick?.(ptr.atomId,e,self);else if(ptr.bondId)self.onBondClick?.(ptr.bondId,e,self);else self.onBlankClick?.(e);}
-      self.requestDraw();
+      // Selection and edit callbacks may have painted the final state already.
+      if(self.drawCount===before && (ptr.action==='box'||ptr.historyStarted||!ptr.moved))self.requestDraw();
     };
     this.canvas.addEventListener("pointerup",finish);this.canvas.addEventListener("pointercancel",finish);this.canvas.addEventListener("lostpointercapture",finish);
     this.canvas.addEventListener("pointerleave",()=>{if(self.pointer?.action!=='buriedFrame')self.canvas.style.cursor='';});

@@ -37,10 +37,11 @@ from ase import units as ase_units
 from ase.data import atomic_masses, atomic_numbers, covalent_radii
 from ase.cell import Cell
 from ase.geometry import find_mic as ase_find_mic, minkowski_reduce
+from ase.optimize import BFGS, FIRE, LBFGS
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.24.0'
+VERSION = '1.25.0'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
@@ -1439,11 +1440,11 @@ def band_force_components(images, energies, physical, mode, spring, climbing, fi
     active_forces = effective[1:-1] if mode in PATH_MODES and not relax_endpoints else effective
     if fixed:
         active_forces = np.delete(active_forces, fixed, axis=1)
-    diagnostics = {'physicalFmax': force_max(physical), 'effectiveFmax': force_max(effective),
+    maxima = {name: force_max(value) for name, value in components.items()}
+    diagnostics = {'physicalFmax': maxima['physical'], 'effectiveFmax': maxima['effective'],
                    'rmsForce': float(np.sqrt(np.mean(np.sum(active_forces**2, axis=-1)))),
-                   'perpendicularFmax': force_max(perpendicular_force), 'springFmax': force_max(springs),
-                   'climbingFmax': force_max(correction),
-                   'componentFmax': {name: force_max(value) for name, value in components.items()}}
+                   'perpendicularFmax': force_max(perpendicular_force), 'springFmax': maxima['spring'],
+                   'climbingFmax': maxima['climbingCorrection'], 'componentFmax': maxima}
     if mode in ('cineb', 'lup'):
         diagnostics.update(endpointPhysicalFmax=[force_max(physical[i]) for i in (0, -1)],
                            climbingPhysicalFmax=force_max(physical[climbing]) if climbing is not None else None,
@@ -1581,7 +1582,7 @@ def lup_bounded_update(images, displacement, climbing, redistribute, max_move, c
         if lup_safe_geometry(trial, cell):
             return trial, factor, force_max(trial-advanced)
         factor *= .5
-    raise ValueError('LUP系の更新で原子衝突・経路の縮退を検出しました。最後の評価済み経路を保持しています。')
+    raise ValueError('経路の更新で原子衝突・経路の縮退を検出しました。最後の評価済み経路を保持しています。')
 
 
 def lup_safe_geometry(images, cell=None):
@@ -1719,6 +1720,21 @@ def path_work_discrepancy(displacement, energy_change, previous_force, force, no
                 energyChangeEV=float(energy_change), predictedEnergyChangeEV=predicted, errorEV=float(error))
 
 
+def band_history_snapshot(history):
+    """Copy each mutable container, without recursively visiting scalar values.
+
+    Band summaries contain scalars, two flat lists and diagnostics. Within
+    diagnostics only the component maxima and endpoint lists are mutable.
+    """
+    rows = []
+    for row in history[-100:]:
+        diagnostics = {k: v.copy() if isinstance(v, (dict, list)) else v
+                       for k, v in row['diagnostics'].items()}
+        rows.append({**row, 'energies': row['energies'][:], 'nodeIds': row['nodeIds'][:],
+                     'diagnostics': diagnostics})
+    return rows
+
+
 def relax(data, calculate, progress=lambda _: None):
     """Bounded FIRE with optional adaptive CI-NEB and evaluated-band checkpoints.
 
@@ -1743,7 +1759,7 @@ def relax(data, calculate, progress=lambda _: None):
     if mode == 'lup' and not uses_climb:
         path_fields.update(pathMethod='string', lup=lup.copy())
     optimizer_method = data.get('optimizer', 'lbfgs' if mode == 'lup' else 'fire')
-    lup_states, lup_cache = {}, {}
+    lup_states = {}
     lup_redistributions, cache_hits, redistribution_move = 0, 0, 0.
     dt, alpha, positive = .05, .1, 0
     previous_climbing = None
@@ -1832,15 +1848,18 @@ def relax(data, calculate, progress=lambda _: None):
             if fixed:
                 images[:, fixed] = anchors
             pending=[]
-            for i in range(len(images)):
-                if local_step and mode != 'optimize' and not relax_endpoints and i in (0, len(images)-1):
-                    if mode == 'lup': cache_hits += 1
-                    continue
-                if mode == 'lup' and node_ids[i] in lup_cache and np.array_equal(images[i], lup_cache[node_ids[i]][0]):
-                    _, energies[i], physical[i] = lup_cache[node_ids[i]]
+            for i, identifier in enumerate(node_ids):
+                # Energies and raw forces still belong to the last complete
+                # band, even after insertion. Reuse only unchanged nodes, never
+                # a rounded neighbour or an answer from a rejected SCF trial.
+                if (local_step and mode in PATH_MODES
+                        and images[i].tobytes() == previous_positions[identifier].tobytes()):
                     cache_hits += 1
                     continue
                 pending.append((i,images[i]))
+            if not pending:
+                answers = []
+                break
             if not check_work or local_step == 0:
                 answers = evaluate_many(calculate, pending)
                 break
@@ -1895,8 +1914,6 @@ def relax(data, calculate, progress=lambda _: None):
             energies[i], physical[i] = energy, force
             evaluations += 1
             progress({'step': step, 'image': i+1, 'images': len(images), 'evaluations': evaluations})
-            if mode == 'lup':
-                lup_cache[node_ids[i]] = (positions.copy(), float(energy), force.copy())
         climbing = int(np.argmax(energies[1:-1]))+1 if uses_climb and step >= data['climbAfter'] else None
         effective, tangents, components, diagnostics = band_state(climbing)
         preliminary_converged = force_max(effective) <= data['fmax']
@@ -1925,8 +1942,20 @@ def relax(data, calculate, progress=lambda _: None):
                     'forces': physical.tolist(), 'effectiveFmax': force_max(effective),
                     'imageFmax': [force_max(f) for f in effective], 'steps': step,
                     'evaluations': evaluations, 'climbingImage': climbing, 'nodeIds': node_ids[:],
-                    'insertions': copy.deepcopy(insertion_events), 'history': copy.deepcopy(history[-100:]),
+                    'insertions': copy.deepcopy(insertion_events), 'history': band_history_snapshot(history),
                     'diagnostics': diagnostics, **path_fields}})
+                # Assign distinct post-insertion indices before dispatching
+                # independent midpoints to the same worker pool as a full band.
+                # Do not publish a partially evaluated band on failure.
+                probes, intervals = [], sorted(additions)
+                for left in intervals:
+                    midpoint, _ = additions[left]
+                    if fixed:
+                        midpoint[fixed] = anchors
+                    probes.append((left + 1 + len(probes), midpoint))
+                progress({'step': step, 'phase': 'adaptive_insertion', 'image': probes[0][0]+1,
+                          'images': len(images)+len(additions), 'evaluations': evaluations})
+                inserted = dict(zip(intervals, evaluate_many(calculate, probes), strict=True))
                 new_images, new_energies, new_forces, new_ids = [], [], [], []
                 for i, image in enumerate(images):
                     new_images.append(image)
@@ -1935,12 +1964,7 @@ def relax(data, calculate, progress=lambda _: None):
                     new_ids.append(node_ids[i])
                     if i in additions:
                         midpoint, identifier = additions[i]
-                        index = len(new_images)
-                        if fixed:
-                            midpoint[fixed] = anchors
-                        progress({'step': step, 'phase': 'adaptive_insertion', 'image': index+1,
-                                  'images': len(images)+len(additions), 'evaluations': evaluations})
-                        energy, force = calculate(index, midpoint)
+                        energy, force = inserted[i]
                         force = np.asarray(force, dtype=float)
                         if not np.isfinite(energy) or force.shape != midpoint.shape or not np.isfinite(force).all():
                             raise ValueError('追加ノードのエネルギー・力が非有限値です。')
@@ -1949,8 +1973,6 @@ def relax(data, calculate, progress=lambda _: None):
                         new_energies.append(float(energy))
                         new_forces.append(force)
                         new_ids.append(identifier)
-                        if mode == 'lup':
-                            lup_cache[identifier] = (midpoint.copy(), float(energy), force.copy())
                         insertion_events.append({'step': step, 'nodeId': identifier,
                                                  'left': node_ids[i], 'right': node_ids[i+1]})
                 images, energies, physical = np.array(new_images), np.array(new_energies), np.array(new_forces)
@@ -1974,9 +1996,11 @@ def relax(data, calculate, progress=lambda _: None):
         if quasi_newton:
             diagnostics['stepRadius'] = quasi_newton.radius
         redistribution_residual = force_max(lup_redistribute(images, climbing)-images) if mode == 'lup' else 0.
+        if mode in PATH_MODES:
+            diagnostics['cacheHits'] = cache_hits
         if mode == 'lup':
             diagnostics.update(redistributionResidual=redistribution_residual,
-                redistributionMove=redistribution_move, redistributions=lup_redistributions, cacheHits=cache_hits)
+                redistributionMove=redistribution_move, redistributions=lup_redistributions)
         remaining = adaptive_intervals(images[:, mobile], energies, adaptive) if adaptive_on else []
         # An unresolved interval requests a further insertion before convergence,
         # unless the node cap is reached or every interval is geometrically blocked.
@@ -2026,7 +2050,7 @@ def relax(data, calculate, progress=lambda _: None):
             checkpoint = {'bandCheckpoint': {'images': images.tolist(), 'energies': energies.tolist(),
                 'forces': physical.tolist(), 'effectiveFmax': maximum, 'imageFmax': [force_max(f) for f in effective],
                 'steps': local_step, 'evaluations': evaluations, 'climbingImage': climbing,
-                'optimizerState':optimizer_state,'history': copy.deepcopy(history[-100:]), 'diagnostics': diagnostics, **band_extra}}
+                'optimizerState':optimizer_state,'history': band_history_snapshot(history), 'diagnostics': diagnostics, **band_extra}}
         progress({**summary, **checkpoint, **({'preview': {'step': local_step, 'images': images.tolist(),
                   'energies': energies.tolist(), 'nodeIds': node_ids[:], 'climbingImage':climbing,
                   'diagnostics': diagnostics, **path_fields}}
@@ -2129,6 +2153,15 @@ def relax(data, calculate, progress=lambda _: None):
         retry_plan = None
         if not np.isfinite(images).all() or np.max(np.abs(images)) > 1e4:
             raise ValueError('座標が数値範囲を超えました。初期構造を確認してください。')
+        if mode in PATH_MODES and not lup_safe_geometry(images, data.get('cell')):
+            # FIRE caps motion per node but can still produce a collision
+            # (including across a periodic boundary) or identical neighbours.
+            # Backtrack the whole band, preserving transverse directions.
+            origin = np.asarray([previous_positions[node] for node in node_ids])
+            images, _, _ = lup_bounded_update(origin, images-origin, None, False,
+                                              data['maxMove'], data.get('cell'), max_fraction=.5)
+            velocity.fill(0.)
+            dt, alpha, positive = max(1e-5, .5*min(dt, .05)), .1, 0
 
 
 def ase_atoms(data, calculate):
@@ -2603,6 +2636,31 @@ def internal_coordinate_constraint(data):
     return InternalConstraint()
 
 
+def useful_minimum_curvature(displacement, gradient_change):
+    """Only positive, resolved secant products preserve a descent metric."""
+    curvature = float(displacement @ gradient_change)
+    return (math.isfinite(curvature) and
+            curvature > max(np.finfo(float).tiny, 1e-12*np.linalg.norm(displacement)*np.linalg.norm(gradient_change)))
+
+
+class MinimumBFGS(BFGS):
+    def update(self, pos, forces, pos0, forces0):
+        if pos0 is None or useful_minimum_curvature(np.ravel(pos)-np.ravel(pos0), np.ravel(forces0)-np.ravel(forces)):
+            super().update(pos, forces, pos0, forces0)
+
+
+class MinimumLBFGS(LBFGS):
+    def update(self, pos, forces, r0, f0):
+        if r0 is None or useful_minimum_curvature(np.ravel(pos)-np.ravel(r0), np.ravel(f0)-np.ravel(forces)):
+            super().update(pos, forces, r0, f0)
+        else:
+            # ASE sizes the two-loop recursion using iteration, then increments
+            # it after the step. Count only stored pairs when skipping an update.
+            # ASE 3.25 stores the history on the optimizer, newer ASE on state.
+            history = getattr(self, 'state', self)
+            history.iteration = len(history.s)
+
+
 class GraphLBFGS:
     """Limited-memory MIN with a fixed sparse positive bond-graph metric.
 
@@ -2644,7 +2702,7 @@ class GraphLBFGS:
         x=self.atoms.positions.copy();g=-self.atoms.get_forces().ravel();energy=self.atoms.get_potential_energy()
         if self.previous is not None:
             a=x.ravel()-self.previous[0];b=g-self.previous[1]
-            if a@b>1e-12*np.linalg.norm(a)*np.linalg.norm(b):self.pairs=(self.pairs+[(a,b)])[-20:]
+            if useful_minimum_curvature(a,b):self.pairs=(self.pairs+[(a,b)])[-20:]
         q=g.copy();coefficients=[]
         for a,b in reversed(self.pairs):
             c=float(a@q/(a@b));coefficients.append(c);q-=c*b
@@ -2658,8 +2716,8 @@ class GraphLBFGS:
             try:
                 self.atoms.set_positions(x+fraction*direction)
                 delta=(self.atoms.positions-x).ravel()
-                trial=self.atoms.get_potential_energy()
-                if delta@g<0 and trial<=energy+1e-4*float(delta@g)+1e-12:
+                slope=float(delta@g)
+                if slope<0 and self.atoms.get_potential_energy()<=energy+1e-4*slope+1e-12:
                     accepted=True;break
             except (ValueError,ZeroDivisionError):pass
             self.atoms.positions[:]=x
@@ -2672,7 +2730,6 @@ class GraphLBFGS:
 
 def constrained_minimize(data, calculate, directory=None, progress=lambda p: None):
     """ASE MIN/AFIR-MIN on an explicitly projected holonomic manifold."""
-    from ase.optimize import FIRE, LBFGS, BFGS
     afir = data['mode']=='afir'
     bias_terms = prepare_afir(data['symbols'], data['atomIds'], data['afir']) if afir else None
     last = {}
@@ -2695,13 +2752,14 @@ def constrained_minimize(data, calculate, directory=None, progress=lambda p: Non
                   'maxDisplacement':force_max(atoms.positions-initial)}
     staged=data.get('optimizer')=='staged'
     method=data.get('_optimizerResume',{}).get('method', 'fire' if staged else data.get('optimizer','fire'))
-    optimizer = {'fire':FIRE,'lbfgs':LBFGS,'bfgs':BFGS,'precon-lbfgs':GraphLBFGS}[method](atoms,maxstep=data['maxMove'],logfile=None)
+    optimizers = {'fire':FIRE,'lbfgs':MinimumLBFGS,'bfgs':MinimumBFGS,'precon-lbfgs':GraphLBFGS}
+    optimizer = optimizers[method](atoms,maxstep=data['maxMove'],logfile=None)
     snapshot=install_optimizer_state(optimizer,data,method)
     stages=copy.deepcopy(data.get('_optimizerResume',{}).get('stages',[]))
     if not stages:stages=[{'step':0,'method':method,'maxMove':data['maxMove']}]
     offset=data.get('_optimizerResume',{}).get('completedSteps',0)
     recent_maxima=list(data.get('_optimizerResume',{}).get('recentMaxima',[]))
-    def optimizer_state():return {**snapshot(),'stages':copy.deepcopy(stages),'completedSteps':offset+len(trajectory['images'])-1,'recentMaxima':recent_maxima[-100:]}
+    def optimizer_state():return {**snapshot(),'stages':copy.deepcopy(stages),'completedSteps':offset+len(trajectory['images'])-1,'recentMaxima':recent_maxima[-101:]}
     trajectory = {'images':[],'energies':[]}
     forces, maxima, physical_maxima, biases, history = [],[],[],[],[]
     force_components = {}
@@ -2753,12 +2811,18 @@ def constrained_minimize(data, calculate, directory=None, progress=lambda p: Non
         if converged or iteration==data['maxSteps']:break
         config=data.get('stagedOptimization',{'switchForce':.3,'stallSteps':15})
         since=offset+iteration-stages[-1]['step']
-        switch=staged and method=='fire' and since>=3 and maxima[-1]<=config['switchForce'] and not any(x.get('reason')=='stall' for x in stages)
-        stall=staged and since>=config['stallSteps'] and maxima[-1]>=.98*min(recent_maxima[-config['stallSteps']:]) and len(stages)<5
+        can_change=staged and len(stages)<5
+        switch=(can_change and method=='fire' and since>=3 and maxima[-1]<=config['switchForce']
+                and not any(x['method']=='lbfgs' for x in stages))
+        # N steps span N+1 samples. Compare the best of the N new forces
+        # against the starting force, never the current force against itself.
+        window=config['stallSteps']
+        stall=(can_change and since>=window and len(recent_maxima)>window
+               and min(recent_maxima[-window:])>.98*recent_maxima[-window-1])
         if switch or stall:
             method='lbfgs' if switch else 'fire'
             maxstep=optimizer.maxstep if switch else max(.001,optimizer.maxstep*.5)
-            optimizer={'fire':FIRE,'lbfgs':LBFGS}[method](atoms,maxstep=maxstep,logfile=None)
+            optimizer=optimizers[method](atoms,maxstep=maxstep,logfile=None)
             snapshot=install_optimizer_state(optimizer,{k:v for k,v in data.items() if k!='_optimizerResume'},method)
             stages.append({'step':offset+iteration,'method':method,'maxMove':maxstep,'reason':'switch_force' if switch else 'stall'})
         optimizer.step()
@@ -2928,8 +2992,7 @@ def ase_optimize(data, calculate, progress=lambda p: None):
         optimizer = Sella(atoms, order=1, method=data['optimizer'].removeprefix('sella-'),
                           delta0=data['trustRadius'], internal=False, logfile=None, trajectory=None, **projections)
     else:
-        from ase.optimize import LBFGS, BFGS
-        optimizer = (LBFGS if data['optimizer']=='lbfgs' else BFGS)(atoms, maxstep=data['maxMove'], logfile=None)
+        optimizer = (MinimumLBFGS if data['optimizer']=='lbfgs' else MinimumBFGS)(atoms, maxstep=data['maxMove'], logfile=None)
     snapshot=install_optimizer_state(optimizer,data,data['optimizer']) if data['mode']!='ts' else lambda:None
     trajectory, history = {'images': [], 'energies': []}, []
 
@@ -3642,7 +3705,6 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
         from sella import IRC
     except ImportError as error:
         raise ValueError('IRCにはSellaが必要です: python -m pip install "sella>=2.6,<3"') from error
-    from ase.optimize import BFGS
     settings = data['irc']
     directions = ('reverse', 'forward') if settings['direction'] == 'both' else (settings['direction'],)
     initial = np.asarray(data['images'][0], dtype=float)
@@ -3780,7 +3842,7 @@ def irc_calculation(data, calculate, directory, progress=lambda p: None):
         endpoint_steps = 0
         if settings['relaxEndpoints'] and irc_steps and force_max(atoms.get_forces()) > data['fmax']:
             phase = 'endpoint_minimization'
-            minimizer = BFGS(atoms, maxstep=data['maxMove'], logfile=None, trajectory=None)
+            minimizer = MinimumBFGS(atoms, maxstep=data['maxMove'], logfile=None, trajectory=None)
             minimizer.attach(checkpoint, interval=1)
             endpoint_converged = bool(minimizer.run(fmax=data['fmax'], steps=data['maxSteps']))
             endpoint_steps = len(branch_frames[direction])-1-irc_steps
