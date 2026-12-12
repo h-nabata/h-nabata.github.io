@@ -96,3 +96,24 @@ test('validate alkene geometry under rigid rotations, except for explicitly unsp
   source.bonds[1].mol.props.CFG='2';
   T.keep3DMetadata(source,target);
 });
+
+test('single-record SMILES guard prevents silent partial parsing and preserves valid chemistry', async () => {
+  for (const notation of ['CCO C#N','C\tN','CCO\nCCN','C(C','C(C))','C()','C=[O','C=','C#','C(N-)', 'C.', '.C','C..O','C->']) {
+    assert.throws(() => T.checkSmiles(notation), /SMILES/);
+  }
+  for (const notation of [
+    '[13CH3:7][C@H:8](O)C(=O)[O-]', 'c1cc[nH]c1', 'Cl/C=C\\F', 'N->[Pt+2]<-N',
+    'CCO.O', 'C=1CCCCC1', '[NH4+].[Cl-]', '[CH3:1][OH:2]>>[CH2:1]=[O:2]', 'CCO>O>CC=O',
+  ]) assert.equal(T.checkSmiles(notation), notation);
+  assert.equal(T.checkSmiles('CO |$foo;bar$|','ketcher'), 'CO');
+  assert.throws(() => T.checkSmiles('CO |$foo;bar$|'), /拡張SMILES/);
+  assert.throws(() => T.checkSmiles('CO |$foo;bar$|','reshiki'), /拡張SMILES/);
+  await assert.rejects(T.loadSmiles({load:()=>assert.fail()},'CC C','ketcher'),/空白/);
+});
+
+test('reject a drawing import if the editor silently folds mapped or explicit H into implicit H', async () => {
+  const editor = {load:async()=>{}, inspect:async()=>({mappings:[]}), save:async()=>'C'};
+  await assert.rejects(T.loadSmiles(editor,'[H:1]C','reshiki'), /原子マッピング/);
+  await assert.rejects(T.loadSmiles(editor,'[H]C','reshiki'), /水素/);
+  await T.loadSmiles({...editor,save:async()=>'C[H]'}, '[H]C','reshiki');
+});

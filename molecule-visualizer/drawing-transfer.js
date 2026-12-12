@@ -87,10 +87,56 @@
     return IO.stateToMolV3000Text(state);
   }
 
+  const smilesMaps = notation => [...notation.matchAll(/:(\d+)\]/g)].map(match=>Number(match[1])).filter(n=>n>0);
+
+  // The bundled parsers may silently accept only the first token, or
+  // complete an unfinished branch/bond. Guard those cases before replacing
+  // either document. The selected chemistry engine still parses the SMILES.
+  function checkSmiles(text, editor = null) {
+    if (!text) throw Error('SMILESを入力してください。');
+    if (/[\r\n\u2028\u2029]/.test(text)) throw Error('SMILESを1行だけ入力してください。');
+    let notation = text;
+    const separator = text.search(/\s/);
+    if (separator >= 0 && /^\s+\|.*\|$/.test(text.slice(separator))) {
+      if (editor !== 'ketcher') throw Error('拡張SMILESの情報を保持するにはKetcherで描画してください。');
+      notation = text.slice(0,separator);
+    }
+    if (/\s|\|/.test(notation))
+      throw Error('SMILESの途中に空白や追加情報があります。分子名を除き、複数の成分はピリオドで区切ってください。');
+    // Leave isotopes, charges, atom maps and chiral classes inside brackets alone.
+    const skeleton = notation.replace(/\[[^\[\]]+\]/g,'A');
+    if (/[\[\]]/.test(skeleton)) throw Error('SMILESの角括弧を確認してください。');
+    let depth = 0;
+    for (const char of skeleton) {
+      if (char === '(') depth++;
+      if (char === ')' && --depth < 0) break;
+    }
+    if (depth || /\(\)/.test(skeleton)) throw Error('SMILESの枝を示す丸括弧を確認してください。');
+    // Protect dative arrows when checking incomplete bonds at reaction separators.
+    const bonds = skeleton.replace(/->|<-/g,'~');
+    if (/(?:^|[.>])\.|[.\-=#:~$/\\](?:$|[.)>])/.test(bonds))
+      throw Error('SMILESに結合先のない記号があります。結合と成分の区切りを確認してください。');
+    return notation;
+  }
+
+  async function loadSmiles(editor, text, kind) {
+    const notation = checkSmiles(text,kind);
+    const result = await editor.load(text,'smiles');
+    const maps = smilesMaps(notation);
+    if (maps.length && sorted((await editor.inspect()).mappings) !== sorted(maps))
+      throw Error('原子マッピングが失われるため読み込みを中止しました。元の描画を保持しました。');
+    // ReShiki can fold explicitly drawn H atoms into implicit hydrogens.
+    // Let the user keep their previous drawing instead of silently deleting them.
+    const explicitH = value => (value.match(/\[H(?::\d+)?\]/g) || []).length;
+    if (kind === 'reshiki' && explicitH(notation) && explicitH(await editor.save('smiles')) < explicitH(notation))
+      throw Error('明示した水素原子が省略されるため、元の描画を保持しました。KetcherでSMILESを描画してください。');
+    return result;
+  }
+
   function parseGeneratedMol(mol, smiles) {
     if (!smiles) return IO.parseMolToState(mol);
     const notation = smiles.trim().split(/\s+/,1)[0];
-    const mappings = [...notation.matchAll(/:(\d+)\]/g)].map(match=>Number(match[1])).filter(n=>n>0);
+    const mappings = smilesMaps(notation);
     const state = IO.parseMolToState(normalizedMol(mol,mappings));
     checkMappings([state],mappings);
     return state;
@@ -366,5 +412,5 @@
     if (groups.length || reference.some(atom=>atom.mol.map>999)) target.metadata.molVersion='V3000';
   }
 
-  MV.DrawingTransfer = {parseCDXML,serializeCDXML,checkedMolecule,mappedSmiles,parseGeneratedMol,prepare,equivalent,molFor3D,keep3DMetadata};
+  MV.DrawingTransfer = {parseCDXML,serializeCDXML,checkSmiles,loadSmiles,checkedMolecule,mappedSmiles,parseGeneratedMol,prepare,equivalent,molFor3D,keep3DMetadata};
 })(window);

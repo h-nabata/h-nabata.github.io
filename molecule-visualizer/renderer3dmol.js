@@ -732,7 +732,14 @@
       self.requestDraw();
     });
     const finish=function(e){
-      touches.delete(e.pointerId);self.canvas.style.cursor='';if(gesture){if(touches.size<2)gesture=null;self.pointer=null;return;}
+      if(!touches.delete(e.pointerId))return;
+      self.canvas.style.cursor='';
+      if(gesture){
+        // If a third finger was down, the remaining pair may have a new center and spacing.
+        if(touches.size<=2)gesture=touches.size===2?pinch():null;
+        self.pointer=null;
+        return;
+      }
       const ptr=self.pointer;if(!ptr||ptr.id!==e.pointerId)return;self.pointer=null;
       const before=self.drawCount;
       if(ptr.historyStarted)self.onDragEnd?.(e);
@@ -743,7 +750,7 @@
           else if(ptr.button===2&&ptr.atomId)self.onAtomContextSelect?.(ptr.atomId,e);
         }
       }
-      else if(!self.previewOnly&&!ptr.moved&&["rotate","move","roll"].includes(ptr.action)&&e.type!=="pointercancel") {if(ptr.atomId)self.onAtomClick?.(ptr.atomId,e,self);else if(ptr.bondId)self.onBondClick?.(ptr.bondId,e,self);else self.onBlankClick?.(e);}
+      else if(!self.previewOnly&&!ptr.moved&&["rotate","move","roll"].includes(ptr.action)&&e.type==="pointerup") {if(ptr.atomId)self.onAtomClick?.(ptr.atomId,e,self);else if(ptr.bondId)self.onBondClick?.(ptr.bondId,e,self);else self.onBlankClick?.(e);}
       // Selection and edit callbacks may have painted the final state already.
       if(self.drawCount===before && (ptr.action==='box'||ptr.historyStarted||!ptr.moved))self.requestDraw();
     };

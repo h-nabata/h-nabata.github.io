@@ -58,21 +58,45 @@
   function report(error) { const message=error.message||String(error); setStatus(message,true); if(byId("importDialog").open)byId("importError").textContent=message; if(byId("fragDialog").open)byId("fragmentError").textContent=message; }
   function numberInput(id, min=-1e6, max=1e6) {const el=byId(id), value=Number(el.value);if(el.value.trim()==="" || !Number.isFinite(value) || value<min || value>max)throw Error("数値が空欄または範囲外です。");return value;}
   function additive(event){return Boolean(event&&(event.ctrlKey||event.metaKey||event.shiftKey))||byId("multiSelect").checked;}
-  let saveTimer;
+  const projectKey='molecule-studio-v1';
+  let saveTimer, savePending=false, lastSavedProject=null, restoreFailed=false;
+  function warnSaveConflict(){
+    const status=byId('saveState');
+    status.setAttribute('data-error','');
+    status.textContent=restoreFailed?'前回の構造を復元できず、自動保存を停止しました。':
+      '別のタブで保存内容が変わったため、自動保存を停止しました。';
+    const button=document.createElement('button');
+    button.type='button';button.className='mv-btn';button.textContent='このタブの構造で上書き';
+    button.addEventListener('click',()=>{
+      if(global.confirm('この端末の自動保存データを、現在の入力構造で置き換えますか？ 未適用の座標編集は含まれません。'))flushSave(true);
+    });
+    status.appendChild(button);
+  }
+  function flushSave(overwrite=false){
+    clearTimeout(saveTimer);
+    if(!overwrite&&!savePending&&!dragMoved)return;
+    const status=byId('saveState');
+    try{
+      // The storage event can arrive after a scheduled save or pagehide.
+      // Compare the actual value immediately before writing as well.
+      const next=IO.stateToProjectText(state),current=localStorage.getItem(projectKey);
+      if(!overwrite&&(restoreFailed||(current!==lastSavedProject&&current!==next))){
+        warnSaveConflict();
+        return;
+      }
+      if(current!==next)localStorage.setItem(projectKey,next);
+      lastSavedProject=next;restoreFailed=false;savePending=false;
+      status.textContent='この端末に保存済み';
+      status.removeAttribute?.('data-error');
+    }catch(error){
+      status.textContent='自動保存できません。ファイルで保存してください。';
+      status.setAttribute('data-error','');
+    }
+  }
   function saveLocal(){
     clearTimeout(saveTimer);
-    if(bondKeyEdit)return;
-    saveTimer=setTimeout(()=>{
-      const status=byId("saveState");
-      try{
-        localStorage.setItem("molecule-studio-v1",IO.stateToProjectText(state));
-        status.textContent="この端末に保存済み";
-        status.removeAttribute("data-error");
-      }catch(error){
-        status.textContent="自動保存できません。ファイルで保存してください。";
-        status.setAttribute("data-error","");
-      }
-    },350);
+    savePending=true;
+    if(!bondKeyEdit)saveTimer=setTimeout(flushSave,350);
   }
   function syncViewControls(){
     for(const [id,key] of viewToggles)byId(id)?.setAttribute("aria-pressed",String(Boolean(state.viewSettings[key])));
@@ -111,7 +135,11 @@
     MV.PolarizabilityUI?.sync();
     syncPDBSequence();
   }
-  let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null;
+  let xyzDirty=false, xyzBase='', xyzDisplayBase='', xyzPreviewDraft=null, xyzBaseMol=false;
+  function currentDraftBase(){
+    // The MOL editor can replace bonds and charges even when XYZ is unchanged.
+    return xyzBaseMol?IO.stateToMolV3000Text(state):IO.stateToXYZText(state);
+  }
   function coordinateDraftText(){return xyzDirty?(xyzPreviewDraft?.text??byId('dataText').value):null;}
   function preserveCoordinateDraft(){
     const draft=coordinateDraftText();
@@ -184,14 +212,26 @@
       xyzPreviewDraft=null;
     }
     byId('xyzHeader').disabled=byId('coordinateFormat').value==='mol3000';
-    let text;try{text=IO.stateToXYZText(state);}catch(error){byId('xyzEditStatus').textContent=error.message;return;}
-    if(!xyzDirty){const display=editorXYZ(state);if(el.value!==display)el.value=display;xyzBase=text;xyzDisplayBase=display;}
+    let text;
+    try{
+      if(!xyzDirty){
+        const display=editorXYZ(state);
+        xyzBaseMol=byId('coordinateFormat').value==='mol3000';
+        xyzBase=xyzBaseMol?display:IO.stateToXYZText(state);
+        xyzDisplayBase=display;
+        if(el.value!==display)el.value=display;
+      }else text=currentDraftBase();
+    }catch(error){byId('xyzEditStatus').textContent=error.message;return;}
     byId('xyzEditStatus').textContent=xyzDirty?(text!==xyzBase?'編集中に構造が変更されました。「現在の構造を再表示」で更新してから編集してください。':'未適用の編集があります。'):'表示中の構造と同期しています。';
   }
   function applyXYZEditor(){
     if(renderer?.previewOnly)throw Error('プレビュー中の座標は参照用です。入力へ反映するには計算結果を適用してください。');
-    if(xyzDirty&&IO.stateToXYZText(state)!==xyzBase)throw Error('構造が変更されています。編集内容を控え、「現在の構造を再表示」で更新してください。');
+    if(xyzDirty&&currentDraftBase()!==xyzBase)throw Error('構造が変更されています。編集内容を控え、「現在の構造を再表示」で更新してください。');
     const input=byId('dataText').value,format=byId('inputFormat').value||'auto';
+    if(!xyzDirty&&format==='auto'&&input===xyzDisplayBase){
+      setStatus('座標欄に変更はありません。');
+      return;
+    }
     const editLargeXYZ=largeMacromolecule(state)&&(format==='xyz'||(format==='auto'&&MV.Formats.detect(input)==='xyz'));
     const parsed=editLargeXYZ?parseEditorXYZ(input):IO.parseAuto(input,format);
     const isMol=['mol','sdf'].includes(parsed.metadata.sourceFormat);
@@ -1246,7 +1286,7 @@
     document.addEventListener('keyup',e=>{if(bondKeyEdit&&bondKeyId(e)===bondKeyEdit.keyId)finishBondKeyEdit();},true);
     document.addEventListener('pointerdown',finishBondKeyEdit,true);
     document.addEventListener('focusout',finishBondKeyEdit,true);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)finishBondKeyEdit();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){finishBondKeyEdit();flushSave();}});
     global.addEventListener('blur',finishBondKeyEdit);
   }
 
@@ -1295,7 +1335,8 @@
     bind('dataFile','change',async e=>{try{
       const f=e.target.files[0];if(!f)return;const request=++draftRequest,before=byId('dataText').value,base=state;
       const record=await MV.Formats.readText(f),format=MV.Formats.detect(record.text,f.name);
-      if(request!==draftRequest||state!==base||byId('dataText').value!==before)throw Error('読み込み中に編集が変わったため、ファイルの適用を中止しました。');
+      if(request!==draftRequest||state!==base||renderer.previewOnly||byId('dataText').value!==before)throw Error('読み込み中に編集が変わったため、ファイルの適用を中止しました。');
+      preserveCoordinateDraft();
       byId('dataText').value=record.text;xyzDirty=true;byId('inputFormat').value=format;syncXYZEditor();setStatus('ファイルを編集欄に読み込みました。「構造へ適用」で読み取ります。');
     }finally{e.target.value='';}});
     bind('btnPaste','click',()=>{byId('importError').textContent='';byId('importDialog').showModal();byId('xyz_input').focus();});
@@ -1367,7 +1408,12 @@
     function activate(tab){tabs.forEach(t=>{const active=t===tab;t.setAttribute('aria-selected',String(active));t.tabIndex=active?0:-1;byId('pane-'+t.dataset.tab).hidden=!active;});}
     tabs.forEach((tab,i)=>{tab.tabIndex=i===0?0:-1;tab.addEventListener('click',()=>activate(tab));tab.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;activate(tabs[next]);tabs[next].focus();});});
     bind('btnApplyCharge','click',()=>{const atoms=selectedAtoms();if(atoms.length!==1)return;const charge=numberInput('atomCharge',-15,15);if(!Number.isInteger(charge))throw Error('形式電荷は整数にしてください。');pushHistory('charge');atoms[0].charge=charge;render(true);setStatus('形式電荷を変更しました。');});
-    bind('dataText','input',()=>{if(renderer.previewOnly)return;xyzDirty=byId('dataText').value!==xyzDisplayBase;syncXYZEditor();});
+    bind('dataText','input',()=>{
+      if(renderer.previewOnly)return;
+      const dirty=byId('dataText').value!==xyzDisplayBase;
+      // While typing, only a change of dirty state requires UI synchronization.
+      if(dirty!==xyzDirty){xyzDirty=dirty;syncXYZEditor();}
+    });
     bind('coordinateFormat','change',()=>{
       const select=byId('coordinateFormat'),target=select.value;
       if(renderer.previewOnly){syncXYZEditor();return;}
@@ -1378,14 +1424,19 @@
       if(renderer.previewOnly){syncXYZEditor();saveDisplayPreference('xyzHeader');return;}
       try{
         if(xyzDirty){const draft=parseEditorXYZ(byId('dataText').value);if(draft.metadata.trajectory)throw Error('1フレームのみ入力してください。');
+          const schema=IO.normalizeXYZInput(byId('dataText').value).trimStart().split('\n',2)[1]?.match(/\bProperties=(\S+)/i)?.[1].split(':')||[];
+          // move_mask columns become restraints during parsing and are omitted by editorXYZ.
+          const mask=schema.some((field,i)=>i%3===0&&['move_mask','mv_fractional_move'].includes(field));
+          if(mask||(!byId('xyzHeader').checked&&draft.atoms.some(a=>Object.keys(a.xyzExtras||{}).length)))
+            throw Error('拡張XYZの追加列を保持するには、先に「構造へ適用」を押してください。');
           if(!/^\s*\d+\s*\n/.test(IO.normalizeXYZInput(byId('dataText').value)))draft.metadata={...state.metadata,...draft.metadata,title:state.metadata.title,cell:draft.metadata.cell||state.metadata.cell};
           byId('dataText').value=editorXYZ(draft);
         }
         syncXYZEditor();
         saveDisplayPreference('xyzHeader');
-      }catch(error){byId('xyzHeader').checked=!byId('xyzHeader').checked;byId('xyzEditStatus').textContent='入力を修正してからヘッダーを切り替えてください。'+error.message;}
+      }catch(error){byId('xyzHeader').checked=!byId('xyzHeader').checked;byId('xyzEditStatus').textContent='ヘッダーを切り替えられません。'+error.message;}
     });
-    bind('dataReset' ,'click',()=>{if(renderer.previewOnly){MV.VibrationUI?.restore();byId('profileRestore').click();}else{xyzDirty=false;byId('inputFormat').value='auto';}syncXYZEditor();});
+    bind('dataReset' ,'click',()=>{if(renderer.previewOnly){MV.VibrationUI?.restore();byId('profileRestore').click();}else{preserveCoordinateDraft();byId('inputFormat').value='auto';}syncXYZEditor();});
     bind('cellLowerTriangular','click',()=>{try{if(xyzDirty)applyXYZEditor();MV.App.change('lower triangular cell',s=>{MV.Periodic.lowerTriangular(s);},true);setStatus('原子と格子を一緒に回転し、TVを下三角化しました。');}catch(error){report(error);}});
     bind('dataApply','click',()=>{try{applyXYZEditor();}catch(error){byId('xyzEditStatus').textContent=error.message;report(error);}});
     bind('btnDataDock','click',()=>{
@@ -1404,7 +1455,10 @@
     bind('btnPNG','click',()=>{const a=document.createElement('a');a.download=safeFilename()+'.png';a.href=renderer.canvas.toDataURL('image/png');a.click();setStatus('表示画像を保存しました。');});
     bind('btnExpandSelection','click',()=>{expandBondSelection(false);renderer.focusCanvas();});
     bind('btnSelectConnected','click',()=>{expandBondSelection(true);renderer.focusCanvas();});
-    global.addEventListener('pagehide',()=>{try{localStorage.setItem('molecule-studio-v1',IO.stateToProjectText(state));}catch(error){/* Export remains available when storage is blocked. */}});
+    global.addEventListener('pagehide',()=>flushSave());
+    global.addEventListener('storage',event=>{
+      if((event.key===projectKey||event.key===null)&&event.newValue!==lastSavedProject)warnSaveConflict();
+    });
   }
 
   function init() {
@@ -1435,8 +1489,20 @@
     if (styleSelect) styleSelect.value = state.viewSettings.style;
     const initial = byId("xyz_input").value.trim();
     if (initial) loadFromTextarea(); else {
-      try {const saved=localStorage.getItem("molecule-studio-v1");if(saved){state=IO.parseProject(saved);setStatus("前回の編集を復元しました。");}else state=exampleState("water");}catch(error){setStatus("前回の編集を復元できませんでした。ファイルから読み込んでください。",true);}
-      render(false);
+      try{
+        lastSavedProject=localStorage.getItem(projectKey);
+        if(lastSavedProject!==null){
+          state=IO.parseProject(lastSavedProject);
+          setStatus('前回の編集を復元しました。');
+        }else state=exampleState('water');
+      }catch(error){
+        state=exampleState('water');
+        if(lastSavedProject!==null){restoreFailed=true;warnSaveConflict();}
+        else byId('saveState').textContent='自動保存を利用できません。';
+        setStatus('前回の編集を復元できませんでした。水のサンプルを表示しています。',true);
+      }
+      // Merely opening a tab must not write a project, especially after a failed restore.
+      render(false,false);
     }
   }
 
