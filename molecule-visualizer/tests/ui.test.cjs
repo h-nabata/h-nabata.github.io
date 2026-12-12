@@ -897,3 +897,25 @@ test('header toggling cannot discard a draft move mask or an extended XYZ column
   assert.match(nodes.get('xyzEditStatus').textContent,/拡張XYZ/);
  }
 });
+
+test('live CI marker moves independently of the selected node, with one structure refresh per band',()=>{
+ const {MV,nodes}=boot(false,true),s=MV.App.getState(),base=MV.Periodic.snapshot(s),p=MV.EnergyProfile;
+ const renderer=MV.App.renderer(),previous=renderer.onStateRendered;
+ let refreshes=0;
+ renderer.onStateRendered=()=>{refreshes++;previous?.();};
+ const update=(ids,ci)=>p.set({kind:'path',title:'CI',nodeIds:ids,climbingImage:ci,focusIndex:ci,
+  energies:ids.map((_,i)=>i===ci?1:0),base:()=>base,positions:i=>s.atoms.map(a=>[a.x+i,a.y,a.z])},true);
+ const points=()=>nodes.get('energyProfile').children.filter(e=>e.attrs.role==='button');
+ p.begin(()=>{});update(['a','b','c','d'],1);
+ assert.match(points()[1].attrs['aria-label'],/登坂ノード 2/);
+ assert.match(nodes.get('profileLegend').textContent,/登坂ノード（構造 2）/);
+ points()[2].fire('focus');points()[2].fire('click');
+ assert.equal(refreshes,2);
+ update(['a','b','new','c','d'],2);
+ assert.equal(refreshes,3);
+ assert.equal(nodes.get('profileRange').value,3);
+ assert.match(points()[2].attrs['aria-label'],/登坂ノード 3/);
+ assert.doesNotMatch(points()[1].attrs['aria-label'],/登坂/);
+ assert.equal(renderer.state.atoms[0].x,s.atoms[0].x+3);
+ p.restore();assert.equal(renderer.state,s);
+});

@@ -36,7 +36,7 @@
     const positions=data.positions(i);
     if(!positions){restore();$('profileValue').textContent+=' · 途中表示では最新構造のみ取得します。全構造は計算終了後に選択できます。';return;}
     const state=MV.Model.createState(data.base(i));
-    if(positions.length!==state.atoms.length||positions.some(v=>!Array.isArray(v)||v.length!==3||v.some(x=>!Number.isFinite(x)||Math.abs(x)>10000)))return;
+    if(positions.length!==state.atoms.length||positions.some(v=>!Array.isArray(v)||v.length!==3||v.some(x=>!Number.isFinite(x)||Math.abs(x)>10000))){restore();return;}
     MV.StructureAnalysisUI?.restore(false);
     state.atoms.forEach((a,k)=>{[a.x,a.y,a.z]=positions[k];});
     if(data.kind!=='evaluate'&&!data.fixedTopology)MV.Bonding.refreshInferredBonds(state);
@@ -62,10 +62,17 @@
     const selectedNode=keepNode?data.nodeIds?.[index]:null;if(selectedNode&&next.nodeIds?.includes(selectedNode))index=next.nodeIds.indexOf(selectedNode);
     const keepFocus=keepNode&&$('energyProfile').contains(document.activeElement);
     let focusPoint=null,restoringFocus=false;
-    restore(true,true);data=next;bound=null;details=next.details||details;
     const series=[next.energies];if(next.biasEnergies)series.push(next.energies.map((e,i)=>e+next.biasEnergies[i]));
     if(!series[0]?.length||series.some(a=>a.length!==series[0].length||a.some(e=>!Number.isFinite(e))))throw Error('エネルギープロファイルが不正です。');
+    // A pending response must respect an explicit pause or hide. Otherwise,
+    // replace the live path directly: restoring input here would serialize the
+    // XYZ and synchronize every structure-dependent panel twice per refresh.
+    follow=follow&&visible&&(!live||$('profileFollow').checked);
+    if(!keepNode||!follow)restore(true,true);
+    data=next;bound=null;details=next.details||details;
     const relative=series.map(a=>a.map(e=>e-(next.referenceEnergy??a[0])));let lo=0,hi=0;for(const values of relative)for(const v of values){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+    const ci=next.kind==='path'&&Number.isInteger(next.climbingImage)&&next.climbingImage>0&&
+      next.climbingImage<next.energies.length-1?next.climbingImage:null;
     const span=Math.max(hi-lo,1e-8),svg=$('energyProfile');svg.replaceChildren();
     svg.append(element('text',{x:12,y:16,'font-size':12},next.kind==='batch'?'ΔE (eV) · 最低エネルギー基準':'ΔE (eV) · 各系列の始点基準'));
     svg.append(element('text',{x:12,y:34,'font-size':11},lo.toFixed(4)+' 〜 '+hi.toFixed(4)));
@@ -80,7 +87,11 @@
       // Every small-series point is focusable. The range always covers every frame.
       if(values.length<=100)values.forEach((value,i)=>{
         const [x,y]=xy(i),dot=element('circle',{cx:x,cy:y,r:4,fill:k?'#b45420':'#087e85',tabindex:k?-1:0,role:'button','aria-label':(next.kind==='md'?mdLabel(next,i):isStep(next)?'ステップ '+i:(next.labels?.[i]||'構造 '+(i+1)))+': ΔE '+value.toFixed(6)+' eV'});
-        const choose=()=>{if(!restoringFocus)chooseFrame(i);};dot.addEventListener('focus',choose);dot.addEventListener('click',choose);
+        if(!k&&i===ci){
+          dot.setAttribute('stroke','#b45420');dot.setAttribute('stroke-width',3);
+          dot.setAttribute('aria-label','登坂ノード '+(i+1)+': ΔE '+value.toFixed(6)+' eV');
+        }
+        const choose=()=>{if(!restoringFocus&&!(active&&index===i&&data?.kind==='path'))chooseFrame(i);};dot.addEventListener('focus',choose);dot.addEventListener('click',choose);
         dot.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();choose();}});svg.append(dot);
         if(keepFocus&&!k&&i===index)focusPoint=dot;
       });
@@ -88,10 +99,10 @@
     marker=element('line',{y1:36,y2:150,stroke:'#55646d','stroke-dasharray':'3 3'});svg.append(marker);
     svg.append(element('text',{x:380,y:175,'font-size':12},next.kind==='md'?'時間 (fs) · '+Number(next.timeFs[0].toPrecision(6))+' 〜 '+Number(next.timeFs.at(-1).toPrecision(6)):isStep(next)?'最適化ステップ →':next.kind==='batch'?'入力構造 →':'経路の構造番号 →'));
     $('profileTitle').textContent=[next.title,next.outcome].filter(Boolean).join(' · ');$('profileLegend').textContent=next.legend|| (next.kind==='md'?'保存フレームのポテンシャルエネルギー。点を選ぶと時刻と構造を確認できます。':next.kind==='batch'?'各入力を独立に最適化した最終電子エネルギー。収束状態は結果表で確認してください。':next.biasEnergies?'緑：物理エネルギー　茶：物理エネルギー＋人工項。横軸は'+(isStep(next)?'探索ステップ':'構造番号')+'で、反応座標やTS検証結果ではありません。':(isStep(next)?'緑：物理エネルギー。横軸は最適化ステップです。':'緑：物理エネルギー。横軸は構造番号です（単一構造の評価では1点）。'));
+    if(ci!=null)$('profileLegend').textContent+=' 橙色の輪は登坂ノード（構造 '+(ci+1)+'）です。';
     $('profileXYZ').disabled=typeof next.exportXYZ!=='function';
     range=$('profileRange');range.max=next.energies.length-1;range.disabled=next.energies.length<2;
-    // A response already in flight must also respect an explicit pause or hide.
-    follow=follow&&visible&&(!live||$('profileFollow').checked);panel(visible);
+    panel(visible);
     select(Math.min(follow&&!keepNode?(next.focusIndex??next.energies.length-1):index,next.energies.length-1),follow);
     if(focusPoint){restoringFocus=true;focusPoint.focus({preventScroll:true});restoringFocus=false;}
   }

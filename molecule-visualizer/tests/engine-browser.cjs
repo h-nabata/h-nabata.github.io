@@ -262,6 +262,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.click('#btnExternalEngine');await openCalculationPane(page,'setup');await page.selectOption('#engineMode','cineb');await page.check('#engineLive');await page.click('#engineRun');
   await page.waitForFunction(()=>document.getElementById('profileTitle').textContent.includes('ステップ 0'));
   assert.equal(await page.locator('#profileRange').inputValue(),'2');
+  assert.equal(await page.locator('#energyProfile circle[aria-label^="登坂ノード 3:"]').count(),1);
+  assert.match(await page.locator('#profileLegend').textContent(),/登坂ノード（構造 3）/);
   await page.locator('#energyProfile circle[tabindex="0"]').nth(1).click();assert.equal(await page.locator('#profileFollow').isChecked(),true);
   phase=1;await page.waitForFunction(()=>document.getElementById('profileTitle').textContent.includes('ステップ 1'));
   assert.equal(await page.locator('#profileRange').inputValue(),'1');assert.match(await page.locator('#profileValue').textContent(),/E = 2.000000/);

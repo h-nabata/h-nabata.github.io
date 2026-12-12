@@ -6,7 +6,7 @@
   let settingsMode=null,restoredInputFingerprint=null,lastSettingsSource=null,pendingMethod=null;
   const pathModes=['perpendicular','neb','cineb','lup'],climbingModes=['cineb','lup'];
   const bandModes=['neb','cineb','lup'];
-  const modeSettings=new Map(),relaxFields=['engineSteps','engineFmax','engineMove','engineSpring','engineClimb','engineEndpointMode','enginePathOptimizer'];
+  const modeSettings=new Map(),relaxFields=['engineSteps','engineFmax','engineMove','engineSpring','engineClimb','engineEndpointMode','enginePathOptimizer','engineCIFmax'];
   const fingerprint=s=>JSON.stringify([s.atoms,s.bonds,s.metadata]);
   const dirty=()=>app().hasCoordinateDraft();
   const message=text=>{$('engineMessage').textContent=text;};
@@ -145,6 +145,9 @@
     const mode=$('engineMode').value,value=$('engineEndpointMode').value;
     const plain=mode==='lup'&&$('stringVariant').value==='plain';
     $('engineClimbLabel').hidden=!climbingModes.includes(mode)||plain;
+    $('engineCIFmaxLabel').hidden=$('engineClimbLabel').hidden;
+    // A saved strict target must remain clearable on an older bridge.
+    $('engineCIFmax').placeholder=connection&&!connection.info.ciFmax?'個別指定には更新が必要':'空欄は経路と同じ';
     $('engineEndpointSettings').hidden=!climbingModes.includes(mode);
     if(!climbingModes.includes(mode))return;
     const old=connection&&!connection.info.pathEndpointModes?.includes('relax');
@@ -158,7 +161,7 @@
     if(mode!==settingsMode){
       if(settingsMode)modeSettings.set(settingsMode,relaxFields.map(id=>$(id).value));
       const values=modeSettings.get(mode)||(mode==='dsafir'?['300','0.05','0.04','1','5','relax']:climbingModes.includes(mode)?['100','0.05','0.03','1','5','relax']:['150','0.05','0.04','1','5','relax']);
-      relaxFields.forEach((id,i)=>{$(id).value=values[i]??'auto';});settingsMode=mode;
+      relaxFields.forEach((id,i)=>{$(id).value=values[i]??(id==='enginePathOptimizer'?'auto':'');});settingsMode=mode;
     }
     if(path||mode==='dsafir')$('engineScope').value='all';if(single)$('engineScope').value='current';$('engineScope').disabled=path||single||batch||mode==='dsafir';$('engineScope').closest('label').hidden=batch||mode==='dsafir';$('batchInput').hidden=!batch;
     $('engineRelaxSettings').hidden=['evaluate','vibrations'].includes(mode);$('engineSpringLabel').hidden=!['neb','cineb'].includes(mode);$('engineClimbLabel').hidden=!climbingModes.includes(mode);
@@ -222,7 +225,20 @@
     const selected=indices.map(i=>MV.Periodic.snapshot(i===(state.metadata.frameIndex||0)?state:trajectory[i]));
     return selected;
   }
-  function baseFrame(j,i){return j.data?.mode==='dsafir'?j.frames[0]:j.frames[i]||j.frames[0];}
+  // Insertions change array offsets but never change the IDs of existing nodes.
+  // An inserted node inherits its left neighbour's topology and atom metadata.
+  function inputNodeId(j,i){return j.data.nodeIds?.[i]??'node-'+i;}
+  function baseFrame(j,i,nodeIds=j.result?.nodeIds){
+    if(j.data?.mode==='dsafir')return j.frames[0];
+    if(climbingModes.includes(j.data?.mode)&&Array.isArray(nodeIds)&&nodeIds.length>j.frames.length){
+      const ids=j.data.nodeIds??j.frames.map((_,k)=>inputNodeId(j,k));
+      for(let k=i;k>=0;k--){
+        const source=ids.indexOf(nodeIds[k]);
+        if(source>=0)return j.frames[source];
+      }
+    }
+    return j.frames[i]||j.frames[0];
+  }
   function frames(state,scope){
     if(scope==='current'||!state.metadata.trajectory)return [MV.Periodic.snapshot(state)];
     const all=JSON.parse(JSON.stringify(state.metadata.trajectory));all[state.metadata.frameIndex||0]=MV.Periodic.snapshot(state);return all;
@@ -300,6 +316,16 @@
     MV.OptimizationUI?.input(data,state,connection.info,all);pathOptimizerInput(data,connection.info);mirrorInput(data,connection.info);validateEngineInput(data,connection.info);
     if(mode==='dsafir'||mode==='md'||connection.info.vibrations)data.atomIds=all[0].atoms.map(a=>a.id);
     if(mode!=='md'&&data.maxSteps>(connection.info.maxSteps??1000))throw Error('指定したステップ数に対応するため、bridge.pyを更新・再起動して再接続してください。');
+    if(climbingModes.includes(mode)&&data.lup?.climbing!==false){
+      const field=$('engineCIFmax');
+      if(field.validity?.badInput)throw Error('登坂ノードの力の閾値には数値を指定してください。');
+      if(String(field.value).trim()){
+        if(!connection.info.ciFmax)throw Error('登坂ノードの閾値を個別に設定するにはbridge.pyを更新してください。経路と同じ閾値を使う場合は欄を空にしてください。');
+        data.ciFmax=Number(field.value);
+        if(!Number.isFinite(data.ciFmax)||data.ciFmax<.00001||data.ciFmax>data.fmax)
+          throw Error('登坂ノードの力の閾値は0.00001以上、経路の収束閾値以下にしてください。');
+      }
+    }
     if(climbingModes.includes(mode)&&data.lup?.climbing!==false&&data.climbAfter>=data.maxSteps)throw Error('CI開始ステップを最大ステップ数より小さくしてください。');
     const original=MV.Model.cloneState(state);MV.Optimization?.rememberCoordinates(original,data);all.forEach(f=>MV.Optimization?.rememberCoordinates(f,data));
     return {data,frames:all,scope:$('engineScope').value,fingerprint:fingerprint(state),original};
@@ -418,7 +444,7 @@
     if(job)return;connection=null;connectionDetails();$('engineRun').disabled=true;$('engineConnect').disabled=true;
     try{
       const c={url:endpoint($('engineURL').value),token:$('engineToken').value.trim()};if(!c.token)throw Error('サービス起動時に表示されるTokenを入力してください。');
-      c.info=await request(c,'/api/info');if(!['1.0.0','1.1.0','1.1.1','1.1.2','1.2.0','1.3.0','1.4.0','1.5.0','1.6.0','1.7.0','1.8.0','1.9.0','1.10.0','1.11.0','1.12.0','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.22.1','1.23.0','1.24.0','1.25.0','1.26.0','1.26.1','2.0.0'].includes(c.info.version)||!Array.isArray(c.info.modes))throw Error('サービスのバージョンが一致しません。最新のbridge.pyを使用してください。');if($('engineChoice').value!=='auto'&&$('engineChoice').value!==c.info.engine)throw Error('選択したエンジンと接続先が一致しません。対応する--engineでbridgeを起動してください。');connection=c;$('engineChoice').value=c.info.engine;
+      c.info=await request(c,'/api/info');if(!['1.0.0','1.1.0','1.1.1','1.1.2','1.2.0','1.3.0','1.4.0','1.5.0','1.6.0','1.7.0','1.8.0','1.9.0','1.10.0','1.11.0','1.12.0','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.22.1','1.23.0','1.24.0','1.25.0','1.26.0','1.26.1','1.27.0','2.0.0'].includes(c.info.version)||!Array.isArray(c.info.modes))throw Error('サービスのバージョンが一致しません。最新のbridge.pyを使用してください。');if($('engineChoice').value!=='auto'&&$('engineChoice').value!==c.info.engine)throw Error('選択したエンジンと接続先が一致しません。対応する--engineでbridgeを起動してください。');connection=c;$('engineChoice').value=c.info.engine;
       if((c.info.engine==='rdkit'||(c.info.uma&&!c.info.uma.tasks&&c.info.uma.task!=='omol'))&&!c.info.modes.includes($('engineMode').value==='batch'?'optimize':$('engineMode').value)){pendingMethod=c.info.modes.includes('evaluate')?'evaluate':'md';$('engineMode').value=pendingMethod;settings();}
       connectionDetails();MV.JobHistoryUI?.connected();
       $('engineConnected').textContent=`接続済み: ${c.info.engine} / ${c.info.method} · ${c.info.engineVersion} · ${c.info.llmlip?'周期条件は選択モデルによる':c.info.molecularDynamics?.ensembles?.includes('npt')?'周期系・NPT対応':c.info.periodic?'固定セル周期系対応':'非周期系'} · Sella ${c.info.sellaVersion||'未導入'}`;message(c.info.engine==='rdkit'?'RDKitに接続しました。古典力場を選択し、入力の結合次数と形式電荷を確認してください。':c.info.llmlip?'llmlip.rs（CPU・β版）へ接続しました。登録モデル・対応元素・headと計算精度を確認してください。':c.info.uma?.task&&c.info.uma.task!=='omol'?'材料用UMAに接続しました。セルの周期軸とタスクを確認してください。モデルは計算実行時に読み込みます。':c.info.uma?'サービスに接続しました。モデルは計算実行時に読み込みます。電荷とスピン多重度を確認してください。':'接続しました。電荷と多重度を確認して計算を実行してください。');
@@ -480,7 +506,8 @@
     if(data.mode==='lup'&&(data.lup?.climbing===false)!==(r.pathMethod==='string')){
       throw Error('結果のString法の登坂設定が入力と一致しません。');
     }
-    if(!r.endpointMode&&!data.endpointMode)return; // Results from fixed-endpoint bridges.
+    if(data.ciFmax!=null&&r.ciFmax!==data.ciFmax)throw Error('登坂ノードの力の閾値が入力と一致しません。');
+    if(!r.endpointMode&&!data.endpointMode&&data.ciFmax==null)return; // Results from fixed-endpoint bridges.
     const d=r.diagnostics,endpoints=d?.endpointPhysicalFmax,ci=r.climbingImage;
     if(!Array.isArray(endpoints)||endpoints.length!==2||!endpoints.every(f=>Number.isFinite(f)&&f>=0)||
        (ci!=null&&(!Number.isInteger(ci)||ci<1||ci>=r.images.length-1||
@@ -492,14 +519,16 @@
     if(constrained&&(!Array.isArray(allowedEnds)||allowedEnds.length!==2||
        !allowedEnds.every(f=>Number.isFinite(f)&&f>=0)||(ci!=null&&(!Number.isFinite(allowedCI)||allowedCI<0))))
       throw Error('拘束下の端点または登坂ノードの収束判定に必要な力が不正です。');
+    if(data.mode==='lup'&&r.converged&&(!Number.isFinite(d.redistributionResidual)||d.redistributionResidual<0||
+        d.redistributionResidual>(data.lup?.redistributionTolerance??.001)))
+      throw Error('String法の再分布残差が収束条件と一致しません。');
     if(data.lup?.climbing===false){
       if(r.pathMethod!=='string'||r.lup?.climbing!==false||ci!=null||
-         (r.converged&&(!Number.isFinite(d.redistributionResidual)||d.redistributionResidual>(data.lup.redistributionTolerance??.001)||
-          r.effectiveFmax>data.fmax||(mode==='relax'&&allowedEnds.some(f=>f>data.fmax)))))
+         (r.converged&&(r.effectiveFmax>data.fmax||(mode==='relax'&&allowedEnds.some(f=>f>data.fmax)))))
         throw Error('通常Stringの再分布・力の収束条件と結果が一致しません。');
       return;
     }
-    if(r.converged&&(ci==null||!d.climbingBracketed||allowedCI>data.fmax||
+    if(r.converged&&(ci==null||!d.climbingBracketed||allowedCI>(data.ciFmax??data.fmax)||
       (mode==='relax'&&allowedEnds.some(f=>f>data.fmax))||r.effectiveFmax>data.fmax))
       throw Error('登坂ノードまたは経路の収束条件と結果が一致しません。');
   }
@@ -586,13 +615,14 @@
       if(Number.isFinite(d.climbingAllowedFmax))$('engineResultSummary').textContent+=' · 登坂ノードの対称性を保つ力 '+d.climbingAllowedFmax.toPrecision(4)+' eV/Å';
     }
     if(climbingModes.includes(r.mode)){
-      const d=r.diagnostics||{}, frozen=!!j.data.fixedAtoms?.length;
+      const d=r.diagnostics||{}, frozen=!!j.data.fixedAtoms?.length||!!j.data.pathSymmetry;
       const endpoints=frozen?d.endpointAllowedFmax:d.endpointPhysicalFmax;
       const peak=frozen?d.climbingAllowedFmax:d.climbingPhysicalFmax;
-      const forceLabel=frozen?'可動成分の力':'物理力';
+      const forceLabel=frozen?'許容成分の力':'物理力';
       const parts=[j.data.endpointMode==='relax'?'両端緩和':'両端固定'];
       if(endpoints)parts.push('端点の'+forceLabel+' A '+endpoints[0].toPrecision(4)+' / B '+endpoints[1].toPrecision(4)+' eV/Å');
       if(Number.isFinite(peak))parts.push('登坂ノード '+(r.climbingImage+1)+' の'+forceLabel+' '+peak.toPrecision(4)+' eV/Å');
+      if(j.data.ciFmax!=null)parts.push('登坂ノードの閾値 '+j.data.ciFmax+' eV/Å');
       $('engineResultSummary').textContent+=' · '+parts.join(' · ');
     }
     const body=$('engineEnergyRows');body.replaceChildren();r.energies.forEach((energy,i)=>{
@@ -633,7 +663,7 @@
     const t=r.trajectory||r;
     return {prepareRelaxation:r.mode==='dsafir'?(mode,indices)=>prepareDSRelaxation(r,mode,indices):null,
       title:methodLabel(j.data)+(j.data.md?' · '+MV.MDUI.methodLabel(j.data.md):'')+(j.data.pathSymmetry?' · 鏡映拘束':''),name:j.original.metadata.title,kind:j.data.mode,dsafir:r.dsafir,atomIds:j.data.mode==='dsafir'?r.atomIds:undefined,symbols:r.symbols,cell:r.cell,cells:t.cells,images:t.images,energies:t.energies,biasEnergies:t.biasEnergies,modelF:j.data.modelF,surfaceComponents:t.surfaceComponents,
-      charge:j.data.charge,multiplicity:j.data.multiplicity,engine:r.engine,method:r.method,base:i=>{const base=baseFrame(j,r.trajectory?0:i);if(!r.nodeIds||r.trajectory)return base;const f=MV.Periodic.snapshot(MV.Model.createState(base));f.metadata.pathNodeId=r.nodeIds[i];return f;},
+      charge:j.data.charge,multiplicity:j.data.multiplicity,engine:r.engine,method:r.method,base:i=>{const base=baseFrame(j,r.trajectory?0:i,r.nodeIds);if(!r.nodeIds||r.trajectory)return base;const f=MV.Periodic.snapshot(MV.Model.createState(base));f.metadata.pathNodeId=r.nodeIds[i];return f;},
       stepNumbers:j.data.mode==='md'?t.stepNumbers:j.data.mode==='optimize'&&!r.trajectory?[r.steps]:null,
       fixedTopology:!!j.data.forceField,
       ...(j.data.mode==='md'?{md:t,mdSettings:j.data.md,onApplied:frames=>{if(result?.id===j.id)result.appliedTrajectory=frames;}}:{}),
@@ -658,7 +688,19 @@
     const legend=ds?(r.step!=null?'A側・B側の最新の探索点における物理エネルギー。':
       separated?`構造${ds.joinIndex+1}と${ds.joinIndex+2}の間は未接続です。各側で実際に評価した物理エネルギーを表示しています。`:
       '反応物Aから生成物Bまで、評価した構造の順に物理エネルギーを表示しています。') : undefined;
-    MV.EnergyProfile.set({outcome,fixedTopology:!!j.data.forceField,title:methodLabel(j.data)+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:Math.floor((r.images.length-1)/2),energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:i=>{const f=MV.Model.createState(baseFrame(j,history?0:i));f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;MV.ModelF?.attach(f,j.data,t,i);return MV.Periodic.snapshot(f);},details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
+    const ci=climbingModes.includes(j.data.mode)&&Number.isInteger(r.climbingImage)&&
+      r.climbingImage>0&&r.climbingImage<r.images.length-1?r.climbingImage:null;
+    // EnergyProfile copies atoms and bonds before applying the preview. Only
+    // detach metadata here, including nested ModelF fields changed by attach().
+    function previewBase(i){
+      const source=baseFrame(j,history?0:i,r.nodeIds);
+      const f={...source,metadata:JSON.parse(JSON.stringify(source.metadata))};
+      f.metadata.cell=t.cells?.[i]||r.cell||j.data.cell;
+      if(!history&&r.nodeIds)f.metadata.pathNodeId=r.nodeIds[i];
+      MV.ModelF?.attach(f,j.data,t,i);
+      return f;
+    }
+    MV.EnergyProfile.set({outcome,fixedTopology:!!j.data.forceField,title:methodLabel(j.data)+(j.data.pathSymmetry?' · 鏡映拘束':'')+(j.data.modelF?' · '+MV.ModelF.label(j.data.modelF):'')+(j.data.solvation?' · '+j.data.solvation.solvent:'')+' · エネルギープロファイル'+label+(r.step!=null?' · ステップ '+r.step:''),kind:history?'optimize':j.data.mode==='afir'?'afir':j.data.mode==='evaluate'?'evaluate':'path',focusIndex:(history||j.data.mode==='afir')?t.images.length-1:ci??Math.floor((r.images.length-1)/2),climbingImage:ci,energies:t.energies,biasEnergies:t.biasEnergies,legend,breakAfter:separated?ds.joinIndex:undefined,nodeIds:r.nodeIds,positions:i=>t.images[i],base:previewBase,details:showJobDetails,exportXYZ:r.step==null&&!separated?()=>exportXYZ(r,j):null},follow);
   }
   async function run(){
     if(MV.WorkflowUI?.isBusy()){message('計算手順の終了または中止を待ってください。');return;}
@@ -795,7 +837,9 @@
         next=MV.Model.createState(updated[0]);next.metadata.trajectory=MV.Model.shareTrajectory(j.original.metadata.trajectory);next.metadata.frameIndex=j.original.metadata.frameIndex||0;next.metadata.trajectory[next.metadata.frameIndex]=updated[0];
       }else{
         const requestedIndex=ds?0:Number.isInteger(targetIndex)?targetIndex:j.scope==='all'?j.original.metadata.frameIndex||0:0;
-        const index=Math.max(0,Math.min(updated.length-1,requestedIndex));
+        const mappedIndex=!ds&&!Number.isInteger(targetIndex)&&r.nodeIds?.length>j.frames.length
+          ?r.nodeIds.indexOf(inputNodeId(j,requestedIndex)):-1;
+        const index=mappedIndex>=0?mappedIndex:Math.max(0,Math.min(updated.length-1,requestedIndex));
         next=MV.Model.createState(updated[index]);if(updated.length>1){next.metadata.trajectory=updated;next.metadata.frameIndex=index;}
       }
       if(j.original.metadata.measurements)next.metadata.measurements=JSON.parse(JSON.stringify(j.original.metadata.measurements));
@@ -840,6 +884,8 @@
     if(sourceSettings&&sourceSettings.mode===mode){
       if(mode==='lup'){$('stringVariant').value=sourceSettings.lup?.climbing===false?'plain':'ci';syncEndpointMode();}
       restorePathOptimizer(sourceSettings);
+      $('engineCIFmax').value=sourceSettings.ciFmax??'';
+      if(sourceSettings.fmax!=null)$('engineFmax').value=sourceSettings.fmax;
       if(sourceSettings.maxMove!=null)$('engineMove').value=sourceSettings.maxMove;
     }
     message(`構造列を${modeText[mode]}入力に設定しました。電荷・多重度と緩和条件を確認して実行してください。AFIRの人工力は加えません。`);
@@ -965,7 +1011,11 @@
     $('stringVariant').value=data.lup?.climbing===false?'plain':'ci';
     const mode=data.mode==='afir'?'optimize':data.mode;pendingMethod=null;$('engineMode').value=mode;settings();$('engineScope').value=pathModes.includes(mode)||mode==='dsafir'?'all':'current';
     for(const [key,id] of Object.entries({charge:'engineCharge',multiplicity:'engineMultiplicity',maxSteps:'engineSteps',fmax:'engineFmax',spring:'engineSpring',maxMove:'engineMove',climbAfter:'engineClimb',trustRadius:'engineTrust'}))if(data[key]!=null)$(id).value=data[key];
-    if(climbingModes.includes(mode)){$('engineEndpointMode').value=data.endpointMode??'fixed';syncEndpointMode();}
+    if(climbingModes.includes(mode)){
+      $('engineCIFmax').value=data.ciFmax??'';
+      $('engineEndpointMode').value=data.endpointMode??'fixed';
+      syncEndpointMode();
+    }
     // Stored job coordinates already contain the chosen winding.
     $('engineUnwrapPath').checked=false;
     restorePathOptimizer(data);

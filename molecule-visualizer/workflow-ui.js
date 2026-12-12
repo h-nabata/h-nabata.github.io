@@ -22,7 +22,7 @@
   if(mode==='vibrations'){data.vibrations=clone(conditions.vibrations);if(base.cell?.pbc.some(Boolean)&&conditions.gammaThermo)data.vibrations.harmonicThermo=clone(conditions.gammaThermo);}
   if(mode==='vibrations'&&base.thermochemistry)data.thermochemistry=clone(base.thermochemistry);
   if(mode==='irc'){data.irc=clone(conditions.irc);if(base.cell?.pbc.some(Boolean))data.irc.imaginaryThreshold=conditions.vibrations.imaginaryThreshold;}
-  if(['cineb','lup'].includes(mode))for(const key of ['pathSymmetry','endpointMode','spring','climbAfter','optimizer','lup','adaptiveNEB','pathSplit','nodeIds'])if(base[key]!=null)data[key]=clone(base[key]);
+  if(['cineb','lup'].includes(mode))for(const key of ['pathSymmetry','endpointMode','spring','climbAfter','ciFmax','optimizer','lup','adaptiveNEB','pathSplit','nodeIds'])if(base[key]!=null)data[key]=clone(base[key]);
   return data;
  }
  function frames(data,base){return data.images.map(p=>{const s=M.Model.createState(M.Periodic.snapshot(base));s.atoms.forEach((a,i)=>{[a.x,a.y,a.z]=p[i];});s.metadata.cell=data.cell||null;return M.Periodic.snapshot(s);});}
