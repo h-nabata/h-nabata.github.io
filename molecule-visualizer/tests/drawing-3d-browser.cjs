@@ -85,7 +85,7 @@ function checkLactate(state) {
   const [u, v, w] = vectors;
   const determinant = u[0] * (v[1] * w[2] - v[2] * w[1])
     - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]);
-  assert.ok(determinant < -0.1, 'UFF coordinates must be nonplanar and retain the input stereocenter');
+  assert.ok(determinant < -0.1, 'Force-field coordinates must be nonplanar and retain the input stereocenter');
 }
 
 function checkPyridine(state) {
@@ -162,15 +162,51 @@ async function rejectAlteredBondOrder(browser) {
       drawing.bonds[0].order = 1;
       return { wrongProduct: IO.stateToMolText(drawing, 'V2000'), before: IO.stateToProjectText(App.getState()) };
     });
+    await page.evaluate(() => MoleculeVisualizer.DrawingGeneration.releaseIdleWorker());
     await page.route(/\/chem-worker\.js\?/, route => route.fulfill({
       contentType: 'application/javascript',
-      body: `self.onmessage = () => self.postMessage({result: ${JSON.stringify(wrongProduct)}});`
+      body: `self.onmessage = ({data}) => self.postMessage({id:data.id, result: ${JSON.stringify(wrongProduct)}});`
     }));
     await page.locator('#chemTo3D').click();
     await page.waitForFunction(() => !document.querySelector('#chemDialog').open || document.querySelector('#chemMessage').classList.contains('error'));
     assert.equal(await page.locator('#chemDialog').evaluate(dialog => dialog.open), true);
     assert.match(await page.locator('#chemMessage').textContent(), /元の原子や結合を確認できない/);
     assert.equal(await page.evaluate(() => MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState())), before);
+  } finally {
+    await page.close();
+  }
+}
+
+async function reuseCoordinates(browser) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 950 } });
+  let workers = 0;
+  page.on('worker', worker => { if (worker.url().includes('/chem-worker.js')) workers++; });
+  try {
+    await page.goto(url);
+    async function fromSmiles(text, reuse) {
+      await clickWorkspaceCommand(page, '#btnKetcher');
+      await page.fill('#smilesText', text);
+      await page.locator('#chem3DReuse').setChecked(reuse);
+      await page.click('#chemSmilesTo3D');
+      await page.waitForFunction(() => !document.querySelector('#chemDialog').open ||
+        document.querySelector('#chemMessage').classList.contains('error'));
+      assert.equal(await page.locator('#chemDialog').evaluate(e => e.open), false,
+        await page.textContent('#chemMessage'));
+      return page.evaluate(() => {
+        const { atoms, metadata } = MoleculeVisualizer.App.getState();
+        return { xyz: atoms.map(a => [a.x, a.y, a.z]), ...metadata.generation3D };
+      });
+    }
+    const first = await fromSmiles('CCO', true);
+    assert.equal(first.forceField, 'MMFF94');
+    assert.equal(first.xyz.length, 9);
+    const same = await fromSmiles('CCO', true);
+    assert.equal(same.reused, true);
+    assert.deepEqual(same.xyz, first.xyz);
+    const changed = await fromSmiles('COC', true);
+    assert.ok(!changed.reused, 'same formula but a different structure');
+    assert.ok(!(await fromSmiles('CCO', false)).reused, 'explicit regeneration bypasses cache');
+    assert.equal(workers, 1, 'warm WASM instance shared between conversions');
   } finally {
     await page.close();
   }
@@ -191,6 +227,7 @@ async function run() {
       checkSulfonicAcid(await generate(browser, editor, 'CCS(=O)(=O)O'));
     }
     await rejectAlteredBondOrder(browser);
+    await reuseCoordinates(browser);
     console.log('Local 3D generation preserves isotope, charge, atom maps and tetrahedral configuration from both editors and direct SMILES.');
     console.log('Ketcher pyridine 3D generation produces closed-shell C5H5N.');
     console.log('Both editors generate neutral ethanesulfonic acid C2H6O3S with its O–H bond.');

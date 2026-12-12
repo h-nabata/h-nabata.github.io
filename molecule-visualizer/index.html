@@ -28,10 +28,11 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./ir-spectrum.css?v=20261202">
 <script defer src="./renderer3dmol.js?v=selection-20261212"></script>
 <script defer src="./ui.js?v=selection-20261212"></script>
-<script defer src="./drawing-editors.js?v=integrity-20261202"></script>
-<script defer src="./drawing-transfer.js?v=integrity-20261202"></script>
-<script defer src="./studio.js?v=integrity-20261202b"></script>
-<script defer src="./advanced.js?v=selection-20261212"></script>
+<script defer src="./drawing-editors.js?v=conformer-20261212"></script>
+<script defer src="./drawing-transfer.js?v=conformer-20261212"></script>
+<script defer src="./drawing-generation.js?v=conformer-20261212"></script>
+<script defer src="./studio.js?v=conformer-20261212"></script>
+<script defer src="./advanced.js?v=conformer-20261212"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./solvent-ui.js?v=structure-tools-20261202"></script>
 <script defer src="./polymer-ui.js?v=20261202"></script>
@@ -56,7 +57,7 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./calculation-panel.css?v=workspace-20261202">
 <script defer src="./calculation-panel.js?v=ensembles-59"></script>
 <script defer src="./md-ui.js?v=periodic-124"></script>
-<script defer src="./engine-ui.js?v=optimizer-20261212"></script>
+<script defer src="./engine-ui.js?v=conformer-20261212"></script>
 <script defer src="./vibration-import.js?v=20261202"></script>
 <script defer src="./vibration-ui.js?v=visual-analysis-20261202"></script>
 <script defer src="./ir-spectrum.js?v=20261202"></script>
@@ -110,7 +111,7 @@ title: 分子構造エディタ | Molecule Studio
           <section class="mv-sample-picker" aria-labelledby="complexSampleLabel">
             <label for="complexSample" id="complexSampleLabel">SMILESから生成する構造例</label>
             <div class="mv-sample-picker-row"><select id="complexSample"></select><button class="mv-btn" id="loadComplexSample">3Dに変換</button></div>
-            <p class="mv-small">水素を含む構造をUFFで生成します。初回は数秒〜数十秒かかることがあります。</p>
+            <p class="mv-small">水素を含む構造をMMFF94またはUFFで生成します。初回は数秒〜数十秒かかることがあります。</p>
           </section>
         </div>
       </details>
@@ -721,7 +722,7 @@ H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="al
   <details class="mv-help"><summary>詳しい説明</summary><p class="mv-afir-note">環内の結合、動かす原子団が周期境界をまたぐ場合、結合軸が定義できない場合は座標を変更せず理由を表示します。距離を0.1 Å以下に縮める操作も行いません。macOSではCtrlの代わりに⌘も使用できます。</p></details>
   <h3>結晶面を作り、下層を固定する</h3><p>3方向周期の結晶を開き、「座標・セル」→「周期セル・スーパーセル」で面指数と厚さを入力し、「スラブを作成」を押します。厚さは指定面に垂直な格子周期の数です。1周期に複数の原子層が含まれる場合があります。外側の原子からセル端まで、上下に指定幅の真空を確保します。面内を広げる場合は、作成後にスーパーセルの反復数を例えば 2 2 1 にします。</p>
 <p>XZまたはYZで側面を表示し、「原子固定」→「矩形で原子を選ぶ」で下層をドラッグします。矩形は画面上の原子中心を基準に、奥に重なった原子もまとめて選びます。「選択原子を追加」で固定番号を確認します。結合・固定条件・セルをまとめて保存するにはプロジェクトJSONを使います。</p>
-<h3>その他の操作</h3><ul><li><b>選択：</b>クリック／タップで原子を選択。原子上の右クリックで現在の選択へ追加し、選択済みの原子を右クリックするとその原子だけ解除します。Shift・Ctrl・⌘ または「複数選択」で追加選択。</li><li><b>回転：</b>選択モードで左ドラッグすると全方向へ自由回転します。ドラッグの移動量に応じて360度を超えて回し続けられます。画面のどこでも同じ感度で回転します。原子の上からでも座標は変わりません。Shift＋左ドラッグは左右の移動量でロールし、カメラ位置と注視方向を保持します。</li><li><b>表示の移動：</b>中ボタンドラッグ。タッチでは2本指で移動・ピンチで拡大縮小。</li><li><b>原子移動：</b>モードを切り替えて原子をドラッグ。選択した原子を一緒に移動。Zキーで世界座標のZ方向に拘束。</li><li><b>範囲選択：</b>右ドラッグ、または専用モードでドラッグすると、囲んだ原子を現在の選択へ追加します。</li><li><b>原子団の操作：</b>Alt＋左ドラッグで平行移動、Alt＋右ドラッグで重心まわりに回転。選択中は選択原子群、未選択なら開始位置の原子・結合につながる部分が対象です。未選択で空白から開始した場合は動きません。座標の変更はUndoで復元できます。</li><li><b>キー操作（描画領域にフォーカス時）：</b>V 選択、M 移動、B 選択原子同士の結合をすべて削除、Shift+B 選択原子同士の未接続ペアすべてに結合を生成（2原子以上。次数・種類は「結合」の設定を使用、距離による制限なし、既存結合は保持、一度の生成は10000本まで。未選択・1原子でBは結合モード）、R 全体表示、E 隣接選択、W 分子選択、Delete 削除、Ctrl / ⌘ Z 元に戻す。</li><li><b>追加操作：</b>ダブルクリックで分子を選択。X / Y / Zで移動方向を拘束。矢印で0.01 Å（Shiftで0.1 Å）移動、PageUp / DownでZ移動。選択原子団の回転は「測定・移動」から。</li><li><b>周期系：</b>セルの3ベクトル・周期方向・スーパーセルを編集できます。選択2原子の最小像距離はセル欄、通常の距離・角度は表示座標を使います。結合推定は最小像距離に基づきます。短いセルでは結合距離内の周期像も描画します。同一原子の周期像への結合は対象外です。</li><li><b>2D / 3D：</b>KetcherまたはReShikiで作図し、「描画中の構造を3Dビューに反映」を押します。「SMILES → 3D / XYZ」から分子のSMILESを直接読み込むこともできます。水素を補い、UFFで初期配座を作成して、分子ビューと座標欄に反映します。</li><li><b>構造を整える：</b>現在の結合を保ったまま、結合距離・角度・近接反発を概略調整します。最大500原子、H/B/C/N/O/F/Si/P/S/Cl/Br/Iに対応。周期系はセルを固定します。中止とUndoが可能です。XYZから推定した結合次数は事前に確認してください。立体配置や二面角を固定する機能はないため、大きな変形後は形状を確認してください。</li><li><b>原子団のコピー：</b>原子を選択し、分子ビュー上の「原子団をコピー」「原子団を貼付」を使います。分子ビューにフォーカスがあるときは Ctrl / ⌘ C・V も使えます。内部の結合・形式電荷・同位体を保持し、貼付後は選択原子をドラッグして移動できます。既存構造とは自動で結合しません。別の構造にも貼付可能です。構造列では表示中のフレームを編集します。MOL / XYZの1構造も貼付可能。ブラウザがクリップボードへのアクセスを許可しない場合、ボタンはページ内のコピーを使います。</li><li><b>データ：</b>ファイルを画面へドロップ可能。編集内容はこのブラウザに自動保存されます。プロジェクト保存で結合種類・表示設定も保持できます。</li></ul><div class="mv-row mv-end"><button class="mv-btn" data-close="helpDialog">閉じる</button></div></dialog>
+<h3>その他の操作</h3><ul><li><b>選択：</b>クリック／タップで原子を選択。原子上の右クリックで現在の選択へ追加し、選択済みの原子を右クリックするとその原子だけ解除します。Shift・Ctrl・⌘ または「複数選択」で追加選択。</li><li><b>回転：</b>選択モードで左ドラッグすると全方向へ自由回転します。ドラッグの移動量に応じて360度を超えて回し続けられます。画面のどこでも同じ感度で回転します。原子の上からでも座標は変わりません。Shift＋左ドラッグは左右の移動量でロールし、カメラ位置と注視方向を保持します。</li><li><b>表示の移動：</b>中ボタンドラッグ。タッチでは2本指で移動・ピンチで拡大縮小。</li><li><b>原子移動：</b>モードを切り替えて原子をドラッグ。選択した原子を一緒に移動。Zキーで世界座標のZ方向に拘束。</li><li><b>範囲選択：</b>右ドラッグ、または専用モードでドラッグすると、囲んだ原子を現在の選択へ追加します。</li><li><b>原子団の操作：</b>Alt＋左ドラッグで平行移動、Alt＋右ドラッグで重心まわりに回転。選択中は選択原子群、未選択なら開始位置の原子・結合につながる部分が対象です。未選択で空白から開始した場合は動きません。座標の変更はUndoで復元できます。</li><li><b>キー操作（描画領域にフォーカス時）：</b>V 選択、M 移動、B 選択原子同士の結合をすべて削除、Shift+B 選択原子同士の未接続ペアすべてに結合を生成（2原子以上。次数・種類は「結合」の設定を使用、距離による制限なし、既存結合は保持、一度の生成は10000本まで。未選択・1原子でBは結合モード）、R 全体表示、E 隣接選択、W 分子選択、Delete 削除、Ctrl / ⌘ Z 元に戻す。</li><li><b>追加操作：</b>ダブルクリックで分子を選択。X / Y / Zで移動方向を拘束。矢印で0.01 Å（Shiftで0.1 Å）移動、PageUp / DownでZ移動。選択原子団の回転は「測定・移動」から。</li><li><b>周期系：</b>セルの3ベクトル・周期方向・スーパーセルを編集できます。選択2原子の最小像距離はセル欄、通常の距離・角度は表示座標を使います。結合推定は最小像距離に基づきます。短いセルでは結合距離内の周期像も描画します。同一原子の周期像への結合は対象外です。</li><li><b>2D / 3D：</b>KetcherまたはReShikiで作図し、「描画中の構造を3Dビューに反映」を押します。「SMILES → 3D / XYZ」から分子のSMILESを直接読み込むこともできます。水素を補い、MMFF94またはUFFで初期配座を作成して、分子ビューと座標欄に反映します。RDKitを導入したローカルエンジンに接続すると、複数配座の比較も選べます。</li><li><b>構造を整える：</b>現在の結合を保ったまま、結合距離・角度・近接反発を概略調整します。最大500原子、H/B/C/N/O/F/Si/P/S/Cl/Br/Iに対応。周期系はセルを固定します。中止とUndoが可能です。XYZから推定した結合次数は事前に確認してください。立体配置や二面角を固定する機能はないため、大きな変形後は形状を確認してください。</li><li><b>原子団のコピー：</b>原子を選択し、分子ビュー上の「原子団をコピー」「原子団を貼付」を使います。分子ビューにフォーカスがあるときは Ctrl / ⌘ C・V も使えます。内部の結合・形式電荷・同位体を保持し、貼付後は選択原子をドラッグして移動できます。既存構造とは自動で結合しません。別の構造にも貼付可能です。構造列では表示中のフレームを編集します。MOL / XYZの1構造も貼付可能。ブラウザがクリップボードへのアクセスを許可しない場合、ボタンはページ内のコピーを使います。</li><li><b>データ：</b>ファイルを画面へドロップ可能。編集内容はこのブラウザに自動保存されます。プロジェクト保存で結合種類・表示設定も保持できます。</li></ul><div class="mv-row mv-end"><button class="mv-btn" data-close="helpDialog">閉じる</button></div></dialog>
 <dialog id="fragDialog">
     <form method="dialog">
       <h3>原子団（XYZ）を追加</h3>
@@ -805,20 +806,30 @@ H 1.0 0 0
   <div class="mv-row mv-drawing-files" role="group" aria-label="描画エディタの切り替え">
     <label for="chemEditorChoice">描画エディタ</label>
     <select id="chemEditorChoice"><option value="ketcher">Ketcher</option><option value="reshiki">ReShiki</option></select>
-    <span class="mv-small">切り替えると、表示中の構造式を引き継ぎます。</span>
+    <button id="chemEditorSwap" type="button" class="mv-btn">ReShikiで続きを編集</button>
+    <span class="mv-small" id="chemTransferStatus">切り替え時に構造式を引き継ぎます。</span>
     <a class="mv-small" href="./vendor/reshiki/LICENSES.html" target="_blank" rel="noopener">ReShikiのライセンスとデータ</a>
   </div>
   <div class="mv-row" role="group" aria-label="作図と3D座標">
     <button class="mv-btn" id="chemFrom3D">現在の3D構造を読み込む</button>
     <button class="mv-btn" id="chemLayout">2D配置を整える</button>
-    <button class="mv-btn primary" id="chemTo3D" title="描画中の分子に水素を補い、UFFで初期3D座標を生成します。">描画中の構造を3Dビューに反映</button>
+    <label for="chem3DMethod">3D生成</label>
+    <select id="chem3DMethod" aria-describedby="chem3DHint">
+      <option value="browser">ブラウザ内で生成</option>
+      <option value="rdkit" disabled>ローカルRDKitで配座探索</option>
+    </select>
+    <label id="chem3DReuseLabel" class="mv-check"><input type="checkbox" id="chem3DReuse" checked>同じ入力の3D構造を再利用</label>
+    <label id="chem3DCountLabel" hidden>配座数<input class="mv-num" type="number" id="chem3DCount" value="8" min="1" max="32" step="1"></label>
+    <button class="mv-btn primary" id="chemTo3D" title="表示中のエディタから構造式を読み取り、水素を補って初期3D座標を生成します。">描画中の構造を3Dビューに反映</button>
     <button class="mv-btn" id="chemCancel" disabled>生成を中止</button>
   </div>
+  <small id="chem3DHint" class="mv-small"></small>
   <div class="mv-row mv-drawing-files" role="group" aria-label="2D図の読み込みと保存">
-    <label for="chemDrawingEngine">変換・出力</label>
+    <label for="chemDrawingEngine">CDXML・画像の変換</label>
     <select id="chemDrawingEngine"><option value="ketcher">編集中のエディタ</option><option value="reshiki" disabled>ReShiki（ローカル実行ファイル）</option></select>
-    <button type="button" class="mv-btn" id="chemPickCdxml">CDXMLを開く</button>
-    <input type="file" id="chemOpenCdxml" accept=".cdxml" hidden>
+    <button type="button" class="mv-btn" id="chemPickCdxml">図を開く</button>
+    <button type="button" class="mv-btn" id="chemSaveNative">KETを保存</button>
+    <input type="file" id="chemOpenCdxml" accept=".cdxml,.mol,.rxn,.ket,.rsk" hidden>
     <button type="button" class="mv-btn" id="chemSaveCdxml">CDXMLを保存</button>
     <button type="button" class="mv-btn" id="chemSaveMol">MOLを保存</button>
     <button type="button" class="mv-btn" id="chemSaveSvg">SVG画像を保存</button>
@@ -831,7 +842,7 @@ H 1.0 0 0
   <p id="chemMessage" role="status" aria-live="polite"></p>
   <iframe id="ketcherFrame" title="Ketcher 分子構造描画エディタ" allow="clipboard-read; clipboard-write"></iframe>
   <div id="reshikiEditorHost" role="region" aria-label="ReShiki 分子構造描画エディタ" tabindex="0" hidden><div id="reshikiEditorMount"></div></div>
-  <label for="smilesText">SMILES</label>
+  <label for="smilesText">SMILES（描画とは独立した入力欄）</label>
   <textarea id="smilesText" rows="2" placeholder="例: CC(=O)Oc1ccccc1C(=O)O" spellcheck="false"></textarea>
   <div class="mv-row"><button class="mv-btn primary" id="chemSmilesTo3D">SMILES → 3D / XYZ</button><button class="mv-btn" id="chemReadSmiles">SMILESを描画</button><button class="mv-btn" id="chemSmiles">描画からSMILESを取得</button><button class="mv-btn" id="chemSaveSmiles">SMILESを保存</button></div>
 </dialog>
@@ -1125,7 +1136,7 @@ H -0.3 1.0 0"></textarea>
     <label>接続トークン<input id="engineToken" type="password" autocomplete="off" spellcheck="false"></label>
   </div><div class="mv-row"><button class="mv-btn" id="engineConnect">接続を確認</button><span id="engineConnected" class="mv-small">未接続</span></div></fieldset>
   <details class="mv-engine-setup"><summary>初回のセットアップ・計算エンジンの選択</summary>
-    <p><a href="./local-engine/bridge.py?v=1.25.0&amp;rev=optimizer-20261212" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
+    <p><a href="./local-engine/bridge.py?v=1.26.0&amp;rev=conformer-20261212" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
     <p><a href="./PERIODIC.md" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
     <ul>
       <li><strong>tblite</strong>：GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBを利用します。非周期系と3方向周期系に対応します。3方向周期のセルではNPTも実行できます。面内だけを周期的にする表面には、部分周期に対応するエンジンを選んでください。</li>

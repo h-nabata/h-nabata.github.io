@@ -41,7 +41,7 @@ from ase.optimize import BFGS, FIRE, LBFGS
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.25.0'
+VERSION = '1.26.0'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
@@ -56,6 +56,11 @@ FORMCHK_TIMEOUT = 30
 MAX_DRAWING_INPUT = 4 * 1024 * 1024
 MAX_DRAWING_OUTPUT = 16 * 1024 * 1024
 RESHIKI_TIMEOUT = 30
+DRAWING_3D_TIMEOUT = 45
+DRAWING_3D_MAX_BYTES = 256 * 1024
+DRAWING_3D_MAX_ATOMS = 256
+DRAWING_3D_MAX_CONFORMERS = 32
+DRAWING_3D_SEED = 82761
 DRAWING_CONVERSIONS = {'mol': ('cdxml', 'svg', 'png', 'pdf'), 'cdxml': ('mol',)}
 DRAWING_SIGNATURES = {'png': b'\x89PNG\r\n\x1a\n', 'pdf': b'%PDF-'}
 MODES = ('evaluate', 'optimize', 'perpendicular', 'neb', 'cineb', 'lup', 'afir', 'dsafir', 'ts', 'vibrations', 'irc', 'scan', 'md')
@@ -6024,14 +6029,244 @@ def convert_drawing(binary, source, source_format, target_format, cancelled):
     raise ValueError('ReShikiの変換結果が指定した形式と一致しません。')
 
 
+@lru_cache(maxsize=1)
+def drawing_3d_available():
+    try:
+        rdkit_packages()
+        from rdkit.Chem.rdDistGeom import ETKDGv3
+        return callable(ETKDGv3)
+    except (ImportError, OSError, ValueError):
+        return False
+
+
+def drawing_3d_request(data):
+    if (not isinstance(data, dict) or set(data)-{'mol', 'smiles', 'conformers'}
+            or ('mol' in data) == ('smiles' in data)):
+        raise ValueError('MOLまたはSMILESを1つ指定してください。')
+    count = data.get('conformers', 8)
+    if type(count) is not int or not 1 <= count <= DRAWING_3D_MAX_CONFORMERS:
+        raise ValueError('配座数は1〜32の整数で指定してください。')
+    kind = 'mol' if 'mol' in data else 'smiles'
+    source = data[kind]
+    if not isinstance(source, str) or not source.strip() or '\x00' in source:
+        raise ValueError('空でないMOLまたはSMILESが必要です。')
+    if kind == 'smiles':
+        source = source.strip()
+        if len(source.encode()) > 8192 or re.search(r'[\s|>]', source):
+            raise ValueError('分子名や拡張情報を含まない8 KiB以下のSMILESを指定してください。')
+    else:
+        if len(source.encode()) > DRAWING_3D_MAX_BYTES:
+            raise OverflowError('MOLは256 KiB以下にしてください。')
+        source = source.removeprefix('\ufeff').replace('\r\n', '\n').replace('\r', '\n').rstrip()+'\n'
+        lines = source.splitlines()
+        if (len(lines) < 5 or not re.fullmatch(r'M[ \t]+END', lines[-1])
+                or re.search(r'^(?:M[ \t]+END\b|\$\$\$\$)', '\n'.join(lines[:-1]), re.M)):
+            raise ValueError('1構造のMOL V2000またはV3000を指定してください。')
+        # Check declared sizes before passing the connection table to native code.
+        if lines[3].rstrip().endswith('V3000'):
+            counts = re.findall(r'^M[ \t]+V30[ \t]+COUNTS[ \t]+(\d{1,6})[ \t]+(\d{1,6})\b', source, re.M)
+            if len(counts) != 1:
+                raise ValueError('V3000のCOUNTS行が不正です。')
+            atoms, bonds = map(int, counts[0])
+        elif lines[3].rstrip().endswith('V2000') and re.fullmatch(r'[ 0-9]{6}', lines[3][:6]):
+            atoms, bonds = int(lines[3][:3]), int(lines[3][3:6])
+        else:
+            raise ValueError('MOL V2000またはV3000の原子数と結合数を確認してください。')
+        if not 1 <= atoms <= DRAWING_3D_MAX_ATOMS or bonds > 4*atoms:
+            raise ValueError('水素を含めて256原子以下の分子を指定し、結合数を確認してください。')
+    return {kind:source, 'conformers':count}
+
+
+class Drawing3DError(ValueError):
+    """Safe, user-facing diagnostic. Do not expose native exceptions or input."""
+
+
+def drawing_3d_molecule(chem, data):
+    if 'mol' in data:
+        molecule = chem.MolFromMolBlock(data['mol'], sanitize=False, removeHs=False, strictParsing=True)
+    else:
+        params = chem.SmilesParserParams()
+        params.parseName = params.allowCXSMILES = params.sanitize = params.removeHs = False
+        molecule = chem.MolFromSmiles(data['smiles'], params)
+    if molecule is None or molecule.GetNumAtoms() == 0:
+        raise Drawing3DError('分子を読み取れません。元素、結合、立体指定を確認してください。')
+    if molecule.GetNumAtoms() > DRAWING_3D_MAX_ATOMS:
+        raise Drawing3DError('水素を含めて256原子以下の分子を指定してください。')
+    if len(chem.GetMolFrags(molecule)) != 1:
+        raise Drawing3DError('分離した成分を含んでいます。3Dにする分子を1つ選んでください。')
+    types = (chem.BondType.SINGLE, chem.BondType.DOUBLE, chem.BondType.TRIPLE, chem.BondType.AROMATIC)
+    if (chem.GetMolSubstanceGroups(molecule)
+            or any(a.HasQuery() or not a.GetAtomicNum() for a in molecule.GetAtoms())
+            or any(b.HasQuery() or b.GetBondType() not in types for b in molecule.GetBonds())):
+        raise Drawing3DError('クエリや略記を展開し、元素と共有結合が確定した分子を指定してください。')
+    if chem.SanitizeMol(molecule, catchErrors=True) != chem.SanitizeFlags.SANITIZE_NONE:
+        raise Drawing3DError('分子の原子価、形式電荷、芳香族結合を確認してください。')
+    if any(a.GetNumRadicalElectrons() for a in molecule.GetAtoms()):
+        raise Drawing3DError('この3D生成法ではラジカルを扱えません。')
+    # Preserve input atom order, including explicit H and isotopes. New hydrogens
+    # are appended only after interpreting wedges and double-bond geometry.
+    chem.AssignStereochemistry(molecule, cleanIt=True, force=True)
+    molecule.RemoveAllConformers()
+    molecule = chem.AddHs(molecule)
+    if not 2 <= molecule.GetNumAtoms() <= DRAWING_3D_MAX_ATOMS:
+        raise Drawing3DError('水素追加後に2〜256原子となる分子を指定してください。')
+    return molecule
+
+
+def drawing_stereo_matches(chem, molecule, conformer):
+    # Compare indexed local tags on the same graph, not CIP strings. Derive
+    # the candidate tags solely from 3D positions, without the input wedges.
+    probe = chem.Mol(molecule, False, conformer)
+    chem.RemoveStereochemistry(probe)
+    chem.AssignStereochemistryFrom3D(probe, confId=conformer, replaceExistingTags=True)
+    chem.AssignStereochemistry(probe, cleanIt=True, force=True)
+    for atom in molecule.GetAtoms():
+        tag = atom.GetChiralTag()
+        if tag != chem.ChiralType.CHI_UNSPECIFIED and tag != probe.GetAtomWithIdx(atom.GetIdx()).GetChiralTag():
+            return False
+    for bond in molecule.GetBonds():
+        tag = bond.GetStereo()
+        if tag not in (chem.BondStereo.STEREONONE, chem.BondStereo.STEREOANY):
+            other = probe.GetBondWithIdx(bond.GetIdx())
+            if tag != other.GetStereo() or list(bond.GetStereoAtoms()) != list(other.GetStereoAtoms()):
+                return False
+    return True
+
+
+def generate_drawing_3d(data):
+    """Seeded ETKDG search with explicit H and verified final stereo."""
+    from rdkit import rdBase
+    from rdkit.Chem import rdDistGeom
+    chem, ff = rdkit_packages()
+    molecule = drawing_3d_molecule(chem, data)
+    params = rdDistGeom.ETKDGv3()
+    params.randomSeed = DRAWING_3D_SEED
+    params.numThreads = 1
+    params.maxIterations = 50
+    params.enforceChirality = True
+    params.useSmallRingTorsions = True
+    params.pruneRmsThresh = .25
+    ids = list(rdDistGeom.EmbedMultipleConfs(molecule, data['conformers'], params))
+    if not ids:
+        params.useRandomCoords = True
+        ids = list(rdDistGeom.EmbedMultipleConfs(molecule, data['conformers'], params))
+    if not ids:
+        raise Drawing3DError('配座を生成できません。環構造や立体指定を確認してください。')
+    # MMFF typing may change the aromaticity model. Keep the source graph
+    # separate and transfer only the optimized coordinates to the output.
+    work = chem.Mol(molecule)
+    if ff.MMFFHasAllMoleculeParams(work):
+        method = 'MMFF94s'
+        results = ff.MMFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=500, mmffVariant=method)
+    elif ff.UFFHasAllMoleculeParams(work):
+        method = 'UFF'
+        results = ff.UFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=500)
+    else:
+        raise Drawing3DError('この分子に必要なMMFF94s・UFFの力場パラメータがありません。')
+    valid = []
+    for index, (status, energy) in zip(ids, results, strict=True):
+        if status not in (0, 1) or not math.isfinite(energy):
+            continue
+        coordinates = work.GetConformer(index).GetPositions()
+        if (not np.isfinite(coordinates).all() or np.max(np.abs(coordinates)) > 1e4
+                or has_atomic_collision(coordinates, threshold=.4)):
+            continue
+        molecule.GetConformer(index).SetPositions(coordinates)
+        if drawing_stereo_matches(chem, molecule, index):
+            valid.append((status, energy, index))
+    if not valid:
+        raise Drawing3DError('入力の立体指定を満たし、原子の重なりがない配座を得られませんでした。')
+    status, energy, selected = min(valid)
+    block = chem.MolToV3KMolBlock(molecule, confId=selected, kekulize=False)
+    return dict(mol=block, method='ETKDGv3', forceField=method, energyKcalMol=float(energy),
+                requested=data['conformers'], embedded=len(ids), converged=sum(s==0 for s,e,i in valid),
+                selectedConverged=status==0, seed=DRAWING_3D_SEED, rdkitVersion=rdBase.rdkitVersion)
+
+
+def drawing_3d_worker(channel):
+    from rdkit import rdBase
+    # Keep the native libraries warm but never cache or log individual drawings.
+    with channel, rdBase.BlockLogs():
+        while True:
+            try:
+                data = channel.recv()
+            except EOFError:
+                return
+            if data is None:
+                return
+            try:
+                result = generate_drawing_3d(data)
+            except Drawing3DError as error:
+                result = {'error':str(error)}
+            except Exception:
+                result = {'error':'RDKitで3D構造を生成できませんでした。結合・立体指定を確認してください。'}
+            channel.send_bytes(json.dumps(result, allow_nan=False).encode())
+            del data, result
+
+
+class Drawing3DService:
+    """At most one isolated conversion, with a hard deadline and idle shutdown."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.process = self.channel = None
+        self.last_used = 0.
+
+    def close(self):
+        if self.channel:
+            self.channel.close()
+            self.channel = None
+        if self.process:
+            if self.process.is_alive():
+                self.process.kill()
+            self.process.join(timeout=1)
+            self.process = None
+
+    def run(self, data, cancelled):
+        deadline = time.monotonic() + DRAWING_3D_TIMEOUT
+        if cancelled.is_set():
+            raise TimeoutError
+        if self.process is None or not self.process.is_alive():
+            self.close()
+            ctx = mp.get_context('spawn')
+            self.channel, child = ctx.Pipe()
+            process = ctx.Process(target=drawing_3d_worker, args=(child,), daemon=True)
+            try:
+                process.start()
+                self.process = process
+            finally:
+                child.close()
+        try:
+            self.channel.send(data)
+            while not cancelled.is_set() and time.monotonic() < deadline:
+                if self.channel.poll(.05):
+                    result = json.loads(self.channel.recv_bytes(MAX_DRAWING_OUTPUT))
+                    self.last_used = time.monotonic()
+                    return result
+            raise TimeoutError
+        except (EOFError, OSError, ValueError):
+            self.close()
+            raise
+
+
 class BridgeServer(ThreadingHTTPServer):
     def __init__(self, address, handler, formchk_binary, reshiki_binary):
         self.formchk_binary = formchk_binary
         self.formchk_lock = threading.Lock()
         self.reshiki_binary = reshiki_binary
         self.reshiki_lock = threading.Lock()
+        self.drawing_3d = Drawing3DService()
         self.utilities_stop = threading.Event()
         super().__init__(address, handler)
+
+    def service_actions(self):
+        super().service_actions()
+        service = self.drawing_3d
+        if service.process and service.lock.acquire(blocking=False):
+            try:
+                if time.monotonic() - service.last_used > 60:
+                    service.close()
+            finally:
+                service.lock.release()
 
     def server_close(self):
         self.utilities_stop.set()
@@ -6039,6 +6274,8 @@ class BridgeServer(ThreadingHTTPServer):
         for lock in (self.formchk_lock, self.reshiki_lock):
             if lock.acquire(timeout=2):
                 lock.release()
+        with self.drawing_3d.lock:
+            self.drawing_3d.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -6114,6 +6351,9 @@ class Handler(BaseHTTPRequestHandler):
                     'method': engine_method(config),
                     'gaussianFormchk': bool(self.server.formchk_binary),
                     'reshikiDrawing': bool(self.server.reshiki_binary),
+                    'drawing3D': drawing_3d_available() and dict(method='ETKDGv3', smiles=True,
+                        maxAtoms=DRAWING_3D_MAX_ATOMS, maxConformers=DRAWING_3D_MAX_CONFORMERS,
+                        maxInputBytes=DRAWING_3D_MAX_BYTES, timeoutSeconds=DRAWING_3D_TIMEOUT),
                     **({'binarySHA256':config['binarySHA256']} if config.get('binarySHA256') else {}),
                     'periodic': config['engine'] in ('tblite', 'uma'), 'maxAtoms': 500, 'maxImages': 100,
                     **({'uma':{'model':config['umaModel'], 'task':config.get('umaTask', 'omol'), 'device':config['umaDevice'],
@@ -6211,6 +6451,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size), parse_constant=lambda v: (_ for _ in ()).throw(ValueError(v)))
             if self.path == '/api/drawings/reshiki':
                 self.serve_reshiki(data)
+            elif self.path == '/api/drawings/3d':
+                self.serve_drawing_3d(data)
             elif self.path == '/api/jobs':
                 checked = validate(data, self.server.config['engine'], uma_task=self.server.config.get('umaTask', 'omol'))
                 self.response(202, self.server.jobs.start(checked))
@@ -6286,6 +6528,30 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, {'text': text})
         finally:
             self.server.formchk_lock.release()
+
+    def serve_drawing_3d(self, data):
+        if not drawing_3d_available():
+            self.response(404, {'error':'3D生成にはbridge.pyのPython環境にRDKitが必要です。'})
+            return
+        try:
+            data = drawing_3d_request(data)
+        except OverflowError as error:
+            self.response(413, {'error':str(error)})
+            return
+        service = self.server.drawing_3d
+        if not service.lock.acquire(blocking=False):
+            self.response(409, {'error':'別の分子の3D構造を生成しています。'})
+            return
+        try:
+            result = service.run(data, self.server.utilities_stop)
+        except TimeoutError:
+            self.response(504, {'error':'3D生成が時間内に完了しませんでした。配座数を減らしてください。'})
+        except (EOFError, OSError):
+            self.response(500, {'error':'RDKitの3D生成処理が停止しました。'})
+        else:
+            self.response(400 if 'error' in result else 200, result)
+        finally:
+            service.lock.release()
 
     def serve_reshiki(self, data):
         if not self.server.reshiki_binary:

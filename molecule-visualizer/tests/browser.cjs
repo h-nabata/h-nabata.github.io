@@ -355,5 +355,5 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   if(prefix==='afir')await page.click('#afirClose');
  }
  await page.screenshot({path:'test-artifacts/mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
- assert.deepEqual(errors,[]);console.log('PASS: periodic cell, supercell undo, trajectory editing, shortcuts, Ketcher SMILES, UFF 3D generation, mobile layout');await browser.close();
+ assert.deepEqual(errors,[]);console.log('PASS: periodic cell, supercell undo, trajectory editing, shortcuts, Ketcher SMILES, Open Babel 3D generation, mobile layout');await browser.close();
 })().catch(error=>{console.error(error);process.exit(1);});

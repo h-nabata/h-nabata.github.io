@@ -64,9 +64,81 @@
     }
   }
 
-  async function checkedMolecule(editor, info) {
+  // ReShiki and Open Babel can write four or more digits into the V2000
+  // map field, shifting INVRET/EXACHG. Accept this extension only when backed by
+  // native document map numbers. Never pass the malformed file to another reader.
+  function normalizedMol(mol, mappings) {
+    if (!mappings.some(value => value > 999)) return mol;
+    const rows = mol.replace(/\r\n?/g,'\n').split('\n');
+    if (!rows[3]?.includes('V2000')) return mol;
+    const count = Number(rows[3].slice(0,3));
+    const allowed = new Set(mappings), expanded = new Map();
+    for (let i=0; i<count; i++) {
+      const row = rows[4+i] || '';
+      const match = row.slice(60).match(/^([1-9]\d{3,5})([ \d-]{6})$/);
+      if (!match || !allowed.has(Number(match[1]))) continue;
+      expanded.set(i,Number(match[1]));
+      rows[4+i] = row.slice(0,60) + '  0' + match[2];
+    }
+    if (!expanded.size) return mol;
+    const state = IO.parseMolToState(rows.join('\n'));
+    for (const [i,map] of expanded) state.atoms[i].mol.map = map;
+    checkMappings([state],mappings);
+    return IO.stateToMolV3000Text(state);
+  }
+
+  function parseGeneratedMol(mol, smiles) {
+    if (!smiles) return IO.parseMolToState(mol);
+    const notation = smiles.trim().split(/\s+/,1)[0];
+    const mappings = [...notation.matchAll(/:(\d+)\]/g)].map(match=>Number(match[1])).filter(n=>n>0);
+    const state = IO.parseMolToState(normalizedMol(mol,mappings));
+    checkMappings([state],mappings);
+    return state;
+  }
+
+  // Indigo uses a data S-group for an aromatic nitrogen carrying one implicit H.
+  // Resolve its Kekulé form in a detached structure. Import only the aromatic
+  // bond orders, retaining the original atom order, coordinates and stereo flags.
+  async function resolveAromaticNH(editor, mol, mappings) {
+    if (!editor.kekuleMol || !mol.includes('MRV_IMPLICIT_H')) return mol;
+    const error = () => Error('芳香族窒素の水素数を確認できません。単結合・二重結合を明示してください。');
+    const text = mol.replace(/\r\n?/g,'\n').replace(/-\nM  V30 /g,'');
+    const block = text.match(/^M  V30 BEGIN SGROUP\n([\s\S]+?)^M  V30 END SGROUP\n/m);
+    if (!block) throw error();
+    const entries = block[1].trimEnd().split('\n');
+    const indices = new Set();
+    for (const entry of entries) {
+      const match = entry.match(/^M  V30 \d+ DAT \d+ ATOMS=\(1 (\d+)\) FIELDNAME=MRV_IMPLICIT_H (?:FIELDDISP="[^"]*" )?FIELDDATA="IMPL_H1"$/);
+      if (!match) throw error();
+      indices.add(Number(match[1]));
+    }
+    const counts = text.match(/^(M  V30 COUNTS \d+ \d+ )(\d+) /m);
+    if (indices.size !== entries.length || Number(counts?.[2]) !== entries.length) throw error();
+    const source = IO.parseMolToState(text.replace(block[0],'').replace(counts[0],counts[1]+'0 '));
+    const alternate = IO.parseMolToState(normalizedMol(await editor.kekuleMol(),mappings));
+    if (source.atoms.length !== alternate.atoms.length ||
+        source.atoms.some((atom,i) => atomLabel(atom) !== atomLabel(alternate.atoms[i])) ||
+        source.bonds.length !== alternate.bonds.length) throw error();
+    const converted = bondsAmong(alternate.atoms,alternate.bonds);
+    for (const [pair,bond] of bondsAmong(source.atoms,source.bonds)) {
+      const other = converted.get(pair);
+      if (!other || bond.type !== other.type) throw error();
+      if (bond.order === 4 && [1,2].includes(other.order)) bond.order = other.order;
+      else if (bond.order !== other.order) throw error();
+    }
+    for (const index of indices) {
+      const atom = source.atoms.find(atom => atom.mol.index === index);
+      if (atom?.element !== 'N' || atom.charge || atom.mol.props.RAD) throw error();
+      const adjacent = source.bonds.filter(bond => bond.atom1===atom.id || bond.atom2===atom.id);
+      if (adjacent.length !== 2 || adjacent.some(bond => bond.order !== 1)) throw error();
+    }
+    return IO.stateToMolV3000Text(source);
+  }
+
+  async function checkedMolecule(editor, info, exportedMol) {
     if (info.reaction) throw Error('反応式からは、3Dにする分子を単独の図として用意してください。');
-    const mol = await editor.save('mol');
+    const raw = normalizedMol(exportedMol ?? await editor.save('mol'), info.mappings);
+    const mol = await resolveAromaticNH(editor, raw, info.mappings);
     const state = IO.parseMolToState(mol);
     checkMappings([state], info.mappings);
     if (!state.atoms.length) throw Error('図に分子がありません。');
@@ -87,6 +159,7 @@
 
   async function prepare(editor, info, format = null) {
     if (info.empty) throw Error('図を描画するか読み込んでください。');
+    const autoFormat = !format;
     if (!format) {
       if (info.simpleReaction) format = 'rxn';
       else if (info.reaction) throw Error('この反応式の矢印や注釈を移せないため、元の描画を保持しました。');
@@ -103,6 +176,10 @@
     }
     if (format === 'mol' && !info.molecules) throw Error('切り替え先で分子構造を確認できませんでした。');
     const record = info.hasAtoms ? { role:'molecule', ...await checkedMolecule(editor,info) } : null;
+    // ReShiki's MOL importer removes ordinary explicit hydrogens. CDXML
+    // preserves the drawn H atoms, but does not carry atom mapping numbers.
+    if (autoFormat && format==='mol' && editor.kekuleMol && !info.mappings.length &&
+        record.state.atoms.some(atom => atom.element==='H' && !atom.mol?.props?.MASS)) format='cdxml';
     if (format === 'mol') return {data:record.mol,format,records:[record],text:''};
 
     const xml = parseCDXML(await editor.save('cdxml'));
@@ -121,16 +198,51 @@
     return IO.stateToMolText({...state,metadata:{...state.metadata,stereoGroups:[]}},'V2000');
   }
 
+  function compactMaps(state) {
+    const labels = [...new Set(state.atoms.map(a=>a.mol?.map).filter(n=>n>0))].sort((a,b)=>a-b);
+    return labels.at(-1)>999 ? labels : null;
+  }
+
   function molForIdentification({mol,state}) {
     // Normalize the two CTAB versions for the pinned Open Babel. It only reads
     // mappings from V2000, so mapped structures require that representation.
     // Relative stereo groups are checked separately.
     try {
+      // The original map numbers remain in recordMetadata and the transfer
+      // file. Use compact labels for this V2000 comparison alone.
+      const labels = compactMaps(state);
+      if (labels) {
+        const rank = new Map(labels.map((label,i)=>[label,i+1]));
+        const atoms = state.atoms.map(a=>a.mol?.map ? {...a,mol:{...a.mol,map:rank.get(a.mol.map)}} : a);
+        return legacyBabelMol({...state,atoms});
+      }
       return legacyBabelMol(state);
     } catch (error) {
       if (state.atoms.some(atom => atom.mol?.map)) throw error;
       return mol;
     }
+  }
+
+  async function mappedSmiles(drawing, identify) {
+    const state = drawing.state;
+    const labels = compactMaps(state);
+    const expected = state.atoms.map(atom=>atom.mol?.map).filter(n=>n>0);
+    const error = () => Error('原子マッピングをSMILESに保持できません。MOL V3000で保存してください。');
+    if (state.metadata.stereoGroups?.some(group=>!group.type.endsWith('STEABS'))) {
+      throw Error('相対立体配置やラセミ体の指定を保つにはMOL V3000で保存してください。');
+    }
+    const result = await identify([molForIdentification(drawing)]);
+    if (!Array.isArray(result) || result.length!==1 || typeof result[0]!=='string' ||
+        !result[0] || /[>\s]/.test(result[0])) throw error();
+    const actual = [];
+    const smiles = result[0].replace(/:(\d+)\]/g, (_,number) => {
+      const map = labels ? labels[Number(number)-1] : Number(number);
+      if (!map) throw error();
+      actual.push(map);
+      return ':'+map+']';
+    });
+    if (sorted(actual)!==sorted(expected)) throw error();
+    return smiles;
   }
 
   function molFor3D({mol,state}) {
@@ -175,6 +287,65 @@
     });
   }
 
+  const difference = (a,b) => [a.x-b.x,a.y-b.y,a.z-b.z];
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+  function handedness(vectors) {
+    const last = vectors[3] || [0,0,0];
+    const [u,v,w] = vectors.slice(0,3).map(p=>p.map((x,i)=>x-last[i]));
+    return dot(cross(u,v),w)/(Math.hypot(...u)*Math.hypot(...v)*Math.hypot(...w));
+  }
+
+  function alkeneSide(a,b,c,d) {
+    const axis = difference(c,b);
+    const u = cross(axis,difference(a,b)), v = cross(axis,difference(d,c));
+    return dot(u,v)/(Math.hypot(...u)*Math.hypot(...v));
+  }
+
+  function check3DStereo(source, reference) {
+    const index = new Map(source.atoms.map((atom,i)=>[atom.id,i]));
+    const neighbors = source.atoms.map(()=>[]);
+    for (const bond of source.bonds) {
+      const i = index.get(bond.atom1), j = index.get(bond.atom2);
+      const cfg = Number(bond.mol?.props?.CFG);
+      const wedge = bond.order===1 && (cfg===1 || cfg===3) ? (cfg===1 ? 1 : -1) : 0;
+      // CTfile wedges have their narrow end at the first atom.
+      neighbors[i].push({j,bond,wedge});
+      neighbors[j].push({j:i,bond,wedge:0});
+    }
+    for (const [i,links] of neighbors.entries()) {
+      if ((links.length!==3 && links.length!==4) || !links.some(link=>link.wedge)) continue;
+      const initial = links.map(({j})=>difference(source.atoms[j],source.atoms[i]));
+      if (initial.every(v=>Math.abs(v[2])<1e-6)) {
+        for (const [k,v] of initial.entries()) v[2]=links[k].wedge*Math.hypot(v[0],v[1]);
+      }
+      // For a fourth implicit ligand the origin has the same sign as the
+      // missing vertex, provided that the center lies inside its tetrahedron.
+      const expected = handedness(initial);
+      const actual = handedness(links.map(({j})=>difference(reference[j],reference[i])));
+      if (!(Math.abs(expected)>1e-6 && Math.abs(actual)>1e-6 && expected*actual>0)) {
+        throw Error(`原子${i+1}のくさび結合と生成後の立体配置が一致しないか、配置を判定できません。元の構造を保持しました。`);
+      }
+    }
+    for (const bond of source.bonds) {
+      if (bond.order!==2 || Number(bond.mol?.props?.CFG)===2) continue;
+      const b=index.get(bond.atom1), c=index.get(bond.atom2);
+      if (source.atoms[b].element!=='C' || source.atoms[c].element!=='C') continue;
+      // Compare the same numbered substituents rather than assigning CIP
+      // labels. Exclude terminal CH2 groups, cumulated and unspecified bonds.
+      const left=neighbors[b].filter(link=>link.bond!==bond),right=neighbors[c].filter(link=>link.bond!==bond);
+      if (!left.length || !right.length || [...left,...right].some(({bond})=>
+          bond.order!==1 || Number(bond.mol?.props?.CFG)===2)) continue;
+      const a=left[0].j, d=right[0].j;
+      const side = atoms=>alkeneSide(atoms[a],atoms[b],atoms[c],atoms[d]);
+      const expected=side(source.atoms), actual=side(reference);
+      if (Math.abs(expected)>.5 && !(Math.abs(actual)>.5 && expected*actual>0)) {
+        throw Error(`原子${b+1}と${c+1}の二重結合の両側で置換基の向きが変化したか、配置を判定できません。元の構造を保持しました。`);
+      }
+    }
+  }
+
   function keep3DMetadata(source, target) {
     const n = source.atoms.length;
     const reference = target.atoms.slice(0,n);
@@ -182,6 +353,7 @@
         target.atoms.slice(n).some(atom=>chemicalLabel(atom) !== 'H:0:0:0') || !preservesBonds(source,target,reference)) {
       throw Error('3D生成後に元の原子や結合を確認できないため、構造を適用しませんでした。');
     }
+    check3DStereo(source,reference);
     const groups = source.metadata.stereoGroups ?? [];
     if (!groups.length && !source.atoms.some(atom => atom.mol?.map)) return;
     const targetIds = new Map();
@@ -194,5 +366,5 @@
     if (groups.length || reference.some(atom=>atom.mol.map>999)) target.metadata.molVersion='V3000';
   }
 
-  MV.DrawingTransfer = {parseCDXML,serializeCDXML,checkedMolecule,prepare,equivalent,molFor3D,keep3DMetadata};
+  MV.DrawingTransfer = {parseCDXML,serializeCDXML,checkedMolecule,mappedSmiles,parseGeneratedMol,prepare,equivalent,molFor3D,keep3DMetadata};
 })(window);
