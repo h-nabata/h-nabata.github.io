@@ -23,6 +23,7 @@ from pathlib import Path
 import queue
 import re
 import secrets
+import selectors
 import shutil
 import subprocess
 import tempfile
@@ -41,7 +42,7 @@ from ase.optimize import BFGS, FIRE, LBFGS
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.26.1'
+VERSION = '1.27.0'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
@@ -100,7 +101,7 @@ def check_tblite_pbc(cell):
 
 def validate(data, engine, *, uma_task='omol'):
     allowed = {'symbols', 'images', 'cell', 'charge', 'multiplicity', 'mode', 'md',
-               'maxSteps', 'fmax', 'spring', 'maxMove', 'climbAfter', 'atomIds', 'afir', 'dsafir', 'livePreview',
+               'maxSteps', 'fmax', 'spring', 'maxMove', 'climbAfter', 'ciFmax', 'atomIds', 'afir', 'dsafir', 'livePreview',
                'optimizer', 'trustRadius', 'vibrations', 'fixedAtoms', 'umaDevice', 'umaTask', 'solvation', 'endpointMode',
                'irc', 'thermochemistry', 'internalConstraints', 'groupConstraints', 'scan', 'adaptiveNEB', 'pathSplit', 'nodeIds', 'lup', 'fixedComponents', 'rigidGroups', 'rigidGroupImages', 'cellOptimization', 'stagedOptimization', 'modelF', 'llmlip', 'pathSymmetry', 'forceField'}
     if not isinstance(data, dict) or set(data) - allowed:
@@ -327,6 +328,10 @@ def validate(data, engine, *, uma_task='omol'):
         result['scan'] = validate_scan_settings(data, result)
     validate_advanced_optimization(data, result, engine, uma_task)
     validate_lup(data, result)
+    if 'ciFmax' in data:
+        if mode not in ('cineb', 'lup') or not result.get('lup', {}).get('climbing', True):
+            raise ValueError('登坂ノードの力の閾値はCI-NEB・CI-String専用です。')
+        result['ciFmax'] = number(data['ciFmax'], '登坂ノードの力の閾値', 1e-5, result['fmax'])
     if (mode in ('cineb', 'lup') and result.get('lup', {}).get('climbing', True)
             and result['climbAfter'] >= result['maxSteps']):
         raise ValueError('CI開始ステップは最大ステップ数より小さくしてください。')
@@ -1442,16 +1447,20 @@ def band_force_components(images, energies, physical, mode, spring, climbing, fi
         # The transverse residual describes only interior nodes. Endpoints
         # always have their own unprojected physical residual.
         perpendicular_force[[0, -1]] = 0
-        for i in range(1, len(images)-1):
-            tau = tangent(images, energies, i) if tangents is None else tangents[i]
-            projected = np.sum(band_physical[i]*tau)*tau
-            perpendicular_force[i] -= projected
-            if i == climbing:
-                correction[i] = -2*projected
-            else:
-                removal[i] = -projected
-                if mode in ('neb', 'cineb'):
-                    springs[i] = spring*(np.linalg.norm(images[i+1]-images[i])-np.linalg.norm(images[i]-images[i-1]))*tau
+        if tangents is None:
+            tangents = band_tangents(images, energies)
+        tau = tangents[1:-1]
+        # Each dot product spans *all* mobile Cartesian coordinates of one image.
+        projected = np.sum(band_physical[1:-1] * tau, axis=(1, 2), keepdims=True) * tau
+        perpendicular_force[1:-1] -= projected
+        removal[1:-1] = -projected
+        if mode in ('neb', 'cineb'):
+            distances = np.linalg.norm(np.diff(images.reshape(len(images), -1), axis=0), axis=1)
+            springs[1:-1] = spring * np.diff(distances)[:, None, None] * tau
+        if climbing is not None:
+            correction[climbing] = 2 * removal[climbing]
+            removal[climbing] = 0.
+            springs[climbing] = 0.
     effective = band_physical+removal+springs+correction+constraints
     if allowed is not None:
         constraints += allowed - physical
@@ -1494,6 +1503,10 @@ def tangent(images, energies, i):
         vector = backward
     else:
         high, low = sorted((abs(e2-e1), abs(e0-e1)), reverse=True)
+        # Only the ratio affects direction. A small *energy* difference must
+        # not trigger the geometric fallback for nondegenerate coordinates.
+        if high:
+            high, low = 1., low / high
         vector = forward * (high if e2 > e0 else low) + backward * (low if e2 > e0 else high)
     length = np.linalg.norm(vector)
     if length < 1e-12:
@@ -1525,22 +1538,20 @@ def climbing_peak_bracketed(energies, index):
     return True
 
 
-def band_forces(images, energies, physical, mode, spring, climbing=None, relax_endpoints=False):
-    forces, tangents = np.zeros_like(physical), np.zeros_like(physical)
-    if mode not in PATH_MODES:
-        return physical.copy(), tangents
-    if relax_endpoints:
-        forces[[0, -1]] = physical[[0, -1]]
+def band_tangents(images, energies):
+    tangents = np.zeros_like(images)
     for i in range(1, len(images)-1):
-        tau = tangents[i] = tangent(images, energies, i)
-        parallel = np.sum(physical[i] * tau)
-        if i == climbing:
-            forces[i] = physical[i] - 2 * parallel * tau
-        else:
-            forces[i] = physical[i] - parallel * tau
-            if mode in ('neb', 'cineb'):
-                forces[i] += spring * (np.linalg.norm(images[i+1]-images[i]) - np.linalg.norm(images[i]-images[i-1])) * tau
-    return forces, tangents
+        tangents[i] = tangent(images, energies, i)
+    return tangents
+
+
+def band_forces(images, energies, physical, mode, spring, climbing=None, relax_endpoints=False):
+    if mode not in PATH_MODES:
+        return physical.copy(), np.zeros_like(physical)
+    tangents = band_tangents(images, energies)
+    components, _ = band_force_components(images, energies, physical, mode, spring, climbing,
+                                           tangents=tangents, relax_endpoints=relax_endpoints)
+    return components['effective'], tangents
 
 
 def force_max(forces):
@@ -1623,8 +1634,8 @@ def lup_lbfgs_direction(images, effective, tangents, climbing, states, relax_end
     """Image-local positive-curvature L-BFGS on the transverse subspaces.
 
     The CI reflected force is used only at the climbing image. Secants are
-    projected onto the current tangent plane at other nodes. A changed CI,
-    insertion or redistribution must clear states before the next call. This is
+    transported into the current tangent plane at other nodes. A changed CI
+    or insertion clears all states, as does a large redistribution. This is
     a bounded quasi-Newton root search, not an energy-monotone minimization.
     """
     directions = np.zeros_like(images)
@@ -1634,6 +1645,16 @@ def lup_lbfgs_direction(images, effective, tangents, climbing, states, relax_end
         state = states.setdefault(i, {'pairs': []})
         tau = tangents[i].ravel()
         project = (lambda vector: vector) if i in (0, len(images)-1, climbing) else (lambda vector: vector-np.dot(vector, tau)*tau)
+        if i not in (0, len(images)-1, climbing):
+            # The tangent plane rotates even without redistribution. Rebuild
+            # rho from the projected pair and discard invalid curvature.
+            transported = []
+            for s, y, _ in state['pairs']:
+                s, y = project(s), project(y)
+                sy = float(np.dot(s, y))
+                if sy > max(1e-12, 1e-8*np.linalg.norm(s)*np.linalg.norm(y)):
+                    transported.append((s, y, 1./sy))
+            state['pairs'] = transported
         if 'position' in state:
             s = project(position-state['position'])
             y = project(state['force']-force)
@@ -1779,12 +1800,18 @@ def relax(data, calculate, progress=lambda _: None):
         path_fields['pathConsistencyWarning'] = data['_pathWarningResume']
     lup = {'redistributeEvery':5, 'redistributionTolerance':.001, **data.get('lup', {})}
     uses_climb = mode == 'cineb' or (mode == 'lup' and lup.get('climbing', True))
+    if 'ciFmax' in data:
+        path_fields['ciFmax'] = data['ciFmax']
     if mode == 'lup' and not uses_climb:
         path_fields.update(pathMethod='string', lup=lup.copy())
     optimizer_method = data.get('optimizer', 'lbfgs' if mode == 'lup' else 'fire')
     lup_states = {}
     lup_redistributions, cache_hits, redistribution_move = 0, 0, 0.
     dt, alpha, positive = .05, .1, 0
+    # Match the conservative cold-start NEB step before climbing. A later
+    # momentum restart is independent of an actual overshoot.
+    if mode == 'cineb' and optimizer_method == 'fire':
+        dt = .025
     previous_climbing = None
     history, max_parallel_step = [], 0.0
     trajectory = {'images': [], 'energies': []} if mode == 'optimize' else None
@@ -1813,6 +1840,8 @@ def relax(data, calculate, progress=lambda _: None):
             raise ValueError('再開時の固定原子が保存時と一致しません。')
         if fixed:
             path_fields['fixedAtoms'] = fixed
+    if resumed and resumed.get('ciFmax') != data.get('ciFmax'):
+        raise ValueError('再開時の登坂ノードの力の閾値が保存時と一致しません。')
     if resumed and resumed.get('pathSymmetry') != data.get('pathSymmetry'):
         raise ValueError('再開時の鏡映条件が保存時と一致しません。')
     if 'pathSymmetry' in data:
@@ -1831,15 +1860,12 @@ def relax(data, calculate, progress=lambda _: None):
         if fixed_path:
             allowed = allowed.copy()
             allowed[:, fixed] = 0.
-        effective, tangents = band_forces(geometry, energies, allowed, mode, data['spring'], climbing, relax_endpoints)
-        if mode == 'evaluate':
-            effective = physical.copy()
-        if fixed:
-            effective[:, fixed, :] = 0
+        tangents = band_tangents(geometry, energies) if mode in PATH_MODES else np.zeros_like(physical)
         components, diagnostics = band_force_components(geometry, energies, physical, mode, data['spring'],
                 climbing, fixed, tangents, relax_endpoints, allowed if mirror or fixed_path else None)
-        if not np.allclose(components['effective'], effective, atol=1e-12, rtol=1e-12):
-            raise ValueError('有効力と力成分の整合性を検証できませんでした。')
+        effective = components['effective']
+        if not np.isfinite(effective).all():
+            raise ValueError('有限な経路の有効力を取得できませんでした。')
         if mirror:
             if fixed_path:
                 diagnostics['symmetryRemovedFmax'] = force_max(physical - mirror.vectors(physical))
@@ -1939,7 +1965,7 @@ def relax(data, calculate, progress=lambda _: None):
             progress({'step': step, 'image': i+1, 'images': len(images), 'evaluations': evaluations})
         climbing = int(np.argmax(energies[1:-1]))+1 if uses_climb and step >= data['climbAfter'] else None
         effective, tangents, components, diagnostics = band_state(climbing)
-        preliminary_converged = force_max(effective) <= data['fmax']
+        preliminary_converged = diagnostics['effectiveFmax'] <= data['fmax']
         # An intermediate checkpoint already processed this iteration. At the
         # step limit insertion was deferred, so resume it before moving again.
         retry_insertion = resumed and local_step == 0 and resumed.get('insertionPending', False)
@@ -2020,7 +2046,8 @@ def relax(data, calculate, progress=lambda _: None):
         previous_energies = {identifier: float(energies[i]) for i, identifier in enumerate(node_ids)}
         if check_work:
             previous_forces = {identifier: physical[i].copy() for i, identifier in enumerate(node_ids)}
-        maximum = force_max(effective)
+        image_fmax = np.linalg.norm(effective, axis=2).max(axis=1)
+        maximum = float(image_fmax.max())
         if quasi_newton:
             diagnostics['stepRadius'] = quasi_newton.radius
         redistribution_residual = force_max(lup_redistribute(images, climbing)-images) if mode == 'lup' else 0.
@@ -2039,7 +2066,7 @@ def relax(data, calculate, progress=lambda _: None):
         # independently of the effective band residual.
         peak_residual = diagnostics.get('climbingAllowedFmax', diagnostics.get('climbingPhysicalFmax'))
         settled = (mode != 'evaluate' and maximum <= data['fmax'] and not refinable
-                   and (not uses_climb or (climbing is not None and peak_residual <= data['fmax']))
+                   and (not uses_climb or (climbing is not None and peak_residual <= data.get('ciFmax', data['fmax'])))
                    and (mode != 'lup' or redistribution_residual <= lup['redistributionTolerance']))
         converged = settled and (not uses_climb or diagnostics['climbingBracketed'])
         summary = {'step': step, 'fmax': maximum, 'energies': energies.tolist(), 'climbingImage': climbing,
@@ -2078,7 +2105,7 @@ def relax(data, calculate, progress=lambda _: None):
             # Only completely evaluated bands are resumable. Histories have scalar
             # diagnostics, never one full set of component vectors per iteration.
             checkpoint = {'bandCheckpoint': {'images': images.tolist(), 'energies': energies.tolist(),
-                'forces': physical.tolist(), 'effectiveFmax': maximum, 'imageFmax': [force_max(f) for f in effective],
+                'forces': physical.tolist(), 'effectiveFmax': maximum, 'imageFmax': image_fmax.tolist(),
                 'steps': local_step, 'evaluations': evaluations, 'climbingImage': climbing,
                 'optimizerState':optimizer_state,'history': band_history_snapshot(history), 'diagnostics': diagnostics, **band_extra}}
         progress({**summary, **checkpoint, **({'preview': {'step': local_step, 'images': images.tolist(),
@@ -2087,7 +2114,7 @@ def relax(data, calculate, progress=lambda _: None):
                   if data.get('livePreview') else {})})
         if final_step:
             return {'images': images.tolist(), 'energies': energies.tolist(), 'forces': physical.tolist(),
-                    'effectiveFmax': maximum, 'imageFmax': [force_max(f) for f in effective],
+                    'effectiveFmax': maximum, 'imageFmax': image_fmax.tolist(),
                     'converged': converged, 'reason': 'evaluated' if mode == 'evaluate' else 'converged' if converged else 'no_resolved_peak' if settled else 'step_limit',
                     'steps': local_step, 'optimizerState':optimizer_state,'climbingImage': climbing, 'mode': mode, 'evaluations': evaluations,
                     'maxTangentialStep': max_parallel_step if mode == 'perpendicular' else None,
@@ -2097,6 +2124,10 @@ def relax(data, calculate, progress=lambda _: None):
         if climbing != previous_climbing:
             velocity[:] = 0
             dt, alpha, positive = .05, .1, 0
+            if mode == 'cineb' and optimizer_method == 'fire' and step > 0:
+                # Restart from rest: |dx| = dt² |F|. Reserve a quarter of
+                # the displacement budget and bound dt on nearly flat bands.
+                dt = min(.08, math.sqrt(.75 * data['maxMove'] / max(maximum, 1e-12)))
             previous_climbing = climbing
             lup_states.clear()
             if quasi_newton:
@@ -2113,9 +2144,21 @@ def relax(data, calculate, progress=lambda _: None):
                 quasi_newton = BandLBFGS(data['maxMove'])
             images = candidate
             continue
+        # Keep the evaluated residuals intact. Only omit a low-force node's
+        # physical step. Recompute every tangent and spring on the next band,
+        # even when exact-coordinate reuse avoids a new electronic calculation.
+        hold = None
+        if climbing is not None and (mode == 'cineb' or optimizer_method == 'lbfgs'):
+            hold = image_fmax < .7 * data['fmax']
+            hold[[0, climbing, -1]] = False
         if mode == 'lup':
             if optimizer_method == 'lbfgs':
                 displacement = lup_lbfgs_direction(images, effective, tangents, climbing, lup_states, relax_endpoints)
+                if hold is not None:
+                    displacement[hold] = 0.
+                    # String redistribution below still applies to these nodes.
+                    for i in np.flatnonzero(hold):
+                        lup_states.pop(i, None)
             else:
                 # Transport momentum only in the allowed transverse subspace.
                 for i in range(1, len(images)-1):
@@ -2126,7 +2169,7 @@ def relax(data, calculate, progress=lambda _: None):
                     positive += 1
                     if positive > 5:
                         dt, alpha = min(dt*1.1, .5), alpha*.99
-                else:
+                elif not uses_climb or np.any(velocity):
                     velocity[:] = 0
                     dt, alpha, positive = max(dt*.5, 1e-5), .1, 0
                 vnorm, fnorm = np.linalg.norm(velocity), np.linalg.norm(effective)
@@ -2146,7 +2189,11 @@ def relax(data, calculate, progress=lambda _: None):
             retry_plan = (images, displacement, climbing, redistribute, data['maxMove'], factor)
             if redistribution_move > 1e-12:
                 lup_redistributions += 1
-                lup_states.clear()
+                # Large slides rotate neighboring planes as well. Use the
+                # displacement cap as the local length scale for resetting
+                # the string. Smaller slides keep history for transport.
+                if not uses_climb or redistribution_move > .5 * data['maxMove']:
+                    lup_states.clear()
                 velocity[:] = 0
                 dt, alpha, positive = max(dt, .1), .1, 0
             elif factor < 1.:
@@ -2158,12 +2205,17 @@ def relax(data, calculate, progress=lambda _: None):
         if mode == 'perpendicular':
             for i in active:
                 velocity[i] = perpendicular(velocity[i], tangents[i])
+        if hold is not None and hold.any():
+            velocity[hold] = 0.
+            effective = effective.copy()
+            effective[hold] = 0.
         power = float(np.sum(velocity * effective))
         if power > 0:
             positive += 1
             if positive > 5:
                 dt, alpha = min(dt * 1.1, .5), alpha * .99
-        else:
+        elif mode != 'cineb' or np.any(velocity):
+            # Zero initial momentum (including a CI switch) is not an overshoot.
             velocity[:] = 0
             dt, alpha, positive = max(dt * .5, 1e-5), .1, 0
         vnorm, fnorm = np.linalg.norm(velocity), np.linalg.norm(effective)
@@ -4238,6 +4290,38 @@ class SCFConvergenceError(ValueError):
     """The electronic solve did not converge at this geometry."""
 
 
+def run_gxtb_process(command, work, timeout):
+    """Wait for a single g-xTB calculation and read a bounded combined log tail."""
+    with (work/'engine.log').open('w+b') as log:
+        with subprocess.Popen(command, cwd=work, stdin=subprocess.DEVNULL, stdout=log,
+                              stderr=subprocess.STDOUT, shell=False) as process:
+            deadline = time.monotonic() + timeout
+            try:
+                # A timed Popen.wait() on older POSIX Python polls with increasing
+                # sleeps. A Linux pidfd signals exit immediately, even if the child
+                # finishes before registration. Never relaunch on fallback.
+                if hasattr(os, 'pidfd_open'):
+                    try:
+                        fd = os.pidfd_open(process.pid)
+                        try:
+                            with selectors.PollSelector() as poller:
+                                poller.register(fd, selectors.EVENT_READ)
+                                poller.select(max(0., deadline - time.monotonic()))
+                        finally:
+                            os.close(fd)
+                    except OSError:
+                        # Old kernels or sandbox rules may disallow pidfd_open.
+                        pass
+                returncode = process.wait(timeout=max(0., deadline - time.monotonic()))
+            except BaseException:
+                process.kill()
+                raise  # Popen.__exit__ reaps the child before the workdir is removed.
+        size = log.seek(0, 2)
+        log.seek(max(0, size-16000))
+        output = log.read(16000).decode('utf-8', errors='replace')
+    return returncode, output
+
+
 class GXTBEngine:
     def __init__(self, data, config, directory):
         self.data, self.config, self.directory = data, config, Path(directory)
@@ -4252,16 +4336,10 @@ class GXTBEngine:
             command = [self.config['binary'], 'input.xyz', '--gxtb', '--grad', '--chrg', str(self.data['charge'])]
             if self.data['multiplicity'] > 1:
                 command += ['--uhf', str(self.data['multiplicity']-1)]
-            with (work/'engine.log').open('w+') as log:
-                completed = subprocess.run(command, cwd=work, stdin=subprocess.DEVNULL, stdout=log,
-                                           stderr=subprocess.STDOUT, shell=False, timeout=self.config['evaluationTimeout'])
-                log.seek(0, 2)
-                size = log.tell()
-                log.seek(max(0, size-16000))
-                output = log.read()
+            returncode, output = run_gxtb_process(command, work, self.config['evaluationTimeout'])
             if re.search(r'\bSCF\s+(?:not\s+converged|failed\s+to\s+converge)\b', output, re.I):
                 raise SCFConvergenceError('g-xTB計算に失敗しました。'+output[-1500:])
-            if completed.returncode != 0 or re.search(r'(?:failed\s+to\s+converge|not\s+converged|abnormal\s+termination|SCF\s+NOT\s+CONVERGED)', output, re.I):
+            if returncode != 0 or re.search(r'(?:failed\s+to\s+converge|not\s+converged|abnormal\s+termination|SCF\s+NOT\s+CONVERGED)', output, re.I):
                 raise ValueError('g-xTB計算に失敗しました。'+output[-1500:])
             gradient = work/'gradient'
             if not gradient.is_file() or gradient.stat().st_size > 1024*1024:
@@ -6403,7 +6481,7 @@ class Handler(BaseHTTPRequestHandler):
                     'irc':bool(sella_version()), 'thermochemistry':True, 'internalConstraints':True, 'groupConstraints':True, 'scan':True, 'resourceOptimization':1, 'evaluationWorkers':config.get('workers',1), 'advancedOptimization':True, 'optimizerRestart':True, 'cellOptimization':config['engine'] in ('tblite','uma'),
                     'adaptiveNEB':True, 'pathSplit':True, 'history':True, 'queue':True, 'residentModels':True,
                     'modelF':{'version':1,'models':['amf'],'surfaces':['lower','upper'],'defaultAlphaKJMol':30,'sameCharge':True,'stateSelection':'multiplicity'},
-                    'lup':True, 'pathOptimizers':{'neb':['band-lbfgs','fire'], 'cineb':['band-lbfgs','fire'], 'lup':['band-lbfgs','lbfgs','fire']},
+                    'lup':True, 'ciFmax':True, 'pathOptimizers':{'neb':['band-lbfgs','fire'], 'cineb':['band-lbfgs','fire'], 'lup':['band-lbfgs','lbfgs','fire']},
                     'fixedMirrorPaths': True, 'periodicAFIR': True, 'periodicDSAFIR': True, 'plainString': True, 'pathFixedAtoms': True, 'pathEndpointModes':['fixed','relax'], 'pathSymmetryTypes':['mirror'],
                     'persistentHistory':bool(self.server.jobs.history_dir), 'jobQueue':True, 'modelResidency':True,
                     'modes': MODES, 'compactPolling':1, 'livePreview': 1, 'optimizationTrajectory': 1, 'maxSteps': 10000, 'maxAFIRSteps': 10000, 'jobTimeout': config['jobTimeout'],
@@ -6420,7 +6498,7 @@ class Handler(BaseHTTPRequestHandler):
                         'modelF':None, 'vibrations':False, 'vibrationProjection':False, 'irc':False, 'thermochemistry':False,
                         'fixedAtoms':True, 'fixedAtomModes':['optimize','md'], 'internalConstraints':False, 'groupConstraints':False,
                         'fractionalConstraints':False, 'fractionalFixedComponents':False, 'periodicGroupImages':None,
-                        'scan':False, 'adaptiveNEB':False, 'pathSplit':False, 'lup':False,
+                        'scan':False, 'adaptiveNEB':False, 'pathSplit':False, 'lup':False, 'ciFmax':False,
                         'advancedOptimization':False, 'pathOptimizers':{}, 'pathSymmetryTypes':[],
                         'residentModels':False} if config['engine']=='rdkit' else {})})
             elif self.path == '/api/jobs':

@@ -543,3 +543,99 @@ test('plain String form omits climbing, saves the variant and guards old bridges
   assert.equal(nodes.get('stringVariant').value,'ci');
   assert.equal(nodes.get('engineClimbLabel').hidden,false);
 });
+
+test('a converged CI-String must also meet its redistribution tolerance',async()=>{
+ const {M,nodes,select}=await boot();select('lup');
+ nodes.get('lupRedistributionTolerance').value='.0007';
+ const j=M.EngineUI.input(),d=j.data;
+ const r={mode:'lup',endpointMode:d.endpointMode,symbols:d.symbols,cell:d.cell,images:d.images,
+  energies:[0,1,0],imageFmax:[.01,.01,.01],effectiveFmax:.01,climbingImage:1,
+  converged:true,units:{energy:'eV',length:'angstrom'},pathMethod:'lup-ci-string',lup:d.lup,
+  diagnostics:{endpointPhysicalFmax:[.01,.01],climbingPhysicalFmax:.01,climbingBracketed:true,redistributionResidual:.0007}};
+ M.EngineUI.validateResult(r,j);
+ for(const redistributionResidual of [.00071,undefined,NaN,-.001]){
+  const diagnostics={...r.diagnostics,redistributionResidual};
+  assert.throws(()=>M.EngineUI.validateResult({...r,diagnostics},j),/再分布残差/);
+ }
+ M.EngineUI.validateResult({...r,converged:false,diagnostics:{...r.diagnostics,redistributionResidual:.02}},j);
+});
+
+test('adaptive CI profiles and exports follow node IDs instead of old array offsets',async()=>{
+ for(const mode of ['cineb','lup']){
+  const {M,nodes,select}=await boot();select(mode);
+  nodes.get('adaptiveEnabled').checked=true;nodes.get('adaptiveMaxImages').value='8';
+  const old=M.App.getState(),trajectory=old.metadata.trajectory;
+  const middle=M.Model.createState(trajectory[1]);
+  middle.metadata.trajectory=trajectory;middle.metadata.frameIndex=1;
+  M.App.change('view middle node',()=>middle);
+  const j=M.EngineUI.input(),d=j.data;
+  if(mode==='cineb')delete d.nodeIds; // Bridge-generated IDs on unlabelled trajectories.
+  const ids=d.nodeIds||['node-0','node-1','node-2'];
+  for(let i=0;i<j.frames.length;i++)j.frames[i].metadata.title='source '+i;
+  const path={mode,symbols:d.symbols,images:[d.images[0],d.images[0],d.images[0],d.images[1],d.images[2]],
+   nodeIds:[ids[0],'inserted-1','inserted-2',ids[1],ids[2]],energies:[0,1,2,3,0],climbingImage:3};
+  let view;
+  M.EnergyProfile.set=next=>{view=next;};
+  M.EngineUI.showProfile({...path,step:5},j,true);
+  assert.equal(view.focusIndex,3);
+  assert.equal(view.climbingImage,3);
+  const source=M.EngineUI.resultSource(path,j);
+  for(const [i,original] of [0,0,0,1,2].entries())for(const output of [view,source]){
+   const base=output.base(i);
+   assert.equal(base.metadata.title,'source '+original);
+   assert.equal(base.metadata.pathNodeId,path.nodeIds[i]);
+  }
+  assert.equal(j.frames[0].metadata.pathNodeId,'n0');
+  M.EnergyProfile.bindTrajectory=()=>{};M.ResearchUI.showResult=()=>{};
+  M.EngineUI.showResult({...path,cell:d.cell,endpointMode:d.endpointMode,steps:5,reason:'step_limit',
+    converged:false,units:{energy:'eV',length:'angstrom'},imageFmax:path.images.map(()=>.2),effectiveFmax:.2,
+    diagnostics:{endpointPhysicalFmax:[.1,.1],climbingPhysicalFmax:.2,climbingBracketed:true}},j);
+  assert.ok(M.EngineUI.apply(),nodes.get('engineMessage').textContent);
+  assert.equal(M.App.getState().metadata.frameIndex,3);
+  assert.equal(M.App.getState().metadata.pathNodeId,ids[1]);
+  assert.equal(M.App.getState().metadata.title,'source 1');
+ }
+});
+
+test('a separate climbing force limit survives mode and history changes and rejects a false convergence',async()=>{
+ const {M,nodes,select,info}=await boot();
+ info.ciFmax=true;
+ const target=nodes.get('engineCIFmax');
+ for(const mode of ['cineb','lup']){
+  select(mode);
+  assert.equal(M.EngineUI.input().data.ciFmax,undefined);
+  target.value='.07';
+  assert.throws(()=>M.EngineUI.input(),/登坂ノード/);
+  target.value='.005';
+  const j=M.EngineUI.input(),d=j.data;
+  assert.equal(d.ciFmax,.005);
+  const r={mode,endpointMode:d.endpointMode,symbols:d.symbols,cell:d.cell,images:d.images,
+   energies:[0,1,0],imageFmax:[.01,.01,.01],effectiveFmax:.01,climbingImage:1,
+   converged:true,units:{energy:'eV',length:'angstrom'},ciFmax:d.ciFmax,
+   ...(mode==='lup'?{pathMethod:'lup-ci-string',lup:d.lup}:{}),
+   diagnostics:{endpointPhysicalFmax:[.01,.01],climbingPhysicalFmax:.01,climbingBracketed:true,redistributionResidual:.0001}};
+  assert.throws(()=>M.EngineUI.validateResult(r,j),/収束条件/);
+  assert.throws(()=>M.EngineUI.validateResult({...r,ciFmax:.01},j),/閾値/);
+  M.EngineUI.validateResult({...r,diagnostics:{...r.diagnostics,climbingPhysicalFmax:.004}},j);
+  select('optimize');
+  assert.equal(M.EngineUI.input().data.ciFmax,undefined);
+  select(mode);
+  assert.equal(M.EngineUI.input().data.ciFmax,.005);
+  M.EngineUI.restoreInput({...d,ciFmax:.002});
+  assert.equal(M.EngineUI.input().data.ciFmax,.002);
+  M.EngineUI.restoreInput({...d,ciFmax:undefined});
+  assert.equal(M.EngineUI.input().data.ciFmax,undefined);
+ }
+});
+
+test('an older bridge never silently discards a strict peak target and the user can clear it',async()=>{
+ const {M,nodes,select,info}=await boot('1.26.1');
+ info.pathEndpointModes=['fixed','relax'];
+ select('cineb');
+ const field=nodes.get('engineCIFmax');
+ M.EngineUI.restoreInput({...M.EngineUI.input().data,ciFmax:.003});
+ assert.ok(!field.disabled);
+ assert.throws(()=>M.EngineUI.input(),/空にして/);
+ field.value='';
+ assert.equal(M.EngineUI.input().data.ciFmax,undefined);
+});
