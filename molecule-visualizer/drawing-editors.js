@@ -5,6 +5,7 @@
   const MV = global.MoleculeVisualizer;
   const names = { ketcher: 'Ketcher', reshiki: 'ReShiki' };
   let ketcher, reshiki, reshikiAttempts = 0;
+  const startedEditors = new Set();
 
   function getKetcher() {
     if (ketcher) return ketcher;
@@ -25,6 +26,10 @@
               if (format === 'rxn') return editor.getRxn(version);
               if (format === 'smiles') return editor.getSmiles();
               return editor.getCDXml();
+            },
+            async kekuleMol() {
+              const struct = await editor.indigo.dearomatize(editor.editor.struct());
+              return (await editor.indigo.convert(struct, {outputFormat:'chemical/x-mdl-molfile'})).struct;
             },
             async exportImage(format) {
               return editor.generateImage(await editor.getKet(), { outputFormat: format });
@@ -54,7 +59,7 @@
           ketcher = null;
           reject(Error('Ketcherを読み込めませんでした。再度開くかページを再読み込みしてください。'));
         }
-      }, 200);
+      }, 60);
       frame.src = './vendor/ketcher/index.html';
     });
     return ketcher;
@@ -79,11 +84,22 @@
       throw error;
     }
     return {
-      load: (data, format) => editor.load(data, format),
+      load(data, format) {
+        // A dative bond (->) is not a separator in reactants>agents>products.
+        if (format === 'smiles') {
+          const notation = data.trimStart().split(/\s/, 1)[0].replace(/->/g, '');
+          if (notation.split('>').length === 3) format = 'rsmi';
+        }
+        return editor.load(data, format);
+      },
       snapshot: () => editor.save('rsk'),
       restore: data => editor.load(data, 'rsk'),
       clear: () => editor.load(emptyDrawing, 'rsk'),
-      save: format => editor.save(format),
+      async save(format) {
+        // ReShiki's molecule writer would merge both sides into a disconnected molecule.
+        if (format === 'smiles' && (await this.inspect()).reaction) format = 'rsmi';
+        return editor.save(format);
+      },
       exportImage: format => editor.exportImage(format),
       async inspect(snapshot) {
         const drawing = JSON.parse(snapshot ?? await editor.save('rsk'));
@@ -123,5 +139,13 @@
     return reshiki;
   }
 
-  MV.DrawingEditors = { names, get };
+  MV.DrawingEditors = {
+    names,
+    hasStarted: kind => startedEditors.has(kind),
+    async get(kind) {
+      const editor = await get(kind);
+      startedEditors.add(kind);
+      return editor;
+    }
+  };
 })(window);

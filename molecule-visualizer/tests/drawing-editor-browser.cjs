@@ -70,6 +70,21 @@ async function download(page, selector, extension) {
   return readFile(await file.path());
 }
 
+async function nativeRoundtrip(page, extension) {
+  const before = await readSmiles(page);
+  const saved = await download(page, '#chemSaveNative', extension);
+  const doc = JSON.parse(saved.toString());
+  assert.ok(extension === 'ket' ? doc.root.nodes.length : doc.atoms.length);
+  await drawSmiles(page, 'C#N');
+  const input = page.locator('#chemOpenCdxml');
+  await input.setInputFiles(fixture('drawing.' + extension, saved));
+  await waitForMessage(page, extension.toUpperCase() + 'を2D描画に読み込みました');
+  assert.equal(await readSmiles(page), before);
+  await input.setInputFiles(fixture('broken.' + extension, '{}'));
+  await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
+  assert.equal(await readSmiles(page), before, 'a failed import preserves the current drawing');
+}
+
 async function molecularEvidence(page) {
   const mol = await download(page, '#chemSaveMol', 'mol');
   return page.evaluate(data => {
@@ -227,6 +242,7 @@ async function interruptedTransfer(page) {
   const source = await nativeSnapshot(page, 'ketcher');
   const target = await nativeSnapshot(page, 'reshiki');
   const before = await modelState(page);
+  await page.evaluate(() => MoleculeVisualizer.DrawingGeneration.releaseIdleWorker());
   const workerUrl = /\/chem-worker\.js\?/;
   let release;
   const hold = new Promise(resolve => { release = resolve; });
@@ -284,6 +300,7 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('#ketcherFrame').contentWindow.ketcher, null, { timeout: 90_000 });
     assert.equal(await page.locator('#chemEditorChoice').inputValue(), 'ketcher');
     assert.equal(await drawSmiles(page, 'CCO'), 'CCO');
+    await nativeRoundtrip(page, 'ket');
     assert.ok(!requests.some(path => embeddedAsset.test(path)), 'initial Ketcher drawing must not fetch or initialize ReShiki');
 
     await chooseEditor(page, 'reshiki');
@@ -291,6 +308,7 @@ async function run() {
     assert.equal(await readSmiles(page), 'CCO', 'the first switch must automatically transfer the drawing');
     const reShikiDraft = await drawSmiles(page, lactate);
     assert.match(reShikiDraft, /\[13CH3\]/);
+    await nativeRoundtrip(page, 'rsk');
     assert.match(reShikiDraft, /@/);
     assert.match(reShikiDraft, /\[O-\]/);
 

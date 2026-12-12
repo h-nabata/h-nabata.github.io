@@ -83,7 +83,7 @@
       }catch(e){finish(j,'error');app().setStatus(e.message);}
     };
     if(cache.has(id)){apply(cache.get(id));return;}
-    try{j.worker=new Worker('./chem-worker.js?v=10');j.worker.onmessage=e=>{if(job!==j)return;if(e.data.error){finish(j,'error');app().setStatus(e.data.error);}else apply(e.data.result);};j.worker.onerror=()=>{if(job===j){finish(j,'error');app().setStatus('サンプルを生成できませんでした。');}};j.worker.postMessage({data:smiles,input:'smi',output:'mol',generate:true});}catch(e){finish(j,'error');app().setStatus(e.message);}
+    try{j.worker=new Worker('./chem-worker.js?v=conformer-20261212');j.worker.onmessage=e=>{if(job!==j)return;if(e.data.error){finish(j,'error');app().setStatus(e.data.error);}else apply(e.data.result);};j.worker.onerror=()=>{if(job===j){finish(j,'error');app().setStatus('サンプルを生成できませんでした。');}};j.worker.postMessage({data:smiles,input:'smi',output:'mol',generate:true});}catch(e){finish(j,'error');app().setStatus(e.message);}
   }
   function sync(){const view=app().getState().viewSettings;$('projectionMode').value=view.projection||'orthographic';$('cameraFov').value=view.fov||45;$('cameraFov').disabled=view.projection!=='perspective';$('cameraFovValue').textContent=($('cameraFov').value)+'°';}
   function init(){
