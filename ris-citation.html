@@ -34,10 +34,11 @@ permalink: /ris-citation.html
         </div>
         <div class="format-settings"><label for="input-format">入力形式<select id="input-format"><option value="auto">自動判定（混在可）</option><option value="ris">RIS</option><option value="bibtex">BibTeX</option></select></label><span id="detected-format" class="muted small" aria-live="polite"></span></div>
         <p id="file-list" class="file-list small" aria-live="polite"></p>
+        <button id="restore-source" class="quiet" type="button" hidden>読み込み前の入力に戻す</button>
         <div class="source-heading"><label for="source">または文献データを貼り付ける</label><button id="clear" class="quiet" type="button">入力をクリア</button></div>
         <textarea id="source" rows="12" spellcheck="false" autocomplete="off" aria-label="RIS・BibTeXデータ" placeholder="RISのTY  - JOURから始まるデータ、または&#10;BibTeXの@article{...}などを貼り付けられます。&#10;&#10;下のサンプル欄から両形式を試せます。"></textarea>
         <div class="sample-row"><label class="visually-hidden" for="sample">入力サンプル</label><select id="sample"><optgroup label="RIS"><option value="neb">CI-NEB｜ページ範囲</option><option value="b97">B97M-V｜論文番号</option><option value="nequip">NequIP｜著者9名</option><option value="all">3件をまとめて</option></optgroup><optgroup label="BibTeX"><option value="bibtex">CI-NEB｜TeXのアクセント</option><option value="bibtex-all">BibTeXで3件をまとめて</option></optgroup></select><button id="load-sample" type="button">サンプルを入れる</button></div>
-        <p class="muted small">サンプルの書誌情報は<a href="{{ '/assets/ris-citation/SOURCES.md' | relative_url }}">出典一覧</a>で確認できます。サンプルを入れると現在の入力を置き換えます。</p>
+        <p class="muted small">サンプルの書誌情報は<a href="{{ '/assets/ris-citation/SOURCES.html' | relative_url }}">出典一覧</a>で確認できます。ファイルやサンプルを読み込んだ直後は、直前の入力に戻せます。手入力で編集するか「入力をクリア」を押すと、復元用のデータも消えます。</p>
       </div>
     </section>
     <section class="panel result-panel" aria-labelledby="result-heading">
@@ -71,10 +72,10 @@ permalink: /ris-citation.html
     </section>
   </div>
   <section class="usage-notes" aria-labelledby="usage-heading"><h2 id="usage-heading">使い方と書式について</h2>
-    <div class="note-columns"><div><h3>RISとBibTeXをまとめて変換</h3><p>「自動判定」なら、.risと.bibを一緒に読み込めます。複数ファイルは選択した順にまとめ、文献の並べ替えは選んだスタイルに従います。変換は500文献までです。</p></div><div><h3>書体を保って使う</h3><p>「書式付きコピー」は太字・斜体を含むHTMLをコピーします。LaTeXは引用文献の断片、CSL-JSONは書式を付ける前の書誌データです。</p></div><div><h3>投稿先の規定を確認</h3><p>ACS・RSC・AIP・Elsevierでも誌ごとの指定が異なります。略誌名や欠けた著者名は推測せず、確認が必要な入力にはメッセージを表示します。</p></div></div>
+    <div class="note-columns"><div><h3>RISとBibTeXをまとめて変換</h3><p>「自動判定」なら、.risと.bibを一緒に読み込めます。複数ファイルは選択した順にまとめ、文献の並べ替えは選んだスタイルに従います。変換は500文献までです。同じDOIを含む文献は、削除せずに確認事項に表示します。行番号を押すと入力の該当行を選択できます。</p></div><div><h3>書体を保って使う</h3><p>「書式付きコピー」は太字・斜体を含むHTMLをコピーします。LaTeXは引用文献の断片、CSL-JSONは書式を付ける前の書誌データです。</p></div><div><h3>投稿先の規定を確認</h3><p>ACS・RSC・AIP・Elsevierでも誌ごとの指定が異なります。略誌名や欠けた著者名は推測せず、確認が必要な入力にはメッセージを表示します。</p></div></div>
     <details><summary>BibTeXの読み込みについて</summary><p>@articleなどの文献、@stringによる文字列定義、TeXのアクセント、波括弧で保護した大文字表記を読み取ります。BibTeXのキーはCSL-JSONのcitation-labelに残します。未対応の記法や不足した書誌情報は、変換結果の確認事項に表示します。</p><p>crossrefの参照先も同じ入力に含めてください。参照先の親文献も文献リストに含まれます。出力は文献リストであり、LaTeX文書中の\citeに応じた文献抽出は行いません。</p></details>
     <details><summary>ローカル処理と入力データの扱い</summary><p>ファイル選択やドロップは、ブラウザがファイルを読み取るための操作です。引用の生成にサーバーは使いません。文献データをURL・アクセス解析・ブラウザの保存領域に書き込む処理もありません。ページを開く際に、同じサイトからプログラムとスタイル定義を読み込みます。</p><p>入力内容はこのページには保存されません。必要な結果は「保存」で書き出してください。元のRIS・BibTeXファイルは変更しません。</p></details>
   </section>
 </main>
-{% include site-footer.html label="ツール更新" date="2026-12-04" display_date="2026/12/04" citation_tool=true %}
-<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}?v=site-layout-1"></script>
+{% include site-footer.html label="ツール更新" date="2026-12-12" display_date="2026/12/12" citation_tool=true %}
+<script type="module" src="{{ '/assets/ris-citation/app.mjs' | relative_url }}?v=review-20261212"></script>

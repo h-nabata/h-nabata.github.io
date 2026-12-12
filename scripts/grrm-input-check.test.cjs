@@ -235,3 +235,61 @@ test("recover a missing # only for known jobs, and suggest likely assignment typ
   assert.deepEqual(problems("2\ntitle\nH 0 0 0\nH 1 0 0").map(i=>i.line),[1]);
   assert.deepEqual(problems(options("GauInpB\nGauPrc=2\nEND\nRTemperature=300")),[]);
 });
+
+test("Second Input checks the second state separately and recovers a missing terminator", () => {
+  const second = body => options("OptX(Seam)\nSecond Input\n" + body + "\nEND");
+  assert.deepEqual(problems(second("B3LYP/6-31G* TD(Singlets,Root=1)\n0 1")), []);
+  assert.deepEqual(problems(second("UB3LYP/6-31G*\n0 3")), []);
+  assert.deepEqual(problems(second("UB3LYP/6-31G*\n1 2")), []);
+  assert.match(problems(second("0 3"))[0].title, /計算方法/);
+  assert.match(problems(second("UB3LYP/6-31G*"))[0].title, /電荷/);
+  for (const spin of ["0 0", "0 -1", "0 2", "x 1", "0 1.5", "0 13", "11 1"]) {
+    const [issue] = problems(second("UB3LYP/6-31G*\n" + spin));
+    assert.equal(issue.line, 11, spin);
+    assert.match(issue.title, /第2状態/);
+  }
+  const recovery = problems(options("ModelF\nSecond Input\nHF/STO-3G\n0 3\nGauProc=0"));
+  assert.deepEqual(recovery.map(x => x.line), [9, 12]);
+  assert.match(recovery[0].title, /END/);
+  assert.match(recovery[1].title, /GauProc/);
+  // Native input sections for non-Gaussian backends have their own grammar.
+  assert.deepEqual(problems(options("OptX\nSecond Input\n{HF;}\nGauProc=0\nEND", "%link=molpro2006\n# MIN")), []);
+});
+
+test("SC-AFIR stopping conditions and FirstOnly partition numbers are consistent", () => {
+  const sc = body => problems(options("Add Interaction\nGAMMA=100\nEND\n" + body, "# SC-AFIR2/HF"));
+  assert.deepEqual(sc("SCGO_NLowest=24\nSCGO_PLatest=120\nSC=PathPara-3/3\nFirstOnly"), []);
+  assert.deepEqual(sc("SCGO_mLatest=10\nSCGO_nLowest=3\nFirstOnly\nSC = PathPara - 1 / 3"), []);
+  for (const setting of ["SCGO_nLowest=3", "SCGO_mLatest=20", "SCGO_pLatest=4"]) {
+    assert.match(sc(setting)[0].title, /停止条件/);
+  }
+  for (const setting of ["SC=PathPara-0/4", "SC=PathPara-2/1", "SC=PathPara-4/0", "SC=PathPara-2/x"]) {
+    assert.match(sc(setting + "\nFirstOnly")[0].title, /分割/);
+  }
+  assert.match(sc("SC=PathPara-1/2")[0].title, /FirstOnly/);
+});
+
+test("Read Part-n refers to geometry parts independently of artificial force fragments", () => {
+  const mc = body => problems(options("Add Interaction\nFragm.1=1\nFragm.2=2\n1 2\nGAMMA=50\nEND\n" + body,
+    "# MC-AFIR/HF", "H 0 0 0 1\nH 0 0 0 3"));
+  assert.deepEqual(mc("Read Part-1 = h_EQ_list.log\nReadPart-3 = H2.log"), []);
+  assert.match(mc("Read Part-2 = m.log")[0].title, /初期座標/);
+  assert.match(mc("Read Part-1 = ")[0].title, /ファイル名/);
+  assert.match(mc("Read Part-3 = m.log\nReadPart-03 = n.log")[0].title, /重複/);
+});
+
+test("validate named suboptions and physical thresholds while retaining extension flags", () => {
+  const second = "\nSecond Input\nHF/STO-3G\n0 3\nEND";
+  for (const setting of ["OptX=(Seam,ModelParam=30, MaxGap=1D-3)", "ModelF(Smooth, Lower)", "ModelF",
+    "MicroIt=(MMOnly, CoupleDist=100)", "NoBondRearrange", "Symmetry number=2", "MatchDecScale=1.5"]) {
+    assert.deepEqual(problems(options(setting + second)), [], setting);
+  }
+  for (const setting of ["OptX=(Seam,MaxGap=-1)", "OptX=(Seam,MaxGap=)", "OptX=(Seam,)", "OptX=(Seam",
+    "ModelF=(ModelParam=NaN)", "ModelF=", "MicroIt=(CoupleDist=1.5)", "NoBondRearrange=-1", "MatchDecScale=0",
+    "UpFC=1.5", "UpDC=-1", "DownDC=bad", "Symmetry number=0"]) {
+    assert.equal(problems(options(setting + second))[0]?.line, 8, setting);
+  }
+  for (const settings of ["Opt=Loose\nOpt=VeryLoose", "Derivative=Energy\nDerivative=Force"]) {
+    assert.match(problems(options(settings))[0].title, /競合/);
+  }
+});

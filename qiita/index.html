@@ -1,9 +1,10 @@
 ---
 layout: default
+no_link_cards: true
 title: Qiita記事ミラー・バックアップ
 extra_head: |
   <link rel="stylesheet" href="/assets/qiita-mirror.css?v=1">
-  <script defer src="/assets/qiita-mirror.js?v=2"></script>
+  <script defer src="/assets/qiita-mirror.js?v=review-20261212"></script>
 ---
 <div class="top-wrapper"><div class="container"><h1>Qiita Articles</h1><p>公開記事のミラー・バックアップ</p></div></div>
 <main class="mirror-main mirror-index">
@@ -11,7 +12,7 @@ extra_head: |
   <h1>Qiita記事ミラー</h1>
   <p>自分がQiitaで公開した記事を、分野別に整理して転載しています。本文・画像・原文Markdownを保存した、取得時点のバックアップです。元記事の変更は自動では反映されません。</p>
   <p>{{ site.data.qiita_articles | size }}記事 · <a href="https://qiita.com/h-nabata">Qiitaプロフィール</a> · <a href="/qiita/backup/items.json.gz" download>全記事データを保存（JSON・gzip圧縮）</a></p>
-  <div class="mirror-filter"><label for="mirror-query">記事名・タグから探す</label><input id="mirror-query" type="search" placeholder="例: GRRM、LLM、RDKit" autocomplete="off"><p id="mirror-filter-status" role="status" aria-live="polite"></p></div>
+  <div class="mirror-filter"><label for="mirror-query">記事名・タグから探す</label><input id="mirror-query" type="search" maxlength="200" placeholder="例: GRRM、LLM、RDKit" autocomplete="off"><p id="mirror-filter-status" role="status" aria-live="polite"></p></div>
   <nav class="mirror-category-nav" aria-label="分野別目次">
     {% assign categories = "LLM・生成AI|計算化学・分子構造|計算環境・Linux|プログラミング・可視化|研究・論文執筆" | split: "|" %}
     {% for category in categories %}<a href="#category-{{ forloop.index }}">{{ category }}</a>{% endfor %}

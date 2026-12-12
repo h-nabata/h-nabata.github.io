@@ -1,87 +1,77 @@
-function showDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1; // 月は0から始まるので1を足す
-  const day = now.getDate();
-  return `${year}/${month}/${day}`;
-}
-
-function showDayOfWeek() {
-  const weeks = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const now = new Date();
-  const weekdays = now.getDay();
-  return weeks[weekdays];
-}
-
-function initHeader() {
-  const todaysDate = document.getElementById("todaysdate");
-  const dayOfWeek = document.getElementById("dayofweek");
-  if (todaysDate) {
-    todaysDate.textContent = showDate();
-  }
-  if (dayOfWeek) {
-    dayOfWeek.textContent = showDayOfWeek();
-  }
-}
-
 function setMenuOpen(menu, open) {
   menu.style.display = open ? "flex" : "none";
-  document.querySelectorAll("[data-menu-target]").forEach((button) => {
-    if (button.dataset.menuTarget === menu.id) {
-      button.setAttribute("aria-expanded", String(open));
-    }
-  });
-}
-
-function toggleMenu(menuId) {
-  const menu = menuId
-    ? document.getElementById(menuId)
-    : document.querySelector(".dropdown-menu");
-  if (!menu) {
-    return;
+  for (const button of document.querySelectorAll("[data-menu-target]")) {
+    if (button.dataset.menuTarget === menu.id) button.setAttribute("aria-expanded", String(open));
   }
-  setMenuOpen(menu, menu.style.display !== "flex");
 }
 
 function closeMenus() {
-  document.querySelectorAll(".dropdown-menu").forEach((menu) => {
-    if (menu.style.display === "flex") {
-      setMenuOpen(menu, false);
-    }
-  });
+  for (const menu of document.querySelectorAll(".header .dropdown-menu")) {
+    if (menu.style.display === "flex") setMenuOpen(menu, false);
+  }
 }
 
-document.addEventListener("click", (event) => {
-  const toggle = event.target.closest(".menu-icon[data-menu-target]");
-  if (toggle) {
-    toggleMenu(toggle.dataset.menuTarget);
-    return;
-  }
-  if (event.target.closest(".dropdown-menu")) {
-    return;
-  }
-  if (event.target.closest(".menu-icon")) {
-    return;
-  }
+function toggleMenu(menuId) {
+  const menu = menuId ? document.getElementById(menuId) : document.querySelector(".header .dropdown-menu");
+  if (!menu) return;
+  const open = menu.style.display !== "flex";
   closeMenus();
-});
+  setMenuOpen(menu, open);
+}
 
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-  const openMenus = [...document.querySelectorAll(".dropdown-menu")]
-    .filter((menu) => menu.style.display === "flex");
-  if (!openMenus.length) return;
-  const activeMenu = openMenus.find((menu) => menu.contains(document.activeElement))
-    || openMenus[openMenus.length - 1];
-  const toggle = [...document.querySelectorAll("[data-menu-target]")]
-    .find((button) => button.dataset.menuTarget === activeMenu.id);
-  closeMenus();
-  toggle?.focus();
-  event.preventDefault();
-});
+function initHeader() {
+  const header = document.querySelector("body > .header");
+  if (!header || header.dataset.ready) return;
+  header.dataset.ready = "true";
+  const now = new Date();
+  const date = header.querySelector("#todaysdate");
+  const day = header.querySelector("#dayofweek");
+  if (date) date.textContent = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("/");
+  if (day) day.textContent = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][now.getDay()];
+
+  const main = document.querySelector("main");
+  if (main && !document.querySelector(".citation-skip-link")) {
+    const skip = document.createElement("a");
+    main.id ||= "site-content";
+    main.tabIndex = -1;
+    skip.href = "#" + main.id;
+    skip.className = "site-skip";
+    skip.textContent = "本文へ移動";
+    header.before(skip);
+  }
+  const pagePath = path => path.replace(/\/index\.html$/, "/");
+  for (const link of header.querySelectorAll("#menu-main a")) {
+    if (pagePath(link.pathname) === pagePath(location.pathname)) link.setAttribute("aria-current", "page");
+  }
+  // Use the article's own table of contents, including new sections added later.
+  const sections = header.querySelector("#menu2");
+  const toc = document.querySelectorAll(".note-toc a[href^='#']");
+  if (sections && toc.length) sections.replaceChildren(...Array.from(toc, link => link.cloneNode(true)));
+
+  document.addEventListener("click", event => {
+    const toggle = event.target.closest(".menu-icon[data-menu-target]");
+    if (toggle) {
+      toggleMenu(toggle.dataset.menuTarget);
+    } else if (!event.target.closest(".header .dropdown-menu") || event.target.closest("a")) {
+      closeMenus();
+    }
+  });
+  document.addEventListener("focusin", event => {
+    if (!header.contains(event.target)) closeMenus();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const toggle = header.querySelector('[data-menu-target][aria-expanded="true"]');
+    if (!toggle) return;
+    closeMenus();
+    toggle.focus({preventScroll:true});
+    event.preventDefault();
+  });
+  window.addEventListener("pageshow", closeMenus);
+}
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initHeader, { once: true });
+  document.addEventListener("DOMContentLoaded", initHeader, {once: true});
 } else {
   initHeader();
 }

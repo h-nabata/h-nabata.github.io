@@ -1,5 +1,6 @@
 ---
 layout: default
+no_link_cards: true
 title: Nabata's personal page - Table of Contents
 ---
 <div class="top-wrapper">
@@ -8,8 +9,9 @@ title: Nabata's personal page - Table of Contents
       <p>Hitoshi Nabata<br>personal webpage</p>
     </div>
   </div>
-  <div class="container" style="padding: 15px">
-    <h2>【Contents】</h2>
+  <main class="site-manual">
+    <h2>目次</h2>
+    <p><a href="/search.html">キーワードでサイト内を検索</a></p>
       <ul>
         <li><a href="/qiita/">Qiita記事ミラー・バックアップ</a></li>
         <li><a href="/theory-research.html">理論研の研究について</a></li>
@@ -19,11 +21,11 @@ title: Nabata's personal page - Table of Contents
         <li><a href="/grrm-input-check.html">GRRM入力チェック機能</a></li>
         <li><a href="/reaction-network.html">反応経路ネットワーク表示機能</a></li>
         <li><a href="/ris-citation.html">RIS / BibTeX引用文献フォーマッター（ACS・RSC・AIPなど）</a></li>
-        <li><a href="https://h-nabata.github.io/mynote.html">参考資料と備忘録 - My Note</a></li>
-        <li><a href="https://h-nabata.github.io/molecule-visualizer/index.html">分子構造描画 - Molecular Structure Rendering</a></li>
-        <li><a href="https://h-nabata.github.io/polymer/chainmodel_derivation.html">高分子科学の勉強 - Study of Polymer Science</a></li>
+        <li><a href="/mynote.html">参考資料と備忘録 - My Note</a></li>
+        <li><a href="/molecule-visualizer/">分子モデリング - Molecule Studio</a></li>
+        <li><a href="/polymer/chainmodel_derivation.html">高分子科学の勉強 - Study of Polymer Science</a></li>
       </ul>
-    </div>
+  </main>
   
 <!--     数式サンプル
   <p>Here is an inline math example: \( E = mc^2 \)</p>
@@ -46,5 +48,5 @@ if __name__ == "__main__":
     </div>
 </div> -->
   
-  {% include site-footer.html label="目次更新" date="2026-12-04" display_date="2026/12/04" %}
+  {% include site-footer.html label="目次更新" date="2026-12-12" display_date="2026/12/12" %}
 

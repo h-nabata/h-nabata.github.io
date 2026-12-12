@@ -8,11 +8,22 @@ import { readBibTeXEntry } from './bibtex-scan.mjs';
 
 const FIELD = /^[ \t\uFEFF]*([A-Za-z0-9]{2})[ \t]+-[ \t]?(.*)$/;
 const BOUNDARY = /^[ \t]*(?:TY|ER)(?![\p{L}\p{N}_])/iu;
-const BIB_START = /^@[A-Za-z][A-Za-z0-9_:-]*\s*[({]/;
+const BIB_START = /^[ \t\uFEFF]*@[A-Za-z][A-Za-z0-9_:-]*\s*[({]/;
 const blank = text => text.replace(/[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/g, ' ');
 const error = (code, message, line = null) => ({severity: 'error', code, message, record: null, line});
 
-function lineAt(source, offset) { return source.slice(0, offset).split('\n').length; }
+// Partition offsets arrive in input order. Count each newline once, even
+// when hundreds of diagnostics point to different records near the end.
+function lineCounter(source) {
+  let next = source.indexOf('\n'), line = 1;
+  return offset => {
+    while (next !== -1 && next < offset) {
+      line++;
+      next = source.indexOf('\n', next + 1);
+    }
+    return line;
+  };
+}
 
 function maskToRanges(source, ranges) {
   const parts = [];
@@ -28,12 +39,13 @@ function maskToRanges(source, ranges) {
 /** Only partition entries; leave field/value parsing to the format parsers. */
 function partition(source) {
   const bib = [], ris = [], risRecords = [], diagnostics = [];
+  const lineAt = lineCounter(source);
   let index = 0, currentRIS = null, candidate = null;
   const closeRIS = end => {
     if (currentRIS !== null) ris.push({start: currentRIS, end});
     currentRIS = null;
     if (candidate !== null) {
-      diagnostics.push(error('ambiguous_mixed_boundary', 'ERで閉じていないRIS内にBibTeXの開始と思われる行があります。RISの末尾にER  -を追加してから読み込んでください。', lineAt(source, candidate)));
+      diagnostics.push(error('ambiguous_mixed_boundary', 'ERで閉じていないRIS内にBibTeXの開始と思われる行があります。RISの末尾にER  -を追加してから読み込んでください。', lineAt(candidate)));
       candidate = null;
     }
   };
@@ -46,7 +58,7 @@ function partition(source) {
       const field = line.match(FIELD);
       if (!field && currentRIS === null && BOUNDARY.test(line)) {
         ris.push({start: index, end});
-        diagnostics.push(error('malformed_boundary', 'TY/ERと思われる行のRIS区切りが不正です。「TY  - JOUR」「ER  -」の形式を確認してください。', lineAt(source, index)));
+        diagnostics.push(error('malformed_boundary', 'TY/ERと思われる行のRIS区切りが不正です。「TY  - JOUR」「ER  -」の形式を確認してください。', lineAt(index)));
         index = end;
         continue;
       }
@@ -64,7 +76,7 @@ function partition(source) {
             if (currentRIS === null) { currentRIS = index; risRecords.push(index); }
             else if (tag === 'TY') {
               if (candidate !== null) {
-                diagnostics.push(error('ambiguous_mixed_boundary', 'ERで閉じていないRIS内にBibTeXの開始と思われる行があります。各RISレコードをER  -で閉じてください。', lineAt(source, candidate)));
+                diagnostics.push(error('ambiguous_mixed_boundary', 'ERで閉じていないRIS内にBibTeXの開始と思われる行があります。各RISレコードをER  -で閉じてください。', lineAt(candidate)));
                 candidate = null;
               }
               risRecords.push(index);
@@ -85,7 +97,7 @@ function partition(source) {
     const entry = source[index] === '@' ? readBibTeXEntry(source, index) : null;
     if (entry) {
       bib.push(entry);
-      if (!entry.closed) diagnostics.push(error('bibtex_boundary', entry.error, lineAt(source, index)));
+      if (!entry.closed) diagnostics.push(error('bibtex_boundary', entry.error, lineAt(index)));
       index = Math.max(index + 1, entry.end);
       continue;
     }
@@ -95,8 +107,8 @@ function partition(source) {
   return {bib, ris, risRecords, diagnostics};
 }
 
-function resultInfo(parsed, input_format) {
-  return {...parsed, input_format, format_counts: {
+function resultInfo(parsed, input_format, recordLines = parsed.records.map(record => record.startLine)) {
+  return {...parsed, input_format, recordLines, format_counts: {
     ris: input_format === 'ris' ? parsed.records.length : 0,
     bibtex: input_format === 'bibtex' ? parsed.records.length : 0,
   }};
@@ -108,6 +120,9 @@ export function parseBibliography(source, {
   if (typeof source !== 'string') throw new TypeError('文献データはテキストとして指定してください。');
   if (!['auto', 'ris', 'bibtex'].includes(inputFormat)) throw new RangeError('入力形式はauto、ris、bibtexのいずれかを指定してください。');
   const options = {journalMode, pages, journalAbbreviations};
+  // Preserve offsets and existing CRLF pairs, including sets pasted from
+  // older tools that use only carriage returns between records.
+  source = source.replace(/\r(?!\n)/g, '\n');
   const split = partition(source);
   const hasRIS = split.ris.length > 0;
   const hasBib = split.bib.some(entry => entry.type !== 'comment');
@@ -130,7 +145,7 @@ export function parseBibliography(source, {
       pieces.push(source.slice(previous));
       risSource = pieces.join('');
     }
-    return resultInfo(parseRIS(risSource, options), 'ris');
+    return resultInfo(parseRIS(risSource, options), 'ris', split.risRecords.map(lineCounter(source)));
   }
 
   const risResult = parseRIS(maskToRanges(source, split.ris), options);
@@ -161,6 +176,7 @@ export function parseBibliography(source, {
   if (items.length !== entries.length && !diagnostics.some(item => item.severity === 'error')) {
     diagnostics.push(error('mixed_item_mapping', '一部の文献を引用データへ対応付けできませんでした。入力を確認してください。'));
   }
-  return {items, diagnostics, records: entries, input_format: 'mixed',
+  const lineAt = lineCounter(source);
+  return {items, diagnostics, records: entries, recordLines: entries.map(entry => lineAt(entry.startOffset)), input_format: 'mixed',
     format_counts: {ris: risResult.records.length, bibtex: bibResult.records.length}};
 }

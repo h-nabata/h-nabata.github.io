@@ -324,6 +324,43 @@ def main():
         page.select_option("#load-mode", "replace")
         checks.append("Multiple-file replacement and explicit append preserve all records")
 
+        # The replacement action keeps a single, non-persistent undo point.
+        previous = page.input_value("#source")
+        page.select_option("#sample", "neb")
+        page.click("#load-sample")
+        expect_count(page, 1)
+        page.click("#restore-source")
+        wait_result(page, "Kozinsky")
+        expect_count(page, 3)
+        assert page.input_value("#source") == previous
+        expect(page.locator("#restore-source")).to_be_hidden()
+        for bad, reason in (("  ", "空です"), ("missing citations", "見つかりません")):
+            drop_files(page, [{"name": "ok.ris", "text": B97}, {"name": "bad.txt", "text": bad}])
+            expect(page.locator("#diagnostics")).to_contain_text(reason)
+            expect(page.locator("#copy")).to_be_disabled()
+            assert page.input_value("#source") == previous
+        page.click("#convert")
+        wait_result(page, "Kozinsky")
+        checks.append("Undo recovers the previous bibliography; empty or unrecognized batch files cannot silently disappear")
+
+        invalid = "TY  - JOUR\nTI  - No metadata\nER  -\n" * 30 + "TY  - BAD\nTI  - Unsupported\nER  -"
+        page.locator("#source").fill(invalid)
+        page.locator("#source").evaluate("el => { el.scrollTop = 0 }")
+        page.click("#convert")
+        expect(page.locator("#diagnostics li").first).to_contain_text("BAD")
+        expect(page.locator("#diagnostics li")).to_have_count(100)
+        page.locator("#diagnostics li").first.locator("button").click()
+        selected = page.locator("#source").evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
+        assert selected == "TY  - BAD", selected
+        page.wait_for_function("document.getElementById('source').scrollTop > 0", timeout=2000)
+        page.locator("#diagnostics details > button").click()
+        assert page.locator("#diagnostics li").count() > 100
+        page.locator("#source").fill(previous)
+        page.click("#convert")
+        wait_result(page, "Kozinsky")
+        expect_count(page, 3)
+        checks.append("All diagnostics remain reachable, errors come first, and source navigation selects the correct line")
+
         style_keys = page.locator("#style option").evaluate_all("els => els.map(e=>e.value).filter(v=>v!=='custom')")
         assert len(style_keys) == 9, style_keys
         for key in style_keys:

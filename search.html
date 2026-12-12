@@ -1,27 +1,38 @@
 ---
 layout: default
+no_link_cards: true
 title: サイト内検索
+description: 計算化学の研究ツール、操作ガイド、技術ノートとQiita記事の本文を検索できます。
 exclude_from_search: true
 extra_head: |
-  <link rel="stylesheet" href="/assets/search.css?v=2">
+  <link rel="stylesheet" href="/assets/search.css?v=review-20261212">
 ---
-<div class="top-wrapper">
-  <div class="container">
-      <p>Hitoshi Nabata<br>personal webpage</p>
-  </div>
-</div>
-<main class="site-search" data-search-index="{{ "/search-index.json" | relative_url }}">
-  <nav aria-label="パンくずリスト"><a href="{{ "/index.html" | relative_url }}">トップページ</a> / 検索</nav>
+<main class="site-search" data-search-index="{{ "/search-index.json" | relative_url }}?v=review-20261212">
+  <nav aria-label="パンくずリスト"><a href="{{ "/" | relative_url }}">トップページ</a> / 検索</nav>
   <h1>サイト内検索</h1>
-  <p>サイト内のページを横断して検索します。複数の語を空白で区切ると、すべてを含むページを表示します。</p>
   <form id="site-search-form" role="search">
     <label for="site-search-query">検索語</label>
     <div class="site-search-controls">
-      <input id="site-search-query" name="q" type="search" autocomplete="off" autofocus>
+      <input id="site-search-query" name="q" type="search" autocomplete="off" autofocus maxlength="200" placeholder="例　GRRM 反応経路" aria-describedby="site-search-help">
       <button type="submit">検索</button>
     </div>
+    <p id="site-search-help">スペースで区切ると、すべての語を含むページを表示します。</p>
+    <div class="site-search-options">
+      <label for="site-search-scope">検索範囲</label>
+      <select id="site-search-scope" name="scope">
+        <option value="all">サイト全体</option>
+        <option value="tool">研究ツール</option>
+        <option value="guide">分子モデリングのガイド・検証記録</option>
+        <option value="article">記事・ノート</option>
+        <option value="qiita">Qiita記事</option>
+      </select>
+      <button id="site-search-clear" type="button">クリア</button>
+    </div>
   </form>
-  <p id="site-search-status" role="status" aria-live="polite">検索索引を読み込んでいます…</p>
+  <noscript>本文の検索にはJavaScriptが必要です。<a href="/toc.html">目次から探す</a></noscript>
+  <p id="site-search-status" role="status" aria-live="polite"></p>
+  <button type="button" id="site-search-retry" hidden>再読み込み</button>
   <ol id="site-search-results" class="site-search-results"></ol>
+  <button type="button" id="site-search-more" hidden>続きを表示</button>
 </main>
-<script defer src="{{ "/assets/search.js" | relative_url }}"></script>
+<script defer src="{{ "/assets/search.js" | relative_url }}?v=review-20261212"></script>

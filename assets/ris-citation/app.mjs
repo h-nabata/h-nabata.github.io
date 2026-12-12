@@ -18,6 +18,7 @@ let readyTimer = null;
 let ready = false;
 let revision = 0;
 let importRevision = 0;
+let previousSource = null;
 let requestId = 0;
 let job = null;
 let result = null;
@@ -67,19 +68,55 @@ function showDiagnostics(diagnostics) {
   const summary = document.createElement('summary');
   summary.textContent = errors ? `入力を確認してください（${errors}件のエラー）` : `書誌情報の確認事項：${diagnostics.length}件`;
   const list = document.createElement('ul');
-  for (const item of diagnostics.slice(0, 100)) {
-    const li = document.createElement('li');
-    const location = [item.record != null ? `文献${item.record}` : '', item.line != null ? `${item.line}行目` : ''].filter(Boolean).join('・');
-    li.textContent = (location ? `${location}：` : '') + item.message;
-    list.append(li);
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'quiet';
+  // Keep the blocking errors visible even in a long list of warnings.
+  const ordered = errors ? diagnostics.filter(item => item.severity === 'error')
+    .concat(diagnostics.filter(item => item.severity !== 'error')) : diagnostics;
+  let shown = 0;
+  function showBatch() {
+    const next = Math.min(shown + 100, ordered.length);
+    for (; shown < next; shown++) {
+      const item = ordered[shown];
+      const li = document.createElement('li');
+      const location = [item.record != null ? `文献${item.record}` : '', item.line != null ? `${item.line}行目` : ''].filter(Boolean).join('・');
+      if (item.line > 0) {
+        const jump = document.createElement('button');
+        jump.type = 'button';
+        jump.className = 'quiet';
+        jump.textContent = location;
+        jump.addEventListener('click', () => selectSourceLine(item.line));
+        li.append(jump, ' ', item.message);
+      } else li.textContent = (location ? location + '　' : '') + item.message;
+      list.append(li);
+    }
+    more.hidden = shown >= ordered.length;
+    more.textContent = `続きを表示（残り${ordered.length - shown}件）`;
   }
-  if (diagnostics.length > 100) {
-    const li = document.createElement('li');
-    li.textContent = `ほか${diagnostics.length - 100}件。入力を分けると個別に確認できます。`;
-    list.append(li);
-  }
-  details.append(summary, list);
+  more.addEventListener('click', () => {
+    const top = list.scrollHeight;
+    showBatch();
+    list.scrollTop = top;
+  });
+  showBatch();
+  details.append(summary, list, more);
   $('diagnostics').append(details);
+}
+
+function selectSourceLine(line) {
+  const field = $('source');
+  const text = field.value;
+  let start = 0;
+  for (let number = 1; number < line; number++) {
+    const newline = text.indexOf('\n', start);
+    if (newline < 0) return;
+    start = newline + 1;
+  }
+  const end = text.indexOf('\n', start);
+  field.focus();
+  field.setSelectionRange(start, end === -1 ? text.length : end);
+  field.scrollIntoView({block: 'center'});
 }
 
 function reportError(message) {
@@ -110,7 +147,7 @@ function ensureWorker() {
   setBusy(false);
   readyPromise = new Promise((resolve, reject) => {
     readyReject = reject;
-    const activeWorker = new Worker(new URL('./citation-worker.mjs?v=bibtex-1', import.meta.url), { type: 'module' });
+    const activeWorker = new Worker(new URL('./citation-worker.mjs?v=review-20261212', import.meta.url), { type: 'module' });
     worker = activeWorker;
     readyTimer = setTimeout(() => {
       if (worker !== activeWorker) return;
@@ -260,6 +297,27 @@ async function readFile(file, encoding) {
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }
 
+// Keep a single in-memory undo point. Editing or clearing the current
+// source discards it, so restoring can never overwrite a newer manual edit.
+function rememberSource() {
+  const source = $('source').value;
+  previousSource = source.trim() ? {source, format: $('input-format').value, files: $('file-list').textContent} : null;
+  $('restore-source').hidden = !previousSource;
+}
+function forgetSource() {
+  previousSource = null;
+  $('restore-source').hidden = true;
+}
+$('restore-source').addEventListener('click', () => {
+  if (!previousSource) return;
+  importRevision++;
+  $('source').value = previousSource.source;
+  $('input-format').value = previousSource.format;
+  $('file-list').textContent = previousSource.files;
+  forgetSource();
+  void convert();
+});
+
 async function importFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return;
@@ -274,8 +332,19 @@ async function importFiles(fileList) {
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) throw new Error('ファイルの合計は2 MiBまでです。文献データを分割してください。');
     const texts = await Promise.all(files.map(file => readFile(file, encoding)));
     if (token !== importRevision) return;
+    for (const [index, text] of texts.entries()) {
+      if (!text.trim()) throw new Error(`「${files[index].name}」が空です。入力は変更していません。`);
+      // A file with no records could silently disappear after concatenation.
+      // Allow a separate @string library and leave grammar checks to the Worker.
+      if ((texts.length > 1 || previous.trim()) &&
+          !/^[ \t]*[a-z0-9]{2}[ \t]+-/im.test(text) &&
+          !/@[a-z][a-z0-9_:-]*\s*[({]/i.test(text)) {
+        throw new Error(`「${files[index].name}」にRISまたはBibTeXの記述が見つかりません。入力は変更していません。`);
+      }
+    }
     const source = [previous, ...texts].filter(text => text.trim()).join('\n\n');
     if (bytes(source) > MAX_BYTES) throw new Error('追加後の入力はUTF-8換算で2 MiBまでです。文献データを分割してください。');
+    rememberSource();
     $('source').value = source;
     if (!append) { $('source').scrollTop = 0; $('source').scrollLeft = 0; }
     $('file-list').textContent = `${append ? '追加' : '読み込み'}：${files.map(file => file.name).join('、')}`;
@@ -320,7 +389,7 @@ $('drop-zone').addEventListener('drop', event => {
   void importFiles(event.dataTransfer.files);
 });
 
-$('source').addEventListener('input', () => { importRevision++; $('file-list').textContent = ''; invalidate(); });
+$('source').addEventListener('input', () => { importRevision++; forgetSource(); $('file-list').textContent = ''; invalidate(); });
 $('source').addEventListener('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void convert(); }
 });
@@ -328,6 +397,7 @@ $('convert').addEventListener('click', () => void convert());
 $('cancel').addEventListener('click', () => invalidate('変換を中止しました。入力内容は保持しています。'));
 $('clear').addEventListener('click', () => {
   importRevision++;
+  forgetSource();
   $('source').value = '';
   $('ris-files').value = '';
   $('file-list').textContent = '';
@@ -335,6 +405,7 @@ $('clear').addEventListener('click', () => {
 });
 $('load-sample').addEventListener('click', () => {
   importRevision++;
+  rememberSource();
   $('input-format').value = 'auto';
   $('source').value = samples[$('sample').value] || DEMO_RIS;
   $('source').scrollTop = 0;

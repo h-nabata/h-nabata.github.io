@@ -9,3 +9,23 @@ defaults:
       path: "TheoChem25"
     values:
       exclude_from_search: true
+  - scope:
+      path: "molecule-visualizer/vendor"
+    values:
+      exclude_from_search: true
+  - scope:
+      path: "molecule-visualizer/tests"
+    values:
+      exclude_from_search: true
+  - scope:
+      path: "molecule-visualizer/AGENTS.md"
+    values:
+      exclude_from_search: true
+  - scope:
+      path: "assets/ris-citation/vendor"
+    values:
+      exclude_from_search: true
+  - scope:
+      path: "scripts"
+    values:
+      exclude_from_search: true
