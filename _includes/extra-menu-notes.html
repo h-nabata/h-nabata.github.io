@@ -1,5 +1,10 @@
-<div class="menu-icon gaming" onclick="toggleMenu('menu2')">&#9660;</div>
-<div id="menu2" class="header-right dropdown-menu">
-  <a href="#calc">【電子状態計算／量子化学計算について】</a>
-  <a href="#grrm">【GRRM関連のテキスト】</a>
-</div>
+<button class="menu-icon section-toggle" type="button" data-menu-target="menu2" aria-controls="menu2" aria-expanded="false">記事内目次 <span aria-hidden="true">▾</span></button>
+<nav id="menu2" class="header-right dropdown-menu" aria-label="記事内目次">
+  {% if page.url contains "/polymer/" %}
+    <a href="#calc">平均二乗回転半径の導出</a>
+    <a href="#freely-jointed-chain">自由連結鎖モデルの場合</a>
+  {% else %}
+    <a href="#calc">電子状態計算／量子化学計算について</a>
+    <a href="#grrm">GRRM関連のテキスト</a>
+  {% endif %}
+</nav>

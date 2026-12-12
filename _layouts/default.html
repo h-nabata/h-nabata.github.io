@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="{{ page.lang | default: "ja" }}">
 <head>
-  <title>{{ page.title }}</title>
+  <title>{{ page.title | escape }}</title>
   {% include head-assets.html %}
   {% if page.extra_head %}
     {{ page.extra_head }}
@@ -14,6 +14,16 @@
       {% include page-meta.html %}
     {% endif %}
   {% endunless %}
-  {{ content }}
+  {% assign extension = page.path | split: "." | last %}
+  {% if extension == "md" %}
+    <main class="site-manual">
+      {% if page.url contains "/molecule-visualizer/" %}
+        <nav aria-label="操作ガイド"><a href="{{ '/molecule-visualizer/' | relative_url }}">分子モデリングに戻る</a> · <a href="{{ '/search.html' | relative_url }}?scope=guide">ガイドを検索</a></nav>
+      {% endif %}
+      {{ content }}
+    </main>
+  {% else %}
+    {{ content }}
+  {% endif %}
 </body>
 </html>

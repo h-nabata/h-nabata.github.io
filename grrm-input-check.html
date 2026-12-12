@@ -41,9 +41,11 @@ extra_head: |
   <textarea id="grrm-input-text" rows="18" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="grrm-run-help" placeholder="# MIN/B3LYP/6-31G(d)&#10;&#10;0 1&#10;O  0.000  0.000  0.000&#10;H  0.758  0.000  0.504&#10;H -0.758  0.000  0.504&#10;Options&#10;GauMem = 200&#10;GauProc = 4"></textarea>
   <div class="tool-actions">
     <button type="button" class="tool-button primary" id="grrm-check-run" aria-keyshortcuts="Control+Enter Meta+Enter">チェックする</button>
+    <button type="button" class="tool-button" id="grrm-issue-prev" hidden>前の指摘へ</button>
+    <button type="button" class="tool-button" id="grrm-issue-next" hidden>次の指摘へ</button>
     <button type="button" class="tool-button" id="grrm-check-clear">クリア</button>
   </div>
-  <p class="tool-hint" id="grrm-run-help">入力欄でCtrl＋Enter（Macは⌘＋Enter）を押すとチェックできます。結果の行番号を押すと、その行を選択します。</p>
+  <p class="tool-hint" id="grrm-run-help">入力欄でCtrl＋Enter（Macは⌘＋Enter）を押すとチェックできます。結果の行番号を押すと、その行を選択します。「前の指摘へ」「次の指摘へ」で絞り込み中の指摘を行番号順に移動できます。</p>
   <p id="grrm-check-status" role="status" aria-live="polite"></p>
   <section id="grrm-check-results" aria-label="チェック結果" hidden></section>
   <details class="tool-notes">
@@ -52,9 +54,11 @@ extra_head: |
       <li>GRRMの%infileと%linkは # の前に置きます。Gaussianのタイトルカードと%chk、%mem、%nprocsharedなどは混入として指摘します。Gaussianを連携する場合、メモリとプロセッサ数はOptionsのGauMemとGauProcで指定します。</li>
       <li><a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/path-search-by-artificial-force-induced-reaction-method/grrm17_32.html">Add Interaction</a>のGAMMAとEND、Fragm.と原子番号の対応、Priority Pathなどを確認します。</li>
       <li>座標の重複、格子ベクトル（TV）、端点の原子順、電子数と多重度の整合性も、入力から判定できる範囲で確認します。</li>
+      <li><a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/conventional-calculations/grrm17_20.html">Second Input</a>の計算方法の有無と第2状態の電荷・多重度は、%linkを使わない入力で確認します。計算方法や基底関数の有効性は判定しません。</li>
+      <li>SC-AFIRではSCGOの停止条件の組み合わせとPathParaによる分割指定、MC-AFIRではRead Partの区分番号と初期座標の対応を確認します。</li>
       <li>%infileの参照先や外部プログラムの入力は、GRRMを実行する環境で確認してください。判定は公開マニュアルと入力例に基づく静的チェックです。</li>
     </ul>
     <p><a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/grrm17_12.html">GRRM17マニュアルの基本書式</a>・<a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/grrm17_51.html">GRRMのフラグとオプション</a></p>
   </details>
 </main>
-<script defer src="{{ "/assets/grrm-input-check.js" | relative_url }}?v=8"></script>
+<script defer src="{{ "/assets/grrm-input-check.js" | relative_url }}?v=9"></script>

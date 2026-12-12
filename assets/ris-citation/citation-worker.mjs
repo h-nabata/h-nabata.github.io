@@ -1,6 +1,6 @@
 /* All document processing stays in this worker. Imports are static application
  * assets; no input value is ever used in a URL, fetch, or persistent store. */
-import { parseBibliography } from './bibliography-parser.mjs';
+import { parseBibliography } from './bibliography-parser.mjs?v=review-20261212';
 import { renderCSL, CUSTOM_STYLE_MAX_BYTES } from './citation-renderer.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -22,10 +22,23 @@ export function convertRequest(request) {
       pages: options.pages ?? 'full',
       journalAbbreviations: options.journalAbbreviations ?? {},
     });
-    const diagnostics = [...parsed.diagnostics];
+    const diagnostics = parsed.diagnostics.map(item => ({
+      ...item, line: item.line ?? parsed.recordLines?.[item.record - 1] ?? null,
+    }));
     if (parsed.records.length > MAX_RECORDS) throw new Error('ブラウザ版は500文献までです。入力を分割してください。');
     if (!parsed.items.length) diagnostics.push({ severity: 'error', code: 'no_items', record: null, line: null, message: '変換できる文献がありません。' });
     if (diagnostics.some(d => d.severity === 'error')) return { id, ok: false, items: parsed.items, diagnostics, formats: {}, input_format: parsed.input_format, format_counts: parsed.format_counts };
+    // Compare normalized resolver and DOI fields before style-specific
+    // sorting or omission. Chapters can share a DOI, so never drop a row.
+    const firstByDOI = new Map();
+    for (const [index, item] of parsed.items.entries()) {
+      if (!item.DOI) continue;
+      const key = item.DOI.toLowerCase();
+      if (!firstByDOI.has(key)) { firstByDOI.set(key, index + 1); continue; }
+      diagnostics.push({ severity: 'warning', code: 'duplicate_doi', record: index + 1,
+        line: parsed.recordLines?.[index] ?? null,
+        message: `文献${firstByDOI.get(key)}とDOIが同じです。重複の可能性があります。両方の文献を出力しました。` });
+    }
     const rendered = renderCSL(parsed.items, {
       style: request.style ?? 'acs',
       doi: options.doi ?? 'style',

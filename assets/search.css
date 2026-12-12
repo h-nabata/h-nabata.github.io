@@ -36,6 +36,17 @@
 .site-search-results p { margin: .5rem 0 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   .site-search { margin-top: 1.5rem; padding: 0 16px 2.5rem; }
-  .site-search-controls { flex-direction: column; }
-  .site-search button { align-self: flex-start; }
+}
+.site-search-options { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+.site-search-options label { margin: 0; }
+.site-search-options select { min-width: 0; max-width: 100%; padding: .5rem; font: inherit; border: 1px solid #98aab3; border-radius: 5px; color: #234652; background: white; }
+.site-search-options button { background: transparent; color: #245d72; text-decoration: underline; padding: .5rem; }
+.site-search-options button:hover { background: #e8f2f4; }
+.site-search-results small, #site-search-help { color: #475d66; font-size: .9rem; }
+.site-search-results mark { background: #fff0ac; }
+.site-search-results a { scroll-margin-top: 100px; }
+@media (max-width: 580px) {
+  .site-search-options label { flex-basis: 100%; }
+  .site-search-options select { flex: 1; }
+  .site-search .site-search-controls button { padding-inline: .85rem; }
 }

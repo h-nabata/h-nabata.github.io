@@ -4,13 +4,8 @@
 
 body {
   margin: 0;
-  padding: 0px;    // added
-  display: flex;    // added
-  justify-content: center;    // added
-  flex-direction: column;    // added
-  align-items: center;    // added
-  padding-top: 65px; /* ヘッダーの高さ分のパディングを追加 */
-  font-family: "Arial", "Hiragino Kaku Gothic ProN";    // added "Arial"
+  padding: 65px 0 0;
+  font-family: Arial, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
 }
 
 a {
@@ -26,23 +21,25 @@ a {
 }
 
 .top-wrapper {
-  padding: 180px 0 100px 0;
-  background-image: url(top.png);
+  padding: clamp(38px, 7vw, 88px) 0;
+  background-color: #213c44;
+  background-position: center;
+  background-image: linear-gradient(#0b20288c, #0b2028a6), url(top.png);
   background-size: cover;
   color: white;
   text-align: center;
 }
 
 .top-wrapper h1 {
-  opacity: 0.7;
-  font-size: 45px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.55rem, 4vw, 2.45rem);
   letter-spacing: 5px;
 }
 
 .top-wrapper p {
-  opacity: 0.7;
   font-size: 16px;
-  margin-bottom: 40px;
+  margin: .7rem 0 0;
 }
 
 .btn-wrapper {
@@ -109,7 +106,7 @@ pre {
     background-color: transparent; /* 背景色を透明に設定 */
     margin: 0; /* デフォルトのマージンを削除 */
 }
-code {
+pre code {
     display: block;
 }
 
@@ -120,7 +117,7 @@ code {
   background-color: rgba(34,49,52,0.9);
   position: fixed;
   top: 0; /* ヘッダーをページのトップに固定 */
-  z-index: 10;
+  z-index: 90;
   display: flex;
   justify-content: space-between; /* 左右にコンテンツを分ける */
   align-items: center; /* 高さ方向の中央揃え */
@@ -155,54 +152,84 @@ code {
   background-color: rgba(255, 255, 255, 0.3);
 }
 
-/* added 24523 メニュー　（ここから） */
-.menu-icon {
-    display: none;
-    cursor: pointer;
-    color: white;
-    font-size: 24px;
-    margin-right: 20px; /* 右側に余白を追加 */
+/* Navigation shared by articles and local tools. */
+.header .header-left > a, .site-search-link, .header button.menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  color: white;
 }
-
-/* Keep the shared menu's appearance when using a keyboard-accessible button. */
-.header button.menu-icon {
-  font-family: inherit;
-  line-height: normal;
+.header .header-left { gap: .5rem; }
+.site-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.site-search-link { margin: 0 .65rem; border-radius: 50%; }
+.header button.menu-icon { font-family: inherit; line-height: 1.2; cursor: pointer; }
+.header .section-toggle {
+  gap: .35rem;
+  border: 0;
+  border-radius: .4rem;
+  padding: .4rem .6rem;
+  background: transparent;
+  font-size: .94rem;
 }
-
-.header button.menu-icon:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 4px;
+.header :is(.site-search-link, .section-toggle):hover,
+.header .section-toggle[aria-expanded="true"] { background-color: #ffffff27; }
+.header :is(button, a):focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.header .dropdown-menu {
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  background-color: #20353bf9;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(27rem, 100%);
+  max-height: calc(100vh - 65px);
+  max-height: calc(100dvh - 65px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 8px 20px #10283a28;
 }
-@media (min-width: 10px) {
-    .header-right {
-        display: flex; /* 画面が広い場合は表示 */
-    }
-    .menu-icon {
-        display: block; /* 画面が狭い場合は表示する */
-    }
+.header .dropdown-menu a {
+  flex-shrink: 0;
+  line-height: 1.45;
+  padding: .8rem 1.25rem;
+  color: white;
+  font-size: 1rem;
+  text-align: left;
 }
-.dropdown-menu {
-    display: none;
-    flex-direction: column;
-    background-color: rgba(34, 49, 52, 0.9);
-    position: absolute;
-    top: 65px; /* ヘッダーの下に配置 */
-    right: 0;
-    width: 100%;
-    max-height: calc(100vh - 65px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+.header .dropdown-menu a:hover,
+.header .dropdown-menu a[aria-current="page"] { background-color: #ffffff26; }
+@media (max-width: 550px) {
+  .header { padding-inline: .6rem; }
+  .site-search-link { margin-inline: .25rem; }
+  .header:has(.section-toggle) .site-date { display: none; }
+  .header .gaming { padding: .4rem .7rem; }
 }
-.dropdown-menu a {
-    padding: 5px;
-    color: white;
-    text-decoration: none;
+@media (max-width: 320px) { .header .site-date { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .header .gaming::after { animation: none; }
+  .header .gaming, .header .header-right a { transition: none; }
 }
-.dropdown-menu a:hover {
-    background-color: rgba(255, 255, 255, 0.3);
+.site-manual {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: clamp(1rem,4vw,2.5rem);
+  color: #25383e;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }
-/* added 24523 メニュー　（ここまで） */
+.site-manual h1 { font-size: clamp(1.4rem, 4vw, 2rem); }
+.site-manual h2 { font-size: 1.3rem; }
+.site-manual [id], .site-manual a:target { scroll-margin-top: 80px; }
+.site-manual a { color: #106979; text-decoration: underline; text-underline-offset: .18em; }
+.site-manual :is(pre, table, .katex-display) { display: block; overflow: auto; max-width: 100%; }
+.site-manual pre { padding: 1rem; background: #eff5f6; }
+.site-manual :is(th, td) { padding: .4rem .7rem; border-bottom: 1px solid #cbd9dc; }
+.site-manual :is(ul,ol) { padding-left: 1.5em; }
+.site-manual img { max-width: 100%; height: auto; }
+@media print { .header { display:none; } body { padding-top:0; } }
 
 .heading {
   padding-top: 80px;
@@ -220,7 +247,7 @@ code {
   margin-top: 15px;
   font-size: 13px;
   color: #b3aeb5;
-/*   padding: 20px; /* メインコンテンツのパディング */ */
+
 }
 
 /* gaming button */
@@ -287,7 +314,7 @@ footer img {
 }
 
 footer p {
-  color: #b3aeb5;
+  color: #56666b;
   font-size: 12px;
 }
 
@@ -299,3 +326,17 @@ footer {
 .clear {
   clear: left;
 }
+
+.site-skip {
+  position: fixed;
+  z-index: 120;
+  top: .45rem;
+  left: .75rem;
+  padding: .65rem 1rem;
+  background: white;
+  color: #125d65;
+  transform: translateY(-150%);
+}
+.site-skip:focus { transform: none; }
+body > main { scroll-margin-top: var(--studio-site-height, 76px); }
+body > .header { background-color: #203438f5; }

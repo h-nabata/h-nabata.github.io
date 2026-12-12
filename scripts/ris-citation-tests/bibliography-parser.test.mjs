@@ -152,9 +152,11 @@ test('malformed BibTeX appended to valid RIS rejects the whole bibliography', ()
 });
 
 test('a missing RIS ER cannot silently swallow the next BibTeX entry', () => {
-  const result = convertRequest({source: RIS.replace('ER  -\n', '') + '\n' + BIB});
-  assert.equal(result.ok, false);
-  assert.ok(result.diagnostics.some(item => item.code === 'ambiguous_mixed_boundary'));
+  for (const indent of ['', '  ', '\t', '\uFEFF']) {
+    const result = convertRequest({source: RIS.replace('ER  -\n', '') + '\n' + indent + BIB});
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some(item => item.code === 'ambiguous_mixed_boundary'));
+  }
 });
 
 test('malformed RIS boundaries outside an active record are not masked away', () => {
@@ -212,4 +214,28 @@ test('entry scanner diagnoses unclosed values and supports line @comment', () =>
   const broken = scanBibTeXEntries('@article{key,title="unclosed}');
   assert.equal(broken.diagnostics[0].severity, 'error');
   assert.equal(broken.diagnostics[0].line, 1);
+});
+
+test('duplicate DOI warnings retain mixed entries, original record order and accurate source lines', () => {
+  const ris = RIS.replace('1.1329672', 'EXAMPLE');
+  const bib = BIB.replace('10.1063/1.4907719', 'https://doi.org/10.1063/example?from=export');
+  for (const separator of ['\n', '\r', '\r\n']) {
+    const source = (ris + '\n' + bib + '\n\n' + ris).replaceAll('\n', separator);
+    const result = convertRequest({source, style:'elsevier-harvard', options:{doi:'omit'}});
+    assert.equal(result.ok, true);
+    const warnings = result.diagnostics.filter(item => item.code === 'duplicate_doi');
+    assert.deepEqual(warnings.map(({record,line}) => [record,line]), [[2,16],[3,16+bib.split('\n').length+1]]);
+    for (const warning of warnings) assert.match(warning.message, /文献1とDOI/);
+    assert.equal(JSON.parse(result.formats['csl-json'].text).length, 3);
+    assert.equal(result.formats.html.entries.length, 3);
+  }
+});
+
+test('warning positions identify the correct RIS record even if no DOI is present', () => {
+  const source = '% metadata\n' + BIB + '\n\nTY  - JOUR\nTI  - Work\nER  -\n';
+  const result = convertRequest({source});
+  const warning = result.diagnostics.find(item => item.code === 'missing_author');
+  assert.equal(warning.record, 2);
+  assert.equal(source.split('\n')[warning.line - 1], 'TY  - JOUR');
+  assert.ok(!result.diagnostics.some(item => item.code === 'duplicate_doi'));
 });

@@ -43,13 +43,13 @@
   function rule(names, format, valid) {
     for (const key of names.toLowerCase().split(" ")) numericOptions.set(key, {format, valid});
   }
-  rule("GauProc GauMem GmsProc MolMem SiestaProc TmoleProc NSample NFault NRUN NLowest MaxIRCStep MaxPath STOPPath MaxLUPITR DownSize DownInitSize LUPSize UpSize InitSize Node OptCheck SCGO_mLatest SCGO_nLowest SCGO_pLatest",
+  rule("GauProc GauMem GmsProc MolMem SiestaProc TmoleProc NSample NFault NRUN NLowest MaxIRCStep MaxPath STOPPath MaxLUPITR DownSize DownInitSize LUPSize UpSize InitSize Node OptCheck SCGO_mLatest SCGO_nLowest SCGO_pLatest DownDC UpDC UpFC SymmetryNumber",
     "正の整数を1つ", v => v.length === 1 && positiveInt(v[0]));
   rule("MinFC SaddleFC DownFC", "正の整数または -1 を1つ",
     v => v.length === 1 && (v[0] === "-1" || positiveInt(v[0])));
   rule("MaxOPTCYCL", "0以上の整数を1つ",
     v => v.length === 1 && (positiveInt(v[0]) || /^0+$/.test(v[0])));
-  rule("NumDiffE NumDiffF MaxStepSize MaxStepSize-S Pressure RTemperature TimeScale ScaleStructCheckThreshold SC-MaxDist",
+  rule("NumDiffE NumDiffF MaxStepSize MaxStepSize-S Pressure RTemperature TimeScale ScaleStructCheckThreshold SC-MaxDist MatchDecScale NoBondRearrange",
     "正の数を1つ", v => v.length === 1 && number(v[0]) > 0);
   rule("Temperature", "0以上の温度を1つ", v => v.length === 1 && number(v[0]) >= 0);
   rule("SIML_Temperature", "正の温度を1～3個、空白で区切って",
@@ -58,10 +58,12 @@
   rule("RandBox-X RandBox-Y RandBox-Z", "下限と上限を小さい順に空白で区切って",
     v => v.length === 2 && number(v[0]) <= number(v[1]));
   rule("StructCheckThreshold SC-HighLimit", "数値を3つ、空白で区切って", v => v.length === 3);
-  const scalar = line => line.match(/^([\w-]+(?:\(InterOnly\))?)\s*(.*)$/i);
+  const scalar = line => line.replace(/^symmetry\s+number\b/i, "SymmetryNumber")
+    .match(/^([\w-]+(?:\(InterOnly\))?)\s*(.*)$/i);
   const isOption = line => !/^[a-z]{1,2}\s+[+.\d-]/i.test(line) && (optionBlocks.has(optionKey(line)) ||
     numericOptions.has(scalar(line)?.[1].toLowerCase()) ||
-    /^(?:nofc|moguess=|sublink=|atommass|eqonly|eigencheck|noeigencheck|keepintfiles|secondinput|gamma=|target=|fragm\.)/.test(optionKey(line)));
+    /^(?:nofc|moguess=|sublink=|atommass|eqonly|eigencheck|noeigencheck|keepintfiles|secondinput|gamma=|target=|fragm\.|opt=|sc=|derivative=|readpart-|firstonly)/.test(optionKey(line)) ||
+    /^(?:modelf|optx|microit)\b/i.test(line));
 
   function repeated(seen, key, label, i, report) {
     if (seen.has(key)) report("warning", label + " が重複しています",
@@ -224,7 +226,27 @@
         }
       }
     }
-    return {atoms, complete: complete && initial.length > 0, active: initial.length, parts, next: i};
+    const protons = complete && initial.length && atoms.every(symbol => atomicNumbers.has(symbol))
+      ? atoms.reduce((sum, symbol) => sum + atomicNumbers.get(symbol), 0) : null;
+    return {atoms, protons, complete: complete && initial.length > 0, active: initial.length, parts, next: i};
+  }
+
+  function checkSpin(match, line, protons, report, prefix = "") {
+    const charge = Number(match[1]), multiplicity = Number(match[2]);
+    if (!Number.isSafeInteger(charge) || !Number.isSafeInteger(multiplicity) || multiplicity < 1) {
+      report("error", prefix + "電荷またはスピン多重度が不正です", "電荷は整数、多重度は1以上の整数で指定してください。", line);
+      return;
+    }
+    if (protons !== null) {
+      const electrons = protons - charge;
+      const detail = "入力座標と電荷から求めた電子数は " + electrons + "、指定された多重度は " + multiplicity + " です。";
+      if (electrons < 0 || multiplicity - 1 > electrons) {
+        report("error", prefix + "電子数とスピン多重度の組み合わせが不正です", detail + "電荷・原子組成・多重度を確認してください。", line);
+      } else if (electrons % 2 === multiplicity % 2) {
+        report("warning", prefix + "電子数とスピン多重度の偶奇が一致しません", detail + "偶数電子なら奇数、奇数電子なら偶数の多重度を指定します。", line);
+      }
+    }
+    return {charge, multiplicity};
   }
 
   function checkAtomList(value, label, atomCount, index, report, isEQ = false) {
@@ -314,14 +336,41 @@
       (word[i] === expected[i + 1] && word[i + 1] === expected[i] && word.slice(i + 2) === expected.slice(i + 2)));
   }
 
+  // ModelF(Smooth) and OptX=(Seam,...) are both documented notations.
+  // Check known scalar arguments, leaving extension flags intact.
+  function checkArguments(name, tail, i, report) {
+    if (!tail) return;
+    const args = tail.replace(/^=\s*/, "");
+    let depth = 0;
+    for (const c of args) {
+      if (c === "(") depth++;
+      if (c === ")" && --depth < 0) break;
+    }
+    if (depth || !args || /^\(\s*\)$|(?:^|[(,])\s*,|,\s*(?:\)|$)/.test(args)) {
+      report("warning", name + " の引数を確認してください", "括弧の対応とカンマの前後の値を確認してください。", i);
+    }
+    const keys = name.toLowerCase() === "microit" ? ["coupledist"] : ["modelparam", "maxgap"];
+    const seen = new Map();
+    for (const field of args.replace(/^\(/, "").replace(/\)$/, "").split(",")) {
+      const match = field.trim().match(/^(ModelParam|MaxGap|CoupleDist)\b(.*)$/i);
+      const key = match?.[1].toLowerCase();
+      if (!keys.includes(key)) continue;
+      const value = match[2].match(/^\s*=\s*(\S+)$/)?.[1];
+      const valid = key === "coupledist" ? positiveInt(value) : Number.isFinite(number(value)) && number(value) > 0;
+      if (!valid) report("warning", name + " の " + match[1] + " の値を確認してください",
+        "= の後に" + (key === "coupledist" ? "正の整数" : "正の数") + "を指定してください。", i);
+      repeated(seen, key, match[1], i, report);
+    }
+  }
+
   function checkAssignment(line, i, seen, report) {
     const option = scalar(line);
     const name = option?.[1];
     const key = name?.toLowerCase();
     const spec = numericOptions.get(key);
     if (spec) {
-      // The site's LUP and DS-AFIR examples also use the bare SaddleFC flag.
-      if (key === "saddlefc" && !option[2]) return;
+      // NoBondRearrange has a default scale; the site's LUP and DS-AFIR examples use bare SaddleFC.
+      if ((key === "saddlefc" || key === "nobondrearrange") && !option[2]) return;
       const values = option[2].startsWith("=") ? option[2].slice(1).trim().split(/\s+/) : [];
       if (!values.every(v => Number.isFinite(number(v))) || !spec.valid(values)) {
         report("warning", name + " の値を確認してください", "= に続けて" + spec.format + "指定してください。", i);
@@ -332,13 +381,20 @@
       else checkAtomList(option[2].slice(1), name, 0, i, report, true);
     } else if (/^(?:mo\s*guess|hessian\s*guess|sub\s*link)\b/i.test(line) && !/^[^=]+=\s*[^=\s]/.test(line)) {
       report("warning", "ファイル名またはプログラム名を確認してください", "オプション名に続けて = と参照先を指定します。", i);
-    } else if (/^(?:modelf|optx)$/i.test(name)) {
+    } else if (/^(?:modelf|optx|microit)$/i.test(name)) {
       seen.set(key, i);
+      checkArguments(name, option[2], i, report);
       if (key === "optx" && /\bseam\b/i.test(line) && /\bconical\b/i.test(line)) {
         report("warning", "OptX の指定が競合しています", "Seam と Conical はどちらか一方を指定してください。", i);
       }
-    } else if (/^microit\b/i.test(line) && /\bnocoupling\b/i.test(line) && /\bcoupledist\b/i.test(line)) {
-      report("warning", "MicroIt の指定が競合しています", "NoCoupling と CoupleDist はどちらか一方を指定してください。", i);
+      if (key === "microit" && /\bnocoupling\b/i.test(line) && /\bcoupledist\b/i.test(line)) {
+        report("warning", "MicroIt の指定が競合しています", "NoCoupling と CoupleDist はどちらか一方を指定してください。", i);
+      }
+    } else if (key === "sc" && /^=\s*pathpara\b/i.test(option[2])) {
+      const part = option[2].match(/^=\s*pathpara\s*-\s*(\d+)\s*\/\s*(\d+)$/i);
+      if (!part || !positiveInt(part[1]) || !positiveInt(part[2]) || +part[1] > +part[2]) {
+        report("warning", "SC = PathPara の分割指定を確認してください", "PathPara-m/M の形式で、分割数 M と 1～M の担当番号 m を指定します。", i);
+      } else repeated(seen, "pathpara", "SC = PathPara", i, report);
     } else if (/^[\w-]+\s*=$/.test(line)) {
       report("warning", name + " の値がありません", "= の後に指定する値を確認してください。", i);
     } else if (option?.[2].startsWith("=") && /^[a-z_]{5,24}$/.test(key)) {
@@ -350,12 +406,23 @@
 
   function checkCombinations(seen, job, geom, header, report) {
     for (const [a, b] of [["EigenCheck", "NoEigenCheck"], ["SC=InterOnly", "SC=IntraOnly"],
-      ["PTOnly", "SkipPT"], ["Opt=Tight", "Opt=Loose"], ["Opt=Tight", "Opt=VeryLoose"]]) {
+      ["PTOnly", "SkipPT"], ["Opt=Tight", "Opt=Loose"], ["Opt=Tight", "Opt=VeryLoose"],
+      ["Opt=Loose", "Opt=VeryLoose"], ["Derivative=Force", "Derivative=Energy"]]) {
       const first = seen.get(optionKey(a));
       const second = seen.get(optionKey(b));
       if (first !== undefined && second !== undefined) {
         report("warning", a + " と " + b + " が競合しています",
           (Math.min(first, second) + 1) + "行目の設定とどちらを使うか確認してください。", Math.max(first, second));
+      }
+    }
+    if (job.startsWith("SC-AFIR")) {
+      if (seen.has("pathpara") && !seen.has("firstonly")) {
+        report("warning", "SC = PathPara に FirstOnly がありません", "GRRM17で探索経路を分割する場合は FirstOnly を併記します。", seen.get("pathpara"));
+      }
+      const latest = seen.get("scgo_mlatest") ?? seen.get("scgo_platest");
+      if (seen.has("scgo_nlowest") !== (latest !== undefined)) {
+        report("warning", "SCGO の停止条件が不足しています",
+          "SCGO_nLowest と、SCGO_mLatest または SCGO_pLatest を組み合わせて指定します。", latest ?? seen.get("scgo_nlowest"));
       }
     }
     if (seen.has("nofc") && /^(?:2PSHS|SCW|ADDF)$/.test(job)) {
@@ -386,6 +453,10 @@
     let gap = null;
     const finish = closed => {
       if (!closed) report("error", block.name + " の END がありません", "ブロックを単独行の END で閉じてください。", block.line);
+      if (block.secondState && block.hasContent && !block.hasSpin) {
+        report("error", "Second Input に電荷・スピン多重度がありません",
+          "第2状態の計算方法の次の行に、電荷とスピン多重度を整数2つで指定してください。", block.line);
+      }
       if (block.key === "addinteraction" && !block.hasGamma) {
         report("warning", "Add Interaction 内に GAMMA がありません", "GAMMA = 100 のように衝突エネルギーを指定してください。", block.line);
       }
@@ -398,6 +469,25 @@
 
     for (let i = start; i < lines.length; i++) {
       const line = lines[i];
+      if (block?.secondState && line && !/^end$/i.test(line)) {
+        // Only Gaussian-style Second Input has the documented method/spin
+        // header. Recover a missing END before another known GRRM option.
+        const spin = line.match(chargePattern);
+        if (isOption(line) || link1.test(line) || /^options$/i.test(line)) {
+          finish(false);
+        } else if (!block.hasContent && !spin) {
+          block.hasContent = true;
+          continue;
+        } else if (!block.hasSpin) {
+          if (!block.hasContent) report("error", "Second Input に計算方法がありません",
+            "電荷・多重度の前の行に第2状態の計算方法を指定してください。", i);
+          block.hasContent = block.hasSpin = true;
+          if (spin) checkSpin(spin, i, geom.protons, report, "第2状態の");
+          else report("error", "第2状態の電荷・スピン多重度を読み取れません",
+            "第2状態の計算方法の次の行に、0 3 のように整数2つで指定してください。", i);
+          continue;
+        }
+      }
       if (link1.test(line) && !block?.external) {
         report("error", "--Link1-- はGaussianの区切りです", "GRRMの1つの入力ファイルには1つのジョブを記述します。", i);
         break;
@@ -428,9 +518,11 @@
       if (blockName) {
         if (block) finish(false);
         block = {key, name: blockName, line: i, hasGamma: false, fragments: new Map(), pairs: [],
-          external: Boolean(molproBlock) || externalBlocks.has(key)};
+          external: Boolean(molproBlock) || externalBlocks.has(key),
+          secondState: key === "secondinput" && !header.has("link")};
         hasInteraction ||= key === "addinteraction";
-        if (key === "secondinput" || key === "gauinpb") seen.set(key, i);
+        if (block.secondState) repeated(seen, key, blockName, i, report);
+        else if (key === "secondinput" || key === "gauinpb") seen.set(key, i);
       } else if (key === "end") {
         if (block) finish(true);
         // Versions supporting other blocks also use END (e.g. after
@@ -486,7 +578,19 @@
         if (i - labelLine !== geom.active) report("warning", "ATOM MASS の行数が一致しません",
           "外部原子・固定原子を除く " + geom.active + " 原子に対して " + (i - labelLine) + " 行を読み取りました。", labelLine);
       } else if (!block) {
-        if (/^fragm(?:\.|\d|\b)/i.test(line)) {
+        if (/^read\s*part\b/i.test(line)) {
+          const part = line.match(/^read\s*part\s*-\s*(\d+)\s*=\s*[^=\s].*$/i);
+          if (!part || !positiveInt(part[1])) {
+            report("warning", "Read Part の区分番号またはファイル名を確認してください",
+              "Read Part-1 = previous_EQ_list.log のように指定してください。", i);
+          } else {
+            repeated(seen, "readpart-" + Number(part[1]), "Read Part-" + part[1], i, report);
+            if (job === "MC-AFIR" && geom.complete && !geom.parts.has(Number(part[1]))) {
+              report("warning", "Read Part の区分が初期座標にありません",
+                "原子座標の末尾に分子の区分番号 " + part[1] + " がありません。Fragm. の番号とは別の指定です。", i);
+            }
+          }
+        } else if (/^fragm(?:\.|\d|\b)/i.test(line)) {
           report("warning", "Fragm. が Add Interaction の外にあります", "Fragm. は Add Interaction と END の間に記述します。", i);
         } else if (/^(?:externalatoms|frozenatoms|reactant|product)$/.test(key) ||
           (/^[a-z]{1,2}\s/i.test(line) && line.split(/\s+/).slice(1, 4).filter(v => Number.isFinite(number(v))).length === 3)) {
@@ -494,7 +598,7 @@
         } else {
           checkAssignment(line, i, seen, report);
         }
-        if (/^(?:nofc|noeigencheck|eigencheck|skippt|ptonly|sc=|opt=)/.test(key)) seen.set(key, i);
+        if (/^(?:nofc|noeigencheck|eigencheck|skippt|ptonly|sc=|opt=|derivative=|firstonly)/.test(key)) seen.set(key, i);
         hasSublink ||= /^sub\s*link\s*=\s*[^=\s]/i.test(line);
       }
     }
@@ -603,28 +707,13 @@
       return issues;
     }
     const chargeLine = i;
-    const charge = Number(chargeMatch[1]);
-    const multiplicity = Number(chargeMatch[2]);
-    const validCharge = Number.isSafeInteger(charge);
-    const validMultiplicity = Number.isSafeInteger(multiplicity) && multiplicity >= 1;
-    if (!validCharge || !validMultiplicity) {
-      report("error", "電荷またはスピン多重度が不正です", "電荷は整数、多重度は1以上の整数で指定してください。", chargeLine);
-    }
-
     const geom = readGeometry(lines, i + 1, job, report);
-    if (geom.complete && validCharge && validMultiplicity) {
+    // External backends can obtain charge and spin from their own input.
+    const protons = jobKnown && job !== "RCMC" && !header.has("link") ? geom.protons : null;
+    const spin = checkSpin(chargeMatch, chargeLine, protons, report);
+    if (geom.complete && spin) {
       report("info", "座標ブロックを読み取りました",
-        geom.atoms.length + " 原子、電荷 " + charge + "、多重度 " + multiplicity + " と読み取りました。", chargeLine);
-      // External backends can obtain charge and spin from their own input.
-      if (jobKnown && job !== "RCMC" && !header.has("link") &&
-        geom.atoms.every(symbol => atomicNumbers.has(symbol))) {
-        const electrons = geom.atoms.reduce((sum, symbol) => sum + atomicNumbers.get(symbol), 0) - charge;
-        if (electrons < 0 || multiplicity - 1 > electrons) {
-          report("error", "電子数とスピン多重度の組み合わせが不正です", "電荷・原子組成・多重度を確認してください。", chargeLine);
-        } else if (electrons % 2 === multiplicity % 2) {
-          report("warning", "電子数とスピン多重度の偶奇が一致しません", "入力座標と電荷から求めた電子数を確認してください。", chargeLine);
-        }
-      }
+        geom.atoms.length + " 原子、電荷 " + spin.charge + "、多重度 " + spin.multiplicity + " と読み取りました。", chargeLine);
     }
     checkOptions(lines, geom, job, header, routeLine, report);
     return issues;
@@ -639,6 +728,8 @@
   const textInput = document.getElementById("grrm-input-text");
   const runButton = document.getElementById("grrm-check-run");
   const clearButton = document.getElementById("grrm-check-clear");
+  const prevButton = document.getElementById("grrm-issue-prev");
+  const nextButton = document.getElementById("grrm-issue-next");
   const status = document.getElementById("grrm-check-status");
   const results = document.getElementById("grrm-check-results");
   const samplePreview = document.getElementById("grrm-sample-preview");
@@ -652,10 +743,17 @@
   function hideResults() {
     results.replaceChildren();
     results.hidden = true;
+    for (const button of [prevButton, nextButton]) {
+      if (button) {
+        button.hidden = true;
+        button.onclick = null;
+      }
+    }
   }
 
   function replaceInput(value, message) {
     inputVersion++;
+    runButton.disabled = false;
     textInput.value = value;
     hideResults();
     status.textContent = message;
@@ -700,7 +798,6 @@
     textInput.scrollTop = Math.max(0, (line - .5) * height - textInput.clientHeight / 2);
     textInput.scrollLeft = 0;
     textInput.scrollIntoView({block: "center"});
-    status.textContent = line + "行目を選択しました。";
   }
 
   function show(issues) {
@@ -724,7 +821,21 @@
 
     // Large malformed files can have a diagnostic on every line.
     const pageSize = 50;
-    let filtered, count;
+    let filtered, count, navigable, current;
+    function visit(item, index = navigable.indexOf(item)) {
+      jumpToLine(item.line, offsets);
+      current = index;
+      const position = current === -1 ? "" : "（" + (current + 1) + "/" + navigable.length + "件）";
+      status.textContent = item.line + "行目" + position + "　" + item.title + "。" + item.detail;
+    }
+    function step(direction) {
+      const length = navigable.length;
+      if (!length) return;
+      const index = current < 0 ? (direction > 0 ? 0 : length - 1) : (current + direction + length) % length;
+      visit(navigable[index], index);
+    }
+    if (prevButton) prevButton.onclick = () => step(-1);
+    if (nextButton) nextButton.onclick = () => step(1);
     function appendPage() {
       const fragment = document.createDocumentFragment();
       for (const item of filtered.slice(count, count + pageSize)) {
@@ -740,7 +851,7 @@
           link.type = "button";
           link.className = "check-line";
           link.textContent = item.line + "行目を選択";
-          link.addEventListener("click", () => jumpToLine(item.line, offsets));
+          link.addEventListener("click", () => visit(item));
           li.append(link);
         }
         fragment.append(li);
@@ -763,6 +874,14 @@
       button.addEventListener("click", () => {
         for (const other of summary.children) other.setAttribute("aria-pressed", String(other === button));
         filtered = items;
+        // Navigation includes rows not yet displayed by the 50-item pager.
+        navigable = items.filter(item => item.line && item.severity !== "info").sort((a,b) => a.line - b.line);
+        current = -1;
+        if (prevButton) prevButton.hidden = navigable.length < 2;
+        if (nextButton) {
+          nextButton.hidden = !navigable.length;
+          nextButton.textContent = navigable.length === 1 ? "指摘行へ" : "次の指摘へ";
+        }
         count = 0;
         list.replaceChildren();
         appendPage();
@@ -777,17 +896,27 @@
     const file = fileInput.files?.[0];
     if (!file) return;
     const version = ++inputVersion;
+    hideResults();
+    runButton.disabled = true;
+    status.textContent = file.name + " を読み込んでいます…";
     try {
       const value = await file.text();
       if (version !== inputVersion) return;
       replaceInput(value, file.name + " を読み込みました。内容はこの端末内で処理されます。");
     } catch {
-      if (version === inputVersion) status.textContent = "ファイルを読み込めませんでした。";
+      if (version === inputVersion) {
+        fileInput.value = "";
+        runButton.disabled = false;
+        status.textContent = "ファイルを読み込めませんでした。";
+      }
     }
   });
   textInput.addEventListener("input", () => {
     inputVersion++;
-    if (!results.hidden) {
+    const fromFile = fileInput?.files.length;
+    if (fileInput) fileInput.value = "";
+    if (!results.hidden || runButton.disabled || fromFile) {
+      runButton.disabled = false;
       hideResults();
       status.textContent = "入力が変更されました。";
     }

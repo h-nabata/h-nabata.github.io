@@ -1,5 +1,6 @@
 ---
 layout: default
+no_link_cards: true
 title: Nabata's personal page
 extra_head: |
   <style>
@@ -10,6 +11,15 @@ extra_head: |
     .home-content { max-width: 1000px; padding: 20px 16px 28px; color: #243438; line-height: 1.75; font-family: Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif; }
     .home-content a { color: #146b76; text-decoration: underline; text-underline-offset: .18em; }
     .home-content a:hover { color: #104b54; }
+    .home-tools { margin: 0 0 1.65rem; }
+    .home-tools h2 { margin: 0 0 .65rem; font-size: 1.13rem; }
+    .home-tool-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
+    .home-tool-grid a { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .25rem .9rem; padding: .9rem 1rem; border: 1px solid #cbdedd; border-radius: .55rem; text-decoration: none; }
+    .home-tool-grid svg { grid-row: 1 / 3; width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .home-tool-grid small { color: #465f64; font-size: .84rem; line-height: 1.55; grid-column: 2; }
+    .home-tool-grid a::after { content: ""; grid-column: 3; grid-row: 1 / 3; width: .44rem; height: .44rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+    .home-tool-grid a:hover { background: #edf7f6; border-color: #5a9295; }
+    @media (max-width: 670px) { .home-tool-grid { grid-template-columns: 1fr; } }
     .home-content .home-intro { margin: 0 0 12px; font-size: .9rem; color: #53666b; }
     .home-content .home-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .home-content .home-controls[hidden] { display: none; }
@@ -58,10 +68,32 @@ extra_head: |
     </div>
   </div>
   <main id="home-content" class="container home-content">
+    <nav class="home-tools" aria-labelledby="tools-title">
+      <h2 id="tools-title">計算化学・研究ツール</h2>
+      <div class="home-tool-grid">
+        <a href="/molecule-visualizer/">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="5"/><circle cx="6" cy="6" r="3"/><circle cx="26" cy="7" r="3"/><circle cx="11" cy="27" r="3"/><path d="m8 8 4 4m8 0 4-3m-10 12-2 3"/></svg>
+          <strong>分子モデリング</strong><small>構造式の描画、3D生成、構造最適化</small>
+        </a>
+        <a href="/grrm-input-check.html">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M23 13V4H5v24h11M10 10h8m-8 5h5m1 6 4 4 8-9"/></svg>
+          <strong>GRRM入力チェッカー</strong><small>入力ファイルを点検し、指摘行を確認</small>
+        </a>
+        <a href="/reaction-network.html">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="5" cy="17" r="3"/><circle cx="16" cy="6" r="3"/><circle cx="26" cy="17" r="3"/><circle cx="16" cy="26" r="3"/><path d="m7 15 7-7m4 0 6 7M8 17h15m-5 7 6-5"/></svg>
+          <strong>反応経路ネットワーク</strong><small>活性化障壁で経路を絞り込み、SVGで保存</small>
+        </a>
+        <a href="/ris-citation.html">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 5h16v20H11zM5 9v20h16m-6-18h8m-8 5h8m-8 5h4"/></svg>
+          <strong>引用文献フォーマッター</strong><small>RIS・BibTeXから投稿先の書式に整形</small>
+        </a>
+      </div>
+    </nav>
     <p class="home-intro">見出しをクリックすると内容を開閉できます。</p>
     <div class="home-controls" hidden><button type="button" data-expand="true">すべて開く</button><button type="button" data-expand="false">すべて閉じる</button></div>
     
       <details class="home-section" id="updates"><summary><h2>サイト更新のお知らせ</h2></summary><div class="section-body">
+      <p>（2026/12/12）分子モデリングの編集・計算再開、GRRM入力チェック、反応経路の描画、引用文献の読み込みを改善しました。<a href="/search.html">サイト内検索</a>では、ツールや操作ガイドに絞って探せます。</p>
       <p>（2026/12/04）<a href="/ris-citation.html">RIS / BibTeX引用文献フォーマッター</a>を追加しました。.ris・.bibファイルをドラッグ＆ドロップすると、ACS・Nature・RSC・AIP・Science・Elsevierの引用文献形式に変換できます。両形式の混在入力に対応し、ファイルはブラウザ内で処理します。</p>
       <p>（2026/10/24）トップページの各項目を開閉式に変更し、文章と表記を整理しました。</p>
       <p>（2026/10/02）<a href="/qiita/">Qiita記事ミラー・バックアップ</a>を公開しました。記事を分野別に整理し、本文・画像・原文Markdownを保存しています。</p>
@@ -173,7 +205,7 @@ extra_head: |
         <li><a href="https://iqce.jp/">量子化学探索研究所 IQCE</a></li>
         <li><a href="https://ccportal.ims.ac.jp/frontpage">自然科学研究機構 岡崎共通研究施設（分子研）計算科学研究センター</a></li>
         <li><a href="https://qiita.com/h-nabata">Qiita（個人アカウントのページ）</a></li>
-        <li><a href="https://twitter.com/haittaobsahni">X（\mathbb{X}（旧Twitter）個人アカウント）</a></li>
+        <li><a href="https://twitter.com/haittaobsahni">X（旧Twitter、個人アカウント）</a></li>
         <li><a href="https://github.com/h-nabata/utility">自作ユーティリティ(Public) - GitHub</a></li>
         <li><a href="https://github.com/h-nabata/PES/blob/main/practice/Optimizetion_on_PES.md">Optimization on Potential Energy Surface — Pythonの練習課題（Notebook形式）。学部3年生向けのポテンシャルエネルギー曲面（PES）の教材</a></li>
         <li><a href="https://www.youtube.com/@user-nh6wz2bj5e/featured">湯どうふ(化学の勉強) - 計算化学分野に特化した学習系YouTubeチャンネル</a></li>
@@ -188,7 +220,7 @@ extra_head: |
   <footer class="home-footer">
     <div class="container">
       <img src="/img/favicon_candle.png" alt="" width="40" height="40">
-      <p style="text-align:center"><time datetime="2026-12-04">トップページ更新：2026/12/04</time></p>
+      <p style="text-align:center"><time datetime="2026-12-12">トップページ更新：2026/12/12</time></p>
     </div>
   </footer>
 
