@@ -1,8 +1,14 @@
 # 外部エンジン連携と経路緩和
 
+## 構造最適化と経路緩和の更新（1.25.0）
+
+[bridge.py](./bridge.py)を更新し、サービスを再起動してからブラウザで再接続してください。追加の依存パッケージはありません。
+
+段階最適化で、指定したステップ数の間に力が減少したかを判定する処理を修正しました。MINと緩和スキャンなどでは、曲率がゼロに近い場合や負の場合にBFGS・L-BFGSの更新を見送ります。経路緩和では座標が変わらなかったノードの再評価を省き、複数の中間点を追加する際は既存の並列評価設定を使います。[計算手順と失敗時の扱い](../AFIR.md)・[検証条件と結果](../AFIR-VALIDATION.md)
+
 ## 分子動力学とRDKitの古典力場（1.21.0）
 
-`bridge.py`を1.24.0、ASEを3.25以降に更新・再起動して接続します。g-xTB、tblite、UMA、llmlip.rsでNVE・NVTを実行できます。NVTの既定熱浴はNosé–Hoover鎖で、BussiとLangevinも選択できます。3方向周期のtblite、応力に対応するllmlip.rsモデル、UMAのomat・omcでは、NPTまたは固定セルでの圧力記録も利用できます。RDKit接続では、同じPython環境に `python -m pip install rdkit` で追加し、`python bridge.py --engine rdkit --allow-origin https://h-nabata.github.io` で起動します。[MDの操作と力場の選び方](../MD.md)
+`bridge.py`を1.25.0、ASEを3.25以降に更新・再起動して接続します。g-xTB、tblite、UMA、llmlip.rsでNVE・NVTを実行できます。NVTの既定熱浴はNosé–Hoover鎖で、BussiとLangevinも選択できます。3方向周期のtblite、応力に対応するllmlip.rsモデル、UMAのomat・omcでは、NPTまたは固定セルでの圧力記録も利用できます。RDKit接続では、同じPython環境に `python -m pip install rdkit` で追加し、`python bridge.py --engine rdkit --allow-origin https://h-nabata.github.io` で起動します。[MDの操作と力場の選び方](../MD.md)
 
 ## 1.16.0への更新とCPU配分
 

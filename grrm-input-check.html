@@ -1,9 +1,10 @@
 ---
 layout: default
+browser_tool: true
 title: GRRM入力チェック機能
 description: GRRMの入力ファイルをブラウザー内でチェックできます。MIN、SC-AFIR、MC-AFIR、LUPなどの入力サンプルも確認できます。
 extra_head: |
-  <link rel="stylesheet" href="/assets/grrm-tools.css?v=3">
+  <link rel="stylesheet" href="/assets/grrm-tools.css?v=4">
 ---
 <div class="top-wrapper">
   <div class="container">
@@ -37,21 +38,23 @@ extra_head: |
   <label class="tool-label" for="grrm-input-file">ファイルを選択（.com / .inp / .txt）</label>
   <input id="grrm-input-file" type="file" accept=".com,.inp,.txt,text/plain">
   <label class="tool-label" for="grrm-input-text">または入力テキストを貼り付け</label>
-  <textarea id="grrm-input-text" rows="18" spellcheck="false" placeholder="# MIN/B3LYP/6-31G(d)&#10;&#10;0 1&#10;O  0.000  0.000  0.000&#10;H  0.758  0.000  0.504&#10;H -0.758  0.000  0.504&#10;Options&#10;GauMem = 200&#10;GauProc = 4"></textarea>
+  <textarea id="grrm-input-text" rows="18" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="grrm-run-help" placeholder="# MIN/B3LYP/6-31G(d)&#10;&#10;0 1&#10;O  0.000  0.000  0.000&#10;H  0.758  0.000  0.504&#10;H -0.758  0.000  0.504&#10;Options&#10;GauMem = 200&#10;GauProc = 4"></textarea>
   <div class="tool-actions">
-    <button type="button" class="tool-button primary" id="grrm-check-run">チェックする</button>
+    <button type="button" class="tool-button primary" id="grrm-check-run" aria-keyshortcuts="Control+Enter Meta+Enter">チェックする</button>
     <button type="button" class="tool-button" id="grrm-check-clear">クリア</button>
   </div>
+  <p class="tool-hint" id="grrm-run-help">入力欄でCtrl＋Enter（Macは⌘＋Enter）を押すとチェックできます。結果の行番号を押すと、その行を選択します。</p>
   <p id="grrm-check-status" role="status" aria-live="polite"></p>
   <section id="grrm-check-results" aria-label="チェック結果" hidden></section>
   <details class="tool-notes">
     <summary>チェック内容と制限</summary>
     <ul>
       <li>GRRMの%infileと%linkは # の前に置きます。Gaussianのタイトルカードと%chk、%mem、%nprocsharedなどは混入として指摘します。Gaussianを連携する場合、メモリとプロセッサ数はOptionsのGauMemとGauProcで指定します。</li>
-      <li>MC-AFIRとSC-AFIRのAdd Interaction、GAMMA、ENDを確認します。座標を読み取れた場合は、Fragm.やTargetなどの原子番号も確認します。</li>
+      <li><a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/path-search-by-artificial-force-induced-reaction-method/grrm17_32.html">Add Interaction</a>のGAMMAとEND、Fragm.と原子番号の対応、Priority Pathなどを確認します。</li>
+      <li>座標の重複、格子ベクトル（TV）、端点の原子順、電子数と多重度の整合性も、入力から判定できる範囲で確認します。</li>
       <li>%infileの参照先や外部プログラムの入力は、GRRMを実行する環境で確認してください。判定は公開マニュアルと入力例に基づく静的チェックです。</li>
     </ul>
     <p><a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/grrm17_12.html">GRRM17マニュアルの基本書式</a>・<a href="https://afir.sci.hokudai.ac.jp/manual/grrm17/grrm17_51.html">GRRMのフラグとオプション</a></p>
   </details>
 </main>
-<script defer src="{{ "/assets/grrm-input-check.js" | relative_url }}?v=7"></script>
+<script defer src="{{ "/assets/grrm-input-check.js" | relative_url }}?v=8"></script>

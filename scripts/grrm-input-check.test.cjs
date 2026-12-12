@@ -103,3 +103,135 @@ test("geometry, charge and multiplicity diagnostics respect section boundaries",
   assert.match(problems(input("# MIN/HF/STO-3G") + "\nGauProc=4")[0].title, /Options 行がありません/);
   assert.match(problems(input("# MIN/HF/STO-3G") + "\nOptions\nGauProc=0")[0].title, /GauProc の値/);
 });
+
+const options = (settings, route = "# MIN/HF", geometry = water) =>
+  input(route, geometry) + "\nOptions\n" + settings;
+const interaction = body => options("Add Interaction\n" + body + "\nEND");
+
+test("manual AFIR pairs use fragment IDs, support negative forces, and resolve within each block", () => {
+  const body = "Fragm.1=1\nFragm.2 = 1,2\nFragm.3 = 3\nFragm.4 = 3\n1 2\n2 3 -\n1 3 5D1\nGAMMA = 200 set 100";
+  // Unused fragments and atoms shared between fragments are both legal.
+  assert.deepEqual(problems(interaction(body)), []);
+  const text = interaction(body) + "\nAdd Interaction\nFragm.1=1\n1 3\nGAMMA=100\nEND";
+  const [missing] = problems(text);
+  assert.equal(missing.line, 20);
+  assert.match(missing.detail, /Fragm\.3/);
+  assert.equal(missing.severity, "error");
+  assert.match(problems(interaction(body.replace("1 2\n", "2 2\n")))[0].title, /同じフラグメント/);
+  assert.match(problems(interaction(body.replace("Fragm.2", "Fragm.1")))[0].title, /Fragm\.1 が重複/);
+  assert.match(problems(interaction("Fragm.1=1\nFragm.2=2\nGAMMA=30"))[0].title, /フラグメント対がありません/);
+  assert.match(problems(interaction("Fragm.0=1\nGAMMA=30"))[0].title, /番号または書式/);
+  assert.match(problems(interaction("1 2 bad\nGAMMA=30"))[0].title, /フラグメント対の書式/);
+  assert.deepEqual(problems(options("AddInteraction\nGAMMA=10\nEND", "# SC-AFIR/HF")), []);
+});
+
+test("malformed charge lines preserve later independent diagnostics without a fictitious charge", () => {
+  const text = options("Add Interaction\nFragm.1=1\n1 2\nGAMMA=-20\nEND\nNFault=0", "# MC-AFIR/HF");
+  const issues = check(text.replace("0 1\n", "x 1\n"));
+  assert.deepEqual(issues.map(x => x.line).sort((a, b) => a - b), [3, 10, 11, 13]);
+  assert.ok(issues.every(x => x.severity !== "info"));
+  assert.ok(issues.some(x => /電荷/.test(x.title) && x.line === 3));
+  assert.ok(issues.some(x => /NFault/.test(x.title) && x.line === 13));
+  assert.ok(problems(text.replace("0 1\n", "")).some(x => /未定義/.test(x.title) && x.line === 9));
+  assert.ok(problems(text.replace("0 1\n", "0 1.5\n").replace("Fragm.1=1", "Fragm.1=4"))
+    .some(x => /範囲外/.test(x.title) && x.line === 9));
+});
+
+test("check atom list syntax, overlapping intervals, and huge references without expanding them", () => {
+  const sc = value => options("AddInteraction\nTarget=" + value + "\nGamma=1\nEND", "# SC-AFIR/HF");
+  for (const value of ["1-2, 3", "1 - 2  3", "3,2,1"]) assert.deepEqual(problems(sc(value)), [], value);
+  for (const value of ["", "1,", ",1", "1,,2", "1 --", "1-2,NaN", "0", "2-1", "1-9007199254740992", "1-2,2-3"]) {
+    const [issue] = problems(sc(value));
+    assert.equal(issue?.line, 9, value);
+    assert.match(issue.title, /Target/);
+  }
+  const extra = "AddUniversalForce(InterOnly)=-20\nUniversalForceTarget=1,2\nUniversalForceTarget=3";
+  assert.deepEqual(problems(sc("1-3") + "\n" + extra), []);
+  assert.match(problems(sc("1-3") + "\nUniversalForceTarget=")[0].title, /読み取れません/);
+  assert.match(problems(sc("1-3") + "\nPriority Path\n1 1 plus\nEND")[0].title, /重複/);
+  assert.match(problems(sc("1-3") + "\nPriority Path\n1 3 wrong\nEND")[0].title, /書式/);
+});
+
+test("check option values without misreading flags, repeatable options, or external data", () => {
+  assert.deepEqual(problems(options("NOFC\nSaddleFC\nDownFC=-1\nMaxOPTCYCL=0\nOpt=Tight\nOpt=Cartesian\n" +
+    "RandBox-X=-2 2\nSC-HighLimit=-1 -2 -3\nNumDiffE=1D-3\nPressure=1.0\nShiftE=-20\n" +
+    "GauInpB\n\nGauProc=0\nFragm.1=999\n--Link1--\nEND\nNewVersionOption=Auto")), []);
+  for (const setting of ["GauProc 4", "GauMem=200MB", "GmsProc=-1", "SiestaProc=1.5", "NFault=0",
+    "NSample=", "MaxIRCStep=2.0", "DownFC=-2", "MaxStepSize=Infinity", "NumDiffF=0", "TimeScale=0",
+    "Temperature=-1", "Pressure=0", "RandBox-Y=2 -2", "SC-HighLimit=1 2", "StructCheckThreshold=1 2 3 4",
+    "SIML_Temperature=300 400 500 600", "Hessian Guess=", "MO Guess= ", "OptX=(Conical,Seam)",
+    "MicroIt=(NoCoupling,CoupleDist=10)"]) {
+    assert.equal(problems(options(setting))[0]?.line, 8, setting);
+  }
+  const duplicate = problems(options("GauProc=1\ngauproc = 2"));
+  assert.equal(duplicate[0].line, 9);
+  assert.match(duplicate[0].detail, /8行目/);
+  assert.match(problems(options("EigenCheck\nNoEigenCheck"))[0].title, /競合/);
+  assert.match(problems(options("Opt=Tight\nOpt=VeryLoose"))[0].title, /競合/);
+  assert.match(problems(options("ModelF"))[0].title, /Second Input/);
+  assert.deepEqual(problems(options("ModelF\nSecond Input\nUB3LYP/6-31G\n0 3\nEND")), []);
+  assert.match(problems(input("# MIN/B3LYP/GenECP"))[0].title, /GauInpB/);
+  assert.deepEqual(problems(options("GauInpB\nO H 0\n6-31G\n****\nEND", "# MIN/B3LYP/Gen")), []);
+  assert.match(problems(input("# MIN/HF") + "\nMO Guess=test.chk")[0].title, /Options 行がありません/);
+});
+
+test("do not validate zero-based, file-dependent EQ references against the atom count", () => {
+  const route = "%infile=old\n# RCMC";
+  assert.deepEqual(problems(options("TimeScale=1D-3\nSiml_temperature=250 300 350\nSIML_InitEQs=0-4,6,9", route)), []);
+  assert.match(problems(options("SIML_InitEQs=3-0", route))[0].title, /EQ番号/);
+  assert.match(problems(options("EQ-Selection=0-2,2"))[0].title, /重複/);
+});
+
+test("coincident atoms, independent TV vectors and random parts are distinguished", () => {
+  const tv = "\nTV 2 0 0\nTV 1 2 0";
+  assert.deepEqual(problems(input("# MIN/HF", water + tv)), []);
+  for (const v of ["0 0 0", "4 0 0", "2 4 0"]) {
+    const issue = problems(input("# MIN/HF", water + tv + "\nTV " + v))[0];
+    assert.match(issue.title, /TV/);
+    assert.equal(issue.line, 9);
+  }
+  const atoms = "H 0 0 0\nH -0.0 0 0";
+  const overlap = problems(input("# MIN/HF", atoms))[0];
+  assert.equal(overlap.line, 5);
+  assert.match(overlap.detail, /4行目/);
+  const mc = "Add Interaction\nFragm.1=1\nFragm.2=2\n1 2\nGAMMA=100\nEND\nNSample=2";
+  assert.deepEqual(problems(options(mc, "# MC-AFIR/HF", "H 0 0 0 1\nH 0 0 0 2")), []);
+  assert.match(problems(options(mc, "# MC-AFIR/HF", "H 0 0 0 -1\nH 0 1 0 2"))[0].title, /区分番号/);
+  assert.match(problems(options("Opt=Fragment"))[0].title, /分子区分/);
+});
+
+test("double-ended inputs distinguish active, external, frozen, and endpoint atom rows", () => {
+  const geometry = "O 0 0 0\nExternal Atoms\nH 0 1 0\nReactant\nO 0 0 0\nH 1 0 0\nFrozen Atoms\nH 0 -1 0";
+  const text = options("Atom Mass\n15.9949\nGauProc=2", "# DS-AFIR/HF", geometry);
+  assert.deepEqual(problems(text), []);
+  assert.match(problems(text.replace("15.9949", "16\n1"))[0].title, /行数/);
+  assert.match(problems(text.replace("15.9949", "-1"))[0].title, /ATOM MASS の値/);
+  const wrong = problems(text.replace("Reactant\nO", "Reactant\nC"))[0];
+  assert.equal(wrong.line, 8);
+  assert.match(wrong.detail, /O.+C/);
+  assert.match(problems(text.replace("External Atoms", "Frozen Atoms"))[0].title, /Frozen Atoms の位置/);
+});
+
+test("detect Unicode copy errors, bad separators and misplaced block contents on their original lines", () => {
+  const text = options("GauProc=２\nGauMem=1\u200b0").replace("-.758", "−.758").replaceAll("\n", "\r\n");
+  assert.deepEqual(problems("\ufeff" + text).map(x => x.line), [6, 8, 9]);
+  assert.match(problems(input("# MIN//HF"))[0].title, /計算レベル/);
+  assert.match(problems(input("# MIN/HF").replace("\n\n", "\n"))[0].title, /空行/);
+  assert.match(problems(options("GauMem=1").replace("Options", "Option"))[0].title, /綴り/);
+  assert.match(problems(options("Options"))[0].title, /Options が重複/);
+  assert.match(problems(options("H 0 0 2"))[0].title, /座標/);
+  assert.match(problems(options("Fragm.1=1"))[0].title, /外/);
+  assert.match(problems(options("Target=2"))[0].title, /位置/);
+  assert.match(problems(options("END"))[0].title, /END/);
+  assert.match(problems(interaction("GAMMA=100\nGAMMA=50"))[0].title, /重複/);
+  assert.match(problems(interaction("GAMMA=50 set 100"))[0].title, /初期値/);
+});
+
+test("recover a missing # only for known jobs, and suggest likely assignment typos", () => {
+  const text = options("GauPrc=3\nNSampel=2\nNFault=0\nGauMmem=64\nUnknownExtension=2", "MIN/HF");
+  const issues = problems(text);
+  assert.deepEqual(issues.map(i=>i.line), [1,8,9,10,11]);
+  for(const [i, name] of [[1,"GauProc"],[2,"NSample"],[4,"GauMem"]]) assert.ok(issues[i].detail.includes(name));
+  assert.deepEqual(problems("2\ntitle\nH 0 0 0\nH 1 0 0").map(i=>i.line),[1]);
+  assert.deepEqual(problems(options("GauInpB\nGauPrc=2\nEND\nRTemperature=300")),[]);
+});

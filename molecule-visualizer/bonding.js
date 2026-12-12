@@ -58,34 +58,49 @@
     return mic.contactShifts(delta,MIN_BOND_DISTANCE,bondLimit(ra,rb,isMetal(a.element)||isMetal(b.element)));
   }
 
+  // Conservative candidate list shared by bond inference and geometric relaxation.
+  // Visit once in file order, even if a periodic axis spans only one or two bins.
+  function spatialCandidates(size,position,cutoff,mic,pbc) {
+    if(size<96||!(cutoff>0)||(mic&&(!mic.fractional||!mic.reciprocalNorms)))return null;
+    // |df_k| <= cutoff * |reciprocal_k| also holds for skew cells.
+    const widths=mic?mic.reciprocalNorms.map(n=>n*cutoff):[cutoff,cutoff,cutoff];
+    const counts=widths.map((w,k)=>pbc?.[k]?Math.max(1,Math.floor(1/w)):0);
+    const locations=[],buckets=new Map();
+    // Exact integer keys for ordinary cells. Use strings for distant outliers.
+    let compact=counts.every(n=>n<=65536);
+    for(let i=0;i<size;i++){
+      const point=position(i),f=mic?mic.fractional(point):point;
+      const bin=f.map((x,k)=>counts[k]?((Math.floor(x*counts[k])%counts[k])+counts[k])%counts[k]:Math.floor(x/widths[k]));
+      if(bin.some(x=>!Number.isSafeInteger(x)))return null;
+      if(bin.some(x=>x<=-65535||x>=65535))compact=false;
+      locations.push(bin);
+    }
+    const key=compact?(x,y,z)=>(x*131072+y)*131072+z:(x,y,z)=>x+','+y+','+z;
+    for(let i=0;i<size;i++){
+      const id=key(...locations[i]);
+      if(!buckets.has(id))buckets.set(id,[]);
+      buckets.get(id).push(i);
+    }
+    const adjacent=(x,n)=>n===1?[0]:n===2?[0,1]:n?[(x+n-1)%n,x,(x+1)%n]:[x-1,x,x+1];
+    return i=>{
+      const [a,b,c]=locations[i],xs=adjacent(a,counts[0]),ys=adjacent(b,counts[1]),zs=adjacent(c,counts[2]);
+      const candidates=[];
+      for(const x of xs)for(const y of ys)for(const z of zs){
+        const list=buckets.get(key(x,y,z));
+        if(list)for(const j of list)if(j>i)candidates.push(j);
+      }
+      return candidates.sort((a,b)=>a-b);
+    };
+  }
+
   function inferBonds(atoms, cell) {
     const bonds=[],radii=atoms.map(a=>COVALENT_RADII[a.element]||0),metal=atoms.map(a=>isMetal(a.element));
     const mic=cell?MV.Periodic.prepareMinimumImage(cell):null;
     const cutoff=2*Math.max(0,...radii)*BOND_DISTANCE_SCALE*(1+1e-12);
-    let buckets=null,locations=null,counts=null;
-    // Fractional bounds |df_k| <= cutoff*|reciprocal_k| are conservative even
-    // for skew cells. Wrapped bucket indices cover crossings of periodic faces.
-    if(atoms.length>=96&&cutoff>0){
-      buckets=new Map();
-      const widths=mic?mic.reciprocalNorms.map(n=>n*cutoff):[cutoff,cutoff,cutoff];
-      counts=widths.map((w,k)=>cell?.pbc[k]?Math.max(1,Math.floor(1/w)):0);
-      locations=atoms.map(a=>(mic?mic.fractional([a.x,a.y,a.z]):[a.x,a.y,a.z]).map((x,k)=>
-        counts[k]?((Math.floor(x*counts[k])%counts[k])+counts[k])%counts[k]:Math.floor(x/widths[k])));
-      locations.forEach((p,i)=>{if(!radii[i])return;const key=p.join(',');if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(i);});
-    }
+    const nearby=spatialCandidates(atoms.length,i=>[atoms[i].x,atoms[i].y,atoms[i].z],cutoff,mic,cell?.pbc);
     for(let i=0;i<atoms.length;i++){
       if(!radii[i])continue;
-      let candidates;
-      if(buckets){
-        candidates=[];const seen=new Set(),p=locations[i];
-        for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
-          const q=[p[0]+x,p[1]+y,p[2]+z].map((v,k)=>counts[k]?((v%counts[k])+counts[k])%counts[k]:v),key=q.join(',');
-          if(seen.has(key))continue;seen.add(key);
-          for(const j of buckets.get(key)||[])if(j>i)candidates.push(j);
-        }
-        // Stable original pair order preserves inferred-bond identity allocation.
-        candidates.sort((a,b)=>a-b);
-      }else candidates=null;
+      const candidates=nearby?.(i);
       const consider=j=>{
         if(!radii[j])return;
         const a=atoms[i],b=atoms[j],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
@@ -104,7 +119,9 @@
     Model.mergeInferredBonds(state, inferBonds(state.atoms, state.metadata.cell));
   }
 
+  if(typeof module==='object'&&module.exports){module.exports={spatialCandidates};return;}
   MV.Bonding = {
+    spatialCandidates,
     BOND_DISTANCE_SCALE,
     MIN_BOND_DISTANCE,
     METAL_DISTANCE_SCALE,
@@ -114,5 +131,5 @@
     imageShifts,
     refreshInferredBonds
   };
-})(window);
+})(typeof window==='undefined'?{}:window);
 

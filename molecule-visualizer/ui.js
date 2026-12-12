@@ -91,13 +91,14 @@
       byId(id+"Value").textContent=percent+"%";
     }
   }
-  function syncUI(){
+  function syncUI(updateXYZ=true){
     const selected=selectedAtoms();byId("structureStats").textContent=`${state.atoms.length} 原子 · ${state.bonds.length} 結合`;
     if(document.activeElement!==byId("structureTitle"))byId("structureTitle").value=state.metadata.title||"無題の構造";
     byId("selectionSummary").textContent=selected.length ? `選択順: ${selected.slice(0,8).map(atomLabel).join(" → ")}${selected.length>8?` ほか ${selected.length-8} 原子`:""}` : "原子をクリックして選択";
     ["atomCharge","btnApplyCharge"].forEach(id=>byId(id).disabled=selected.length!==1);
     if(selected.length===1)byId("atomCharge").value=selected[0].charge||0;else byId("atomCharge").value="";
-    syncXYZEditor();
+    if(updateXYZ)syncXYZEditor();
+    else syncSelectionControls();
     byId("btnUndo").disabled=!history.undoStack.length;byId("btnRedo").disabled=!history.redoStack.length;
     ["btnDeleteSel","btnChangeElem","btnTranslate"].forEach(id=>byId(id).disabled=!selected.length);
     byId("btnAddBond").disabled=selected.length!==2;
@@ -153,13 +154,21 @@
     delete next.metadata.externalCalculation;delete next.metadata.afirCalculation;
     pushHistory('use displayed structure');setState(next,true);return state;
   }
+  function syncSelectionControls(){
+    const preview=Boolean(renderer?.previewOnly);
+    byId('selectionNote').textContent=preview?'プレビュー中です。入力構造に戻ると原子を選択できます。':
+      '番号は原子リストの順です。周期方向の距離には最小像を使います。';
+    byId('btnCopySelection').disabled=!state.selectedAtomIds.size||
+      (preview&&!getDisplayedState().atoms.some(a=>state.selectedAtomIds.has(a.id)));
+    for(const id of ['btnExpandSelection','btnSelectConnected','addByRadius'])byId(id).disabled=preview||!state.selectedAtomIds.size;
+    for(const id of ['selectByNumber','addByNumber'])byId(id).disabled=preview;
+  }
   function syncXYZEditor(){
     MV.OptimizationUI?.sync();
     const el=byId('dataText');if(!el)return;
-    byId('btnCopySelection').disabled=!getDisplayedState().atoms.some(a=>state.selectedAtomIds.has(a.id));
+    syncSelectionControls();
     for(const id of ['btnRemoveCell','cellRemove'])byId(id).disabled=!getDisplayedState().metadata.cell;
     const preview=Boolean(renderer?.previewOnly);
-    for(const id of ['btnExpandSelection','btnSelectConnected'])byId(id).disabled=preview||!state.selectedAtomIds.size;
     el.readOnly=preview;
     for(const id of ['dataApply','cellLowerTriangular','btnDataFile','inputFormat'])byId(id).disabled=preview;
     byId('dataReset').textContent=preview?'入力構造に戻る':'現在の構造を再表示';
@@ -291,7 +300,7 @@
     if(byId('engineDialog').open&&byId('engineMode').value==='md')MV.MDUI?.sync();
     updateAtomTable();
     updateBondTable();
-    syncUI();
+    syncUI(false); // renderState already synchronized coordinates.
     MV.Studio?.sync();
     MV.MeasurementUI?.sync();
     MV.AFIRUI?.sync();
@@ -313,7 +322,7 @@
     renderer.updateSelection(state);
     updateAtomTable();
     updateBondTable();
-    syncUI();
+    syncUI(Boolean(xyzPreviewDraft)); // Selection alone does not change the coordinate text.
     MV.Studio?.sync();
     MV.MeasurementUI?.sync();
     MV.AFIRUI?.sync();
@@ -513,25 +522,83 @@
     if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
   }
 
-  function adjacencyMap() {
-    const map = new Map(state.atoms.map(atom => [atom.id, new Set()]));
-    state.bonds.forEach(bond => {
-      if (!map.has(bond.atom1) || !map.has(bond.atom2)) return;
-      map.get(bond.atom1).add(bond.atom2);
-      map.get(bond.atom2).add(bond.atom1);
-    });
-    return map;
+  function nearbyAtoms(radius) {
+    const seeds = [], others = [], matches = new Set();
+    for (const atom of state.atoms) (state.selectedAtomIds.has(atom.id) ? seeds : others).push(atom);
+    if (!seeds.length || !others.length) return [];
+    const cell = state.metadata.cell;
+    const mic = cell?.pbc.some(Boolean) ? MV.Periodic.prepareMinimumImage(cell) : null;
+    // Place the smaller group first. The spatial index only returns j > i.
+    const findSeeds = seeds.length > others.length;
+    const atoms = findSeeds ? others.concat(seeds) : seeds.concat(others);
+    const split = Math.min(seeds.length, others.length);
+    const nearby = split > 4 && Bonding.spatialCandidates(atoms.length, i => {
+      const a = atoms[i]; return [a.x, a.y, a.z];
+    }, radius * (1 + 1e-12), mic, cell?.pbc);
+    for (let i = 0; i < split && matches.size < others.length; i++) {
+      const a = atoms[i], candidates = nearby ? nearby(i) : null;
+      for (let k = candidates ? 0 : split; k < (candidates || atoms).length; k++) {
+        const j = candidates ? candidates[k] : k;
+        if (j < split) continue;
+        const b = atoms[j], id = findSeeds ? a.id : b.id;
+        if (matches.has(id)) continue;
+        const d = mic ? mic([b.x-a.x, b.y-a.y, b.z-a.z]).distance : Bonding.distance(a, b);
+        if (d <= radius) {
+          matches.add(id);
+          if (findSeeds) break;
+        }
+      }
+    }
+    // A new neighbor never seeds a second shell in the same operation.
+    return others.filter(atom => matches.has(atom.id)).map(atom => atom.id);
+  }
+
+  function selectFromList(mode) {
+    const note = byId('selectionNote');
+    if (renderer.previewOnly) return;
+    try {
+      let ids;
+      if (mode === 'radius') {
+        if (!state.selectedAtomIds.size) throw Error('基準となる原子を選択してください。');
+        const radius = Number(byId('selectionRadius').value);
+        if (!(radius >= .01 && radius <= 100)) throw Error('距離は0.01〜100 Åで指定してください。');
+        ids = nearbyAtoms(radius);
+      } else {
+        ids = MV.Constraints.parse(byId('atomNumberList').value, state.atoms);
+        if (!ids.length) throw Error('原子番号を入力してください。');
+      }
+      const next = new Set(mode === 'replace' ? [] : state.selectedAtomIds);
+      const before = next.size;
+      for (const id of ids) next.add(id);
+      Model.setSelectedAtoms(state, [...next]);
+      Model.setSelectedBonds(state, []);
+      rerenderSelectionOnly();
+      note.textContent = (mode === 'replace' ? '' : (next.size-before)+'原子を追加しました。') +
+        '選択中の原子は計'+next.size+'個です。';
+    } catch (error) {
+      note.textContent = error.message;
+    }
+  }
+
+  function extendByBonds(selected, connected) {
+    const adjacency = new Map(state.atoms.map(atom => [atom.id, []]));
+    for (const bond of state.bonds) {
+      if (!adjacency.has(bond.atom1) || !adjacency.has(bond.atom2)) continue;
+      adjacency.get(bond.atom1).push(bond.atom2);
+      adjacency.get(bond.atom2).push(bond.atom1);
+    }
+    const next = new Set(selected);
+    // Iterating the growing set visits each component once, even for cyclic graphs.
+    for (const id of (connected ? next : selected)) {
+      for (const neighbor of adjacency.get(id) ?? []) next.add(neighbor);
+    }
+    return next;
   }
 
   function expandBondSelection(connected) {
     const selected = state.selectedAtomIds;
     if (!selected.size || renderer?.previewOnly) return;
-    const adjacency = adjacencyMap();
-    const next = new Set(selected);
-    // Iterate the original seeds for one hop, or visit each newly selected atom in insertion order.
-    for (const atomId of (connected ? next : selected)) {
-      for (const neighbor of adjacency.get(atomId) ?? []) next.add(neighbor);
-    }
+    const next = extendByBonds(selected, connected);
     Model.setSelectedAtoms(state, [...next]);
     Model.setSelectedBonds(state, []);
     rerenderSelectionOnly();
@@ -720,24 +787,23 @@
     setStatus("結合を選択しました。");
   }
 
-  function atomIdsForDrag(atomId) {
-    if (state.selectedAtomIds.has(atomId)) return Array.from(state.selectedAtomIds);
+  function selectDragAtom(atomId) {
+    if (state.selectedAtomIds.has(atomId)) return;
     Model.setSelectedAtoms(state, [atomId]);
     Model.setSelectedBonds(state, []);
     rerenderSelectionOnly();
-    return [atomId];
   }
 
   function handleAtomDragStart(atomId) {
-    atomIdsForDrag(atomId);
+    selectDragAtom(atomId);
     pushHistory("dragAtoms");
     dragMoved = false;
     setStatus(`Dragging ${state.selectedAtomIds.size} atom(s)`);
   }
 
   function handleAtomsDrag(atomId, delta) {
-    const ids = atomIdsForDrag(atomId);
-    const selected = new Set(ids);
+    selectDragAtom(atomId);
+    const selected = state.selectedAtomIds;
     state.atoms.forEach(atom => {
       if (!selected.has(atom.id)) return;
       atom.x += delta.x;
@@ -749,19 +815,17 @@
     renderer.updateSelection(state);
   }
 
-  let groupDragIds=[];
+  let groupDrag = null;
   function startGroupDrag(atomId){
-    groupDragIds=Array.from(state.selectedAtomIds);
-    if(!groupDragIds.length&&atomId){
-      const seen=new Set([atomId]),queue=[atomId];
-      for(let i=0;i<queue.length;i++)state.bonds.forEach(b=>{const other=b.atom1===queue[i]?b.atom2:b.atom2===queue[i]?b.atom1:null;if(other&&!seen.has(other)){seen.add(other);queue.push(other);}});
-      groupDragIds=queue;
-    }
-    if(!groupDragIds.length){setStatus('原子・結合からドラッグするか、対象原子を選択してください。');return false;}
+    let ids = state.selectedAtomIds;
+    if (!ids.size && atomId) ids = extendByBonds(new Set([atomId]), true);
+    if (!ids.size) { setStatus('原子・結合からドラッグするか、対象原子を選択してください。'); return false; }
+    groupDrag = {state, atoms: state.atoms.filter(a => ids.has(a.id))};
     pushHistory('transform group');dragMoved=false;return true;
   }
   function transformGroup(action,dx,dy){
-    const atoms=state.atoms.filter(a=>groupDragIds.includes(a.id));
+    if (groupDrag?.state !== state) return;
+    const atoms = groupDrag.atoms;
     if(action==='groupMove'){
       const delta=renderer.screenDeltaToWorld(dx,dy,false);atoms.forEach(a=>{a.x+=delta.x;a.y+=delta.y;a.z+=delta.z;});
     }else{
@@ -772,10 +836,11 @@
     dragMoved=true;MV.BuriedVolumeUI?.sync();renderer.updateSelection(state);
   }
   function handleCanvasDragEnd() {
+    groupDrag = null;
     if (!dragMoved) return;
     dragMoved = false;
     render(true);
-    groupDragIds=[];setStatus("構造の移動・回転を確定しました。");
+    setStatus("構造の移動・回転を確定しました。");
   }
 
   function handleBoxSelect(atomIds) {
@@ -1148,6 +1213,10 @@
     bind("btnSelectNone", "click", selectNone);
     bind("btnSelectInvert", "click", selectInvert);
     bind("btnSelectByElem", "click", selectByElement);
+    for(const [id,mode] of [['selectByNumber','replace'],['addByNumber','append'],['addByRadius','radius']])
+      bind(id, 'click', () => selectFromList(mode));
+    for(const [id,mode] of [['atomNumberList','replace'],['selectionRadius','radius']])
+      bind(id, 'keydown', ev => {if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();selectFromList(mode);}});
     bind("styleSelect", "change", onStyleChange);
     for(const [kind,refresh] of [["atom",updateAtomTable],["bond",updateBondTable]]){
       bind(kind+"TablePrev","click",()=>{tablePages[kind]--;refresh();});
@@ -1347,14 +1416,9 @@
       Model.toggleAtomSelection(state,atomId,true);Model.setSelectedBonds(state,[]);
       rerenderSelectionOnly();setStatus(wasSelected?'原子の選択を解除しました。':'原子を追加選択しました。Altドラッグで選択原子群を操作できます。');
     };
-    renderer.onAtomClick = function (atomId, event, viewer) {
-      handleAtomClick(atomId, event);
-      if (viewer) viewer.render();
-    };
-    renderer.onBondClick = function (bondId, event, viewer) {
-      handleBondClick(bondId, event);
-      if (viewer) viewer.render();
-    };
+    // Both handlers synchronously repaint the selection or the edited structure.
+    renderer.onAtomClick = handleAtomClick;
+    renderer.onBondClick = handleBondClick;
     renderer.onGroupDragStart = startGroupDrag;
     renderer.onGroupDrag = transformGroup;
     renderer.onAtomDragStart = handleAtomDragStart;

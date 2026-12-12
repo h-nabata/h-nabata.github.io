@@ -99,3 +99,9 @@
   .network-toolbar, .tool-actions, .network-file-grid, .tool-notes { display: none; }
   .network-canvas-wrap { height: 650px; }
 }
+#grrm-input-text { box-sizing: border-box; resize: vertical; scroll-margin-top: 76px; }
+#grrm-check .check-summary { gap: .45rem; padding: .65rem; }
+.check-summary .tool-button { padding: .3rem .7rem; background: #fff; font-size: .94rem; }
+.check-summary .tool-button[aria-pressed="true"] { color: white; background: #245d72; border-color: #245d72; }
+.check-summary .tool-button:disabled { color: #596872; border-color: transparent; background: transparent; cursor: default; }
+.check-item .check-line { display: block; margin-top: .3rem; padding: .25rem 0; color: #165775; background: none; border: 0; text-decoration: underline; text-underline-offset: .18em; font: inherit; font-size: .94rem; cursor: pointer; }

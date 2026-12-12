@@ -15,7 +15,7 @@
     draft=false;MV.App.change('fixed atoms',s=>{
       s.metadata.constraints=c;
       if(s.metadata.trajectory){
-        const indices=s.atoms.flatMap((a,i)=>ids.includes(a.id)?[i]:[]);
+        const fixed=new Set(ids),indices=s.atoms.flatMap((a,i)=>fixed.has(a.id)?[i]:[]);
         s.metadata.trajectory=s.metadata.trajectory.map(frame=>{
           if(frame.atoms.length!==s.atoms.length||frame.atoms.some((a,i)=>a.element!==s.atoms[i].element))return frame;
           return {...frame,metadata:{...frame.metadata,constraints:{...c,fixedAtomIds:indices.map(i=>frame.atoms[i].id)}}};
@@ -78,7 +78,7 @@
       status('矩形内の原子を現在の選択に追加します。「選択原子を追加」で固定対象に反映してください。');
     }));
     $('constraintAddSelected').addEventListener('click',()=>safe(()=>add(selected())));
-    $('constraintRemoveSelected').addEventListener('click',()=>safe(()=>{const ids=selected();flush();const c=C.config(MV.App.getState());edit(c.fixedAtomIds.filter(id=>!ids.includes(id)),c.enabled);}));
+    $('constraintRemoveSelected').addEventListener('click',()=>safe(()=>{const ids=new Set(selected());flush();const c=C.config(MV.App.getState());edit(c.fixedAtomIds.filter(id=>!ids.has(id)),c.enabled);}));
     $('constraintAddGroup').addEventListener('click',()=>safe(()=>{const f=MV.App.getState().metadata.afir?.fragments.find(f=>f.id===$('constraintGroup').value);if(f)add(f.atomIds);}));
     $('constraintSelect').addEventListener('click',()=>safe(()=>{flush();const s=MV.App.useDisplayedStructure();s.selectedAtomIds=new Set(C.config(s).fixedAtomIds);s.selectedBondIds.clear();MV.App.setState(s,true);}));
     $('constraintClear').addEventListener('click',()=>safe(()=>edit([],false)));
