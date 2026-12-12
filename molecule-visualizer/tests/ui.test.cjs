@@ -787,3 +787,113 @@ test('copy and paste use displayed calculation geometry; paste adopts it in one 
  fragmentEvent(env,'paste',copy);assert.equal(app.getState().atoms.length,4);assert.equal(app.getState().atoms[0].x,2);assert.equal(app.renderer().previewOnly,false);assert.equal(app.getState().metadata.trajectory,undefined);
  nodes.get('btnUndo').click();assert.equal(MV.IO.stateToProjectText(app.getState()),before);
 });
+
+test('autosave never replaces a newer tab on close or during a delayed save, and resumes after confirmation',()=>{
+ const key='molecule-studio-v1',first=boot(),second=boot(false,false,false,first.storage);
+ const flush=env=>env.win.events.pagehide.forEach(fn=>fn());
+ const value=()=>JSON.parse(first.storage.getItem(key)).atoms[0].element;
+ second.MV.App.loadText('He 0 0 0');
+ flush(second);
+ assert.equal(value(),'He');
+ flush(first);
+ assert.equal(value(),'He','unmodified tab must not overwrite a later save');
+ first.MV.App.loadText('Ne 0 0 0');
+ for(const save of first.timers.values())save();
+ assert.equal(value(),'He','delayed writes also compare the original project');
+ const warning=first.nodes.get('saveState');
+ assert.match(warning.textContent,/別のタブ/);
+ first.win.confirm=()=>false;warning.children.at(-1).click();flush(first);
+ assert.equal(value(),'He');
+ first.win.confirm=()=>true;warning.children.at(-1).click();
+ assert.equal(value(),'Ne');
+ first.MV.App.loadText('C 0 0 0');flush(first);
+ assert.equal(value(),'C');
+ flush(second);assert.equal(value(),'C');
+});
+
+test('failed restore leaves the saved bytes recoverable and pending saves flush when hidden',()=>{
+ const key='molecule-studio-v1',raw='{"format":"molecule-studio","version":1,';
+ const store=boot().storage;
+ store.setItem(key,raw);
+ const env=boot(false,false,false,store);
+ assert.match(env.nodes.get('saveState').textContent,/復元/);
+ env.MV.App.loadText('He 0 0 0');
+ env.win.events.pagehide.forEach(fn=>fn());
+ assert.equal(store.getItem(key),raw);
+ const mobile=boot();
+ mobile.MV.App.loadText('Ne 0 0 0');
+ mobile.doc.hidden=true;
+ mobile.doc.events.visibilitychange.forEach(fn=>fn());
+ assert.equal(JSON.parse(mobile.storage.getItem(key)).atoms[0].element,'Ne');
+});
+
+test('reapplying unedited MOL leaves atom IDs, constraints, selection and undo intact',()=>{
+ const {MV,nodes}=boot(),app=MV.App;
+ const s=app.getState(),id=s.atoms[0].id;
+ s.selectedAtomIds.add(id);s.metadata.constraints={enabled:true,fixedAtomIds:[id]};
+ nodes.get('coordinateFormat').value='mol3000';nodes.get('coordinateFormat').fire('change');
+ const before=MV.IO.stateToProjectText(s);
+ nodes.get('dataApply').click();
+ assert.equal(MV.IO.stateToProjectText(app.getState()),before);
+ assert.deepEqual([...app.getState().selectedAtomIds],[id]);
+ assert.equal(nodes.get('btnUndo').disabled,true);
+});
+
+test('stale MOL drafts cannot overwrite newer charges; reset and file replacement retain the previous draft',async()=>{
+ const {MV,nodes}=boot(),app=MV.App,box=nodes.get('dataText');
+ nodes.get('coordinateFormat').value='mol3000';nodes.get('coordinateFormat').fire('change');
+ const draft=box.value.replace('0.0000000000','0.0500000000');
+ assert.notEqual(draft,box.value);
+ box.value=draft;box.fire('input');
+ app.change('charge',next=>{next.atoms[0].charge=-1;});
+ nodes.get('dataApply').click();
+ assert.equal(app.getState().atoms[0].charge,-1);
+ assert.match(nodes.get('xyzEditStatus').textContent,/変更/);
+ nodes.get('dataReset').click();
+ assert.equal(nodes.get('previousXYZDraft').value,draft);
+ assert.equal(nodes.get('previousXYZDraftPanel').hidden,false);
+ box.value='unfinished';box.fire('input');
+ MV.Formats.readText=async()=>({text:'He 0 0 0'});
+ const file=nodes.get('dataFile');file.files=[{name:'next.xyz'}];file.fire('change');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(box.value,'He 0 0 0');
+ assert.equal(nodes.get('previousXYZDraft').value,'unfinished');
+});
+
+test('lost pointer capture does not select atoms or create an accidental quick bond',()=>{
+ const {MV,nodes,canvas}=boot(),s=MV.App.getState(),r=MV.App.renderer();
+ nodes.get('toolBond').click();
+ const tap=(atom,end,pointerId)=>{
+  const p=r.projectedAtoms.find(a=>a.atom.id===atom.id);
+  const event={clientX:p.x,clientY:p.y,pointerId,button:0};
+  canvas.fire('pointerdown',event);canvas.fire(end,event);
+ };
+ tap(s.atoms[1],'pointerup',1);
+ const before=MV.IO.stateToProjectText(s);
+ tap(s.atoms[2],'lostpointercapture',2);
+ assert.deepEqual([...s.selectedAtomIds],[s.atoms[1].id]);
+ assert.equal(MV.IO.stateToProjectText(s),before);
+});
+
+test('a pinch with three contacts reanchors when a different pair remains',()=>{
+ const {MV,canvas}=boot(),r=MV.App.renderer();
+ const event=(type,pointerId,clientX)=>canvas.fire(type,{pointerId,clientX,clientY:150,button:0});
+ event('pointerdown',1,120);event('pointerdown',2,220);event('pointerdown',3,450);
+ const before=[r.zoom,r.panX,r.panY];
+ event('pointerup',1,120);event('pointermove',3,450);
+ assert.deepEqual([r.zoom,r.panX,r.panY],before);
+ event('pointermove',3,473);
+ assert.ok(Math.abs(r.zoom-before[0]*1.1)<1e-12);
+ event('pointerup',3,473);event('pointerup',2,220);
+});
+
+test('header toggling cannot discard a draft move mask or an extended XYZ column',()=>{
+ const {nodes}=boot(),box=nodes.get('dataText'),header=nodes.get('xyzHeader');
+ for(const [column,value] of [['move_mask:L:3','F T T'],['energy:R:1','0.9']]){
+  const source='1\nProperties=species:S:1:pos:R:3:'+column+'\nO 0 0 0 '+value;
+  box.value=source;box.fire('input');header.checked=false;header.fire('change');
+  assert.equal(box.value,source);
+  assert.equal(header.checked,true);
+  assert.match(nodes.get('xyzEditStatus').textContent,/拡張XYZ/);
+ }
+});

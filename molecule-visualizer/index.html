@@ -26,12 +26,12 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./optimization.css?v=model-f-48">
 <link rel="stylesheet" href="./visual-analysis.css?v=buried-frame-20261202">
 <link rel="stylesheet" href="./ir-spectrum.css?v=20261202">
-<script defer src="./renderer3dmol.js?v=selection-20261212"></script>
-<script defer src="./ui.js?v=selection-20261212"></script>
-<script defer src="./drawing-editors.js?v=conformer-20261212"></script>
-<script defer src="./drawing-transfer.js?v=conformer-20261212"></script>
+<script defer src="./renderer3dmol.js?v=review-20261212"></script>
+<script defer src="./ui.js?v=review-20261212"></script>
+<script defer src="./drawing-editors.js?v=review-20261212"></script>
+<script defer src="./drawing-transfer.js?v=review-20261212"></script>
 <script defer src="./drawing-generation.js?v=conformer-20261212"></script>
-<script defer src="./studio.js?v=conformer-20261212"></script>
+<script defer src="./studio.js?v=review-20261212"></script>
 <script defer src="./advanced.js?v=conformer-20261212"></script>
 <script defer src="./generator-ui.js?v=periodic-124"></script>
 <script defer src="./solvent-ui.js?v=structure-tools-20261202"></script>
@@ -57,7 +57,7 @@ title: 分子構造エディタ | Molecule Studio
 <link rel="stylesheet" href="./calculation-panel.css?v=workspace-20261202">
 <script defer src="./calculation-panel.js?v=ensembles-59"></script>
 <script defer src="./md-ui.js?v=periodic-124"></script>
-<script defer src="./engine-ui.js?v=conformer-20261212"></script>
+<script defer src="./engine-ui.js?v=review-20261212"></script>
 <script defer src="./vibration-import.js?v=20261202"></script>
 <script defer src="./vibration-ui.js?v=visual-analysis-20261202"></script>
 <script defer src="./ir-spectrum.js?v=20261202"></script>
@@ -69,9 +69,9 @@ title: 分子構造エディタ | Molecule Studio
 <script defer src="./afir-ui.js?v=workflow-20261209"></script>
 <script defer src="./measurement-ui.js?v=constraints-34"></script>
 <script defer src="./panel-layout.js?v=workspace-20261202"></script>
-<link rel="stylesheet" href="./workspace.css?v=structural-view-20261202">
+<link rel="stylesheet" href="./workspace.css?v=review-20261212">
 <link rel="stylesheet" href="./inspector.css?v=workspace-20261202">
-<script defer src="./workspace.js?v=workspace-controls-20261202"></script>
+<script defer src="./workspace.js?v=review-20261212"></script>
 <link rel="stylesheet" href="./method-finder.css?v=studio-54">
 <script defer src="./method-finder.js?v=studio-54"></script>
 <script defer src="./sample-catalog.js?v=20261202"></script>
@@ -359,7 +359,7 @@ title: 分子構造エディタ | Molecule Studio
       <section class="mv-inspector-pane" id="inspector-coordinates" role="tabpanel" aria-labelledby="inspector-tab-coordinates">
         <div id="coordinatePanel" class="mv-panel mv-xyz-panel mv-scroll-panel" role="region" aria-labelledby="coordinatePanelTitle"><div class="mv-scroll-panel-header"><h2 id="coordinatePanelTitle">座標データ</h2><div class="mv-panel-size" role="group" aria-label="座標データパネルの高さ"><span class="mv-small">高さ</span><button type="button" class="mv-btn" id="coordinateShorter" data-panel-size="-80" aria-label="座標データパネルを低くする">−</button><button type="button" class="mv-btn" id="coordinateTaller" data-panel-size="80" aria-label="座標データパネルを高くする">＋</button><button type="button" class="mv-btn" id="coordinateResetHeight" data-panel-size="reset" aria-label="座標データパネルの高さを戻す">↺</button></div></div><div class="mv-scroll-panel-body"><div class="mv-row"><label class="mv-coordinate-label" for="dataText">座標 (Å)</label><label for="coordinateFormat">表示形式</label><select id="coordinateFormat"><option value="xyz">XYZ + TV</option><option value="mol3000">MOL V3000</option></select><label class="mv-check"><input id="xyzHeader" type="checkbox" checked>ヘッダー</label></div><textarea id="dataText" rows="18" wrap="off" spellcheck="false" aria-describedby="xyzEditStatus"></textarea><details id="previousXYZDraftPanel" hidden><summary>生成前の未適用データを復元用に表示</summary><textarea id="previousXYZDraft" rows="6" readonly></textarea></details><p id="xyzEditStatus" class="mv-small" role="status" aria-live="polite"></p><div class="mv-row mv-coordinate-actions"><button class="mv-btn primary" id="dataApply">構造へ適用</button><button class="mv-btn" id="cellLowerTriangular">格子を下三角化</button><button class="mv-btn" id="dataReset">現在の構造を再表示</button></div><details class="mv-help" id="coordinateImportHelp"><summary>入力形式・ファイル読み込み</summary><div class="mv-row"><label for="inputFormat">読み込み形式</label><select id="inputFormat"><option value="auto">自動判別</option><option value="xyz">XYZ / extXYZ / TV</option><option value="mol">MOL V2000 / V3000</option><option value="sdf">SDF（複数構造）</option><option value="cif">CIF</option><option value="pdb">PDB</option><option value="mmcif">PDBx/mmCIF（タンパク質）</option><option value="mol2">MOL2</option><option value="poscar">POSCAR</option><option value="grrm">GRRM COM（複数構造）</option><option value="grrm-log">GRRM LOG（構造・経路）</option><option value="grrm-rrm">GRRM INP4GEN.rrm</option><option value="gaussian-log">Gaussian LOG / OUT</option><option value="orca-log">ORCA OUT / LOG</option><option value="fchk">Gaussian FCHK / FCH</option><option value="cube">CUBE（原子座標）</option><option value="turbomole">TURBOMOLE coord</option><option value="qchem">Q-Chem IN / INP</option><option value="nwchem">NWChem NW / INP</option><option value="gamess">GAMESS INP</option><option value="molden">Molden</option><option value="gro">GROMACS GRO</option><option value="pdbqt">AutoDock PDBQT</option><option value="gen">DFTB GEN</option><option value="xdatcar">VASP XDATCAR</option><option value="siesta">SIESTA FDF</option><option value="siesta-xv">SIESTA XV</option><option value="siesta-struct">SIESTA STRUCT_OUT</option><option value="espresso">Quantum ESPRESSO IN</option><option value="xsf">XCrySDen XSF / AXSF</option><option value="aims">FHI-aims geometry.in</option><option value="gaussian">Gaussian GJF / COM</option><option value="orca">ORCA INP</option><option value="json">プロジェクトJSON</option></select><button class="mv-btn" id="btnDataFile">ファイルを欄に読み込む</button><input id="dataFile" type="file" hidden></div></details><details class="mv-help"><summary>XYZの入力と対応形式</summary>
           <p class="mv-small">XYZは1行に「元素 X Y Z」をÅ単位で入力し、「構造へ適用」を押します。原子数とコメント行を付けずに入力することもできます。適用すると列と小数点がそろいます。セルを指定するには、原子の行の後に <code>TV ax ay az</code> の形で格子ベクトルを3行入力します。</p>
-          <p class="mv-small">複数の構造は構造列として開きます。ORCAの<code>xyzfile</code>入力を開く場合は参照先のXYZも同時に選んでください。MOL・SDFからは結合次数、同位体、形式電荷、ラジカル、立体指定、原子マッピングも読み込みます。<a href="./IMPORT-FORMATS.md" target="_blank" rel="noopener">形式ごとの対応範囲と単位</a></p></details></div></div>
+          <p class="mv-small">複数の構造は構造列として開きます。ORCAの<code>xyzfile</code>入力を開く場合は参照先のXYZも同時に選んでください。MOL・SDFからは結合次数、同位体、形式電荷、ラジカル、立体指定、原子マッピングも読み込みます。<a href="./IMPORT-FORMATS.html" target="_blank" rel="noopener">形式ごとの対応範囲と単位</a></p></details></div></div>
         <div class="mv-cellbar"><button class="mv-btn" id="btnCell">周期セル・スーパーセル</button><button class="mv-btn" id="btnRemoveCell" disabled title="表示中の構造のセルと周期境界条件を削除します。原子座標と結合は保持し、戻す操作で復元できます。構造列では現在のフレームが対象です。">セルを削除</button><span id="cellStatus">非周期構造</span><span id="pbcMeasure"></span><span id="fractionalInfo"></span></div>
       </section>
       <section class="mv-inspector-pane" id="inspector-constraints" role="tabpanel" aria-labelledby="inspector-tab-constraints" hidden>
@@ -431,7 +431,7 @@ title: 分子構造エディタ | Molecule Studio
         </details>
         <p id="afirPreview" class="mv-afir-note"></p>
         <div class="mv-row"><button class="mv-btn" id="afirCheck" disabled>人工項を確認</button><button class="mv-btn" id="afirExport" disabled>入力JSONを保存</button><button class="mv-btn" id="afirReset">AFIR設定を初期化</button></div>
-        <div id="afirEngine"><button class="mv-btn" id="afirConnect">このPCの計算エンジンに接続</button><p id="afirConnectionStatus" class="mv-afir-note">未接続</p><p class="mv-afir-note">「計算設定」で接続したローカルエンジンを使います。実行時に構造と電荷・多重度をこのPCの計算サービスへ渡します。<a href="./local-engine/README.md" target="_blank" rel="noopener">導入手順</a></p></div>
+        <div id="afirEngine"><button class="mv-btn" id="afirConnect">このPCの計算エンジンに接続</button><p id="afirConnectionStatus" class="mv-afir-note">未接続</p><p class="mv-afir-note">「計算設定」で接続したローカルエンジンを使います。実行時に構造と電荷・多重度をこのPCの計算サービスへ渡します。<a href="./local-engine/" target="_blank" rel="noopener">導入手順</a></p></div>
         <div class="mv-row"><button class="mv-btn primary" id="afirRun" disabled>AFIR探索を開始</button><button class="mv-btn" id="afirCancel" disabled>中止</button></div>
         <p id="afirStatus" class="mv-afir-status" role="status" tabindex="-1" aria-live="polite">描画エリアで最初の原子団を選択してください。</p>
         <label class="mv-check"><input id="afirLive" type="checkbox" checked>計算中のエネルギー・構造を表示</label><p class="mv-afir-note">表示は約0.6秒ごとに更新し、計算終了後は全ステップを選べます。</p>
@@ -704,7 +704,7 @@ H -0.239987 0.926627 0"></textarea><p class="mv-small" id="importError" role="al
     <li>画面上部の「計算状況」で実行中のジョブを確認できます。完了後は計算画面の「結果」から構造へ反映し、以前の結果は「計算履歴・キュー」から開きます。</li>
   </ol>
   <h3>座標合わせ・構造比較・リボン表示</h3>
-  <p>選択した原子を原点・軸・平面に合わせる手順、2構造のRMSD、Gaussian軌道とタンパク質の表示方法は<a href="./STRUCTURAL-TOOLS.md" target="_blank" rel="noopener">座標と表示の操作ガイド</a>にまとめています。</p>
+  <p>選択した原子を原点・軸・平面に合わせる手順、2構造のRMSD、Gaussian軌道とタンパク質の表示方法は<a href="./STRUCTURAL-TOOLS.html" target="_blank" rel="noopener">座標と表示の操作ガイド</a>にまとめています。</p>
   <h3>描画エリアのショートカット</h3>
   <p>描画エリアをクリックしてから操作します。入力欄の編集時やダイアログ表示中には適用しません。</p>
   <table class="mv-shortcut-table"><thead><tr><th>キー</th><th>操作</th></tr></thead><tbody>
@@ -835,7 +835,7 @@ H 1.0 0 0
     <button type="button" class="mv-btn" id="chemSaveSvg">SVG画像を保存</button>
     <button type="button" class="mv-btn" id="chemSavePng">PNG画像を保存</button>
     <button type="button" class="mv-btn" id="chemSavePdf" hidden>PDFを保存</button>
-    <a class="mv-small" href="./local-engine/README.md#reshikiで2d描画を変換する" target="_blank" rel="noopener">ReShikiの接続方法</a>
+    <a class="mv-small" href="./local-engine/#reshikiで2d描画を変換する" target="_blank" rel="noopener">ReShikiの接続方法</a>
   </div>
   <small id="chemDrawingEngineHint" class="mv-small"></small>
   <small id="chemEditorHint" class="mv-small" hidden>2D配置を整えるには、ReShiki内のClean upを使います。</small>
@@ -979,7 +979,7 @@ H 1.0 0 0
       <label class="mv-check"><input id="mdRemoveCOM" type="checkbox" checked>重心の並進運動を除く</label></div>
       <p class="mv-small" id="mdVelocityHelp">初期速度はMaxwell–Boltzmann分布から生成します。別の初期速度で比較するにはシードを変更します。単原子では重心の並進運動を残します。</p>
     </details>
-    <p class="mv-small"><a href="./MD.md" target="_blank" rel="noopener">アンサンブル・初期速度・結果の読み方</a></p>
+    <p class="mv-small"><a href="./MD.html" target="_blank" rel="noopener">アンサンブル・初期速度・結果の読み方</a></p>
   </section>
     <div id="mdForceFieldSettings" hidden>
       <label>古典力場<select id="mdForceField"><option>MMFF94</option><option>MMFF94s</option><option>UFF</option></select></label>
@@ -992,7 +992,7 @@ H 1.0 0 0
     <div class="mv-grid"><label>反応物 A<select id="dsafirStart"></select></label><label>生成物 B<select id="dsafirEnd"></select></label></div>
     <p class="mv-small" id="dsafirEndpointHelp"></p>
     <label id="dsafirImageLabel" hidden>周期セル内の生成物の位置<select id="dsafirImage"><option value="nearest">各原子を反応物に最も近い周期像へ移す</option><option value="input">入力座標で指定した移動方向・周期像を使う</option></select></label>
-    <p class="mv-small"><a href="./examples/ammonia-inversion.xyz" download>入力例をダウンロード（NH₃の反転・XYZ）</a> · <a href="./examples/malonaldehyde-proton-transfer.xyz" download>マロンアルデヒドのプロトン移動（XYZ）</a> · <a href="./examples/graphene-li-dsafir.xyz" download>グラフェン上のLi拡散（3軸周期・電荷0・多重度2）</a> · <a href="./DS-AFIR.md" target="_blank" rel="noopener">計算条件と接続判定</a></p>
+    <p class="mv-small"><a href="./examples/ammonia-inversion.xyz" download>入力例をダウンロード（NH₃の反転・XYZ）</a> · <a href="./examples/malonaldehyde-proton-transfer.xyz" download>マロンアルデヒドのプロトン移動（XYZ）</a> · <a href="./examples/graphene-li-dsafir.xyz" download>グラフェン上のLi拡散（3軸周期・電荷0・多重度2）</a> · <a href="./DS-AFIR.html" target="_blank" rel="noopener">計算条件と接続判定</a></p>
     <details class="mv-help"><summary>DS-AFIRの探索条件</summary><div class="mv-grid">
       <label>経路方向の駆動力 δ (eV/Å)<input id="dsafirDelta" type="number" min="0.0001" max="50" step="any" value="1.5"></label>
       <label>全座標のステップ幅 (Å)<input id="dsafirStep" type="number" min="0.001" max="0.2" step="any" value="0.10"></label>
@@ -1117,11 +1117,11 @@ H -0.3 1.0 0"></textarea>
       <label>追跡するモデル面<select id="modelFSurface"><option value="lower">下側（低い面）</option><option value="upper">上側（高い面）</option></select></label>
       <label>平滑化パラメータα (kJ/mol)<input id="modelFAlpha" type="number" min="0" max="10000" step="any" value="30"></label>
     </div><p class="mv-small">U = α/2 × exp[−((E₁−E₂)/α)²]。交差点ではU=α/2、上下の間隔はαです。α=0は交差点で力が不連続になり得ます。同じ多重度の励起状態・MECP探索・状態間遷移の動力学には対応しません。熱化学補正は無効にしてください。AFIRにもこの設定を使用します。</p>
-    <p class="mv-small"><a href="./MODEL-F" target="_blank" rel="noopener">式・使い方と適用範囲</a></p></div>
+    <p class="mv-small"><a href="./MODEL-F.html" target="_blank" rel="noopener">式・使い方と適用範囲</a></p></div>
   </details>
   <div class="mv-row"><span class="mv-small" id="engineConstraintSummary"></span><button class="mv-btn" id="engineConstraints">原子固定を設定</button></div>
   <div class="mv-row"><span class="mv-small" id="engineGroupConstraintSummary"></span><button class="mv-btn" id="engineGroupConstraints">原子団の重心拘束を設定</button></div>
-  <details class="mv-help"><summary>計算機能・保存と再開の説明</summary><p class="mv-small"><a href="https://h-nabata.github.io/molecule-visualizer/RESEARCH" target="_blank" rel="noopener">IRC・拘束スキャン・熱化学・履歴管理の使い方</a></p></details>
+  <details class="mv-help"><summary>計算機能・保存と再開の説明</summary><p class="mv-small"><a href="./RESEARCH.html" target="_blank" rel="noopener">IRC・拘束スキャン・熱化学・履歴管理の使い方</a></p></details>
   <details class="mv-help"><summary>詳しい説明</summary><p class="mv-small">最大500原子・100構造。経路は同じ元素順序・固定セルが必要です。セル内に折り返した経路は、計算設定で前後のフレームを最も近い周期像につなげます。固定セルでは基板の原子を固定したまま経路を緩和できます。応力に対応するエンジンでは3方向周期の格子最適化も選べます。Sellaは固定セルの周期構造・非周期分子の一次鞍点を探索し、初期信頼半径は計算中に自動調整されます。L-BFGSは極小化専用です。</p></details>
   </details>
   </fieldset>
@@ -1136,8 +1136,8 @@ H -0.3 1.0 0"></textarea>
     <label>接続トークン<input id="engineToken" type="password" autocomplete="off" spellcheck="false"></label>
   </div><div class="mv-row"><button class="mv-btn" id="engineConnect">接続を確認</button><span id="engineConnected" class="mv-small">未接続</span></div></fieldset>
   <details class="mv-engine-setup"><summary>初回のセットアップ・計算エンジンの選択</summary>
-    <p><a href="./local-engine/bridge.py?v=1.26.0&amp;rev=conformer-20261212" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.md" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/README.md" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
-    <p><a href="./PERIODIC.md" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
+    <p><a href="./local-engine/bridge.py?v=1.26.1&amp;rev=review-20261212" download>bridge.pyをダウンロード</a>し、使いたいエンジンの手順で起動してください。<a href="./docs/audit-20261201/user-guide.html" target="_blank" rel="noopener">操作ガイド</a>・<a href="./docs/audit-20261201/" target="_blank" rel="noopener">検証結果</a>。tblite / g-xTBはPython 3.10以上、UMA / llmlip.rsはPython 3.12の専用環境を推奨します。</p>
+    <p><a href="./PERIODIC.html" target="_blank" rel="noopener">表面・バルク計算の手順と対応表</a></p>
     <ul>
       <li><strong>tblite</strong>：GFN2-xTB（既定）、GFN1-xTB、IPEA1-xTBを利用します。非周期系と3方向周期系に対応します。3方向周期のセルではNPTも実行できます。面内だけを周期的にする表面には、部分周期に対応するエンジンを選んでください。</li>
       <li><strong>g-xTB</strong>：公式のg-xTB対応実行ファイルを別途用意します。このアプリでは非周期系に対応します。tbliteのPythonパッケージは不要です。</li>
@@ -1193,7 +1193,7 @@ python bridge.py --engine uma --uma-model uma-s-1p2p1 --uma-device cpu --uma-pre
       <p class="mv-small">初回の計算で重みをダウンロードします。同じモデル・デバイスの連続計算では、重みをメモリに保持して再利用します。設定の変更時は読み直します。「計算履歴・キュー」から常駐モデルを解放できます。初回取得に時間がかかる場合は <code>--job-timeout 7200</code> などで上限を延長できます。モデルのキャッシュは通常 <code>~/.cache/fairchem</code> に残ります。分子の座標は外部へ送信しません。<a href="https://facebookresearch.github.io/fairchem/install/" target="_blank" rel="noopener">公式導入手順</a></p></details>
     </details>
     <details><summary>llmlip.rs（CPU・β版）を使う</summary>
-      <p>Rust製の推論エンジンです。Pythonバインディングをソースからビルドし、変換済みの.e3rsモデルをローカルに配置します。推論時にPyTorch・CUDAは不要です。<a href="./local-engine/README.md#llmlip-cpu" target="_blank" rel="noopener">ビルド・モデル変換・起動手順</a></p>
+      <p>Rust製の推論エンジンです。Pythonバインディングをソースからビルドし、変換済みの.e3rsモデルをローカルに配置します。推論時にPyTorch・CUDAは不要です。<a href="./local-engine/#llmlip-cpu" target="_blank" rel="noopener">ビルド・モデル変換・起動手順</a></p>
       <pre>python bridge.py --engine llmlip --llmlip-model my-model=/absolute/path/model.e3rs --threads 8 --allow-origin https://h-nabata.github.io</pre>
       <p class="mv-small">--llmlip-modelは複数指定できます。接続後に登録モデル・head・精度・CPUスレッド数を選びます。上流の対応状況に基づく暫定接続です。学習済み重みは別途取得・変換し、モデルごとの学習範囲を確認してください。同梱のsyntheticモデルは接続試験専用です。TS・IRC・振動解析にはfloat64を選びます。セル最適化と圧力測定には3方向周期と、応力に対応するモデル・headが必要です。llmlip接続でのModelF・AnySolvの併用は未対応です。</p>
     </details>

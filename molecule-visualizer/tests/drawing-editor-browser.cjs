@@ -301,11 +301,22 @@ async function run() {
     assert.equal(await page.locator('#chemEditorChoice').inputValue(), 'ketcher');
     assert.equal(await drawSmiles(page, 'CCO'), 'CCO');
     await nativeRoundtrip(page, 'ket');
+    // Ketcher can report malformed input only inside its frame while resolving
+    // setMolecule with the previous diagram still in place.
+    await page.fill('#smilesText', 'C1CCC');
+    await page.click('#chemReadSmiles');
+    await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
+    assert.equal(await readSmiles(page), 'CCO');
     assert.ok(!requests.some(path => embeddedAsset.test(path)), 'initial Ketcher drawing must not fetch or initialize ReShiki');
 
     await chooseEditor(page, 'reshiki');
     assert.ok(requests.some(path => embeddedAsset.test(path)), 'the ReShiki editor must load lazily from bundled assets');
     assert.equal(await readSmiles(page), 'CCO', 'the first switch must automatically transfer the drawing');
+    await page.fill('#smilesText', '[H:1]C');
+    await page.click('#chemReadSmiles');
+    await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
+    assert.match(await page.textContent('#chemMessage'), /原子マッピング/);
+    assert.equal(await readSmiles(page), 'CCO', 'restore the drawing after loss of an H map');
     const reShikiDraft = await drawSmiles(page, lactate);
     assert.match(reShikiDraft, /\[13CH3\]/);
     await nativeRoundtrip(page, 'rsk');

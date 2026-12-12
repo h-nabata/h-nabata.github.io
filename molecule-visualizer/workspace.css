@@ -154,6 +154,7 @@ body:has(.mv-app) > .header .dropdown-menu {
   font-variant-numeric: tabular-nums;
 }
 .mv-app .mv-document #saveState {
+  white-space: normal;
   margin-inline-start: auto;
   color: var(--mv-muted);
   font-size: .78rem;

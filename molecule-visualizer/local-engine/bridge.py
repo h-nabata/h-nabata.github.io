@@ -41,7 +41,7 @@ from ase.optimize import BFGS, FIRE, LBFGS
 from ase.units import Bohr, Hartree
 from scipy.spatial import cKDTree
 
-VERSION = '1.26.0'
+VERSION = '1.26.1'
 KJ_MOL_PER_EV = 96.48533212331002
 RDKIT_FORCE_FIELDS = ('MMFF94', 'MMFF94s', 'UFF')
 UMA_MODELS = ('uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1', 'uma-m-1p1')
@@ -1130,6 +1130,20 @@ def dsafir_search(data, calculate, progress):
         frame = evaluate(side, positions, advance)
 
 
+def safe_fire_positions(origin, trial, cell):
+    """Backtrack a single, already step-limited FIRE proposal before force evaluation."""
+    if not np.isfinite(trial).all() or np.max(np.abs(trial)) > 1e4:
+        raise ValueError('座標が数値範囲を超えました。初期構造を確認してください。')
+    if not has_atomic_collision(trial, cell):
+        return trial, False
+    displacement = trial-origin
+    for exponent in range(1, 8):
+        candidate = origin + (0.5**exponent)*displacement
+        if not has_atomic_collision(candidate, cell):
+            return candidate, True
+    raise ValueError('FIREの変位を縮小しても0.1 Å未満の原子衝突を解消できません。最後の評価済み構造を保持しています。')
+
+
 def afir_relax(data, calculate, progress=lambda p:None):
     """FIRE minimizes physical energy plus independent pair biases; no TS claim."""
     positions = np.array(data['images'][0], dtype=float)
@@ -1145,9 +1159,9 @@ def afir_relax(data, calculate, progress=lambda p:None):
         validation='biased-trajectory-not-ts', converged=False, reason='step_limit',
         units={'length':'angstrom','energy':'eV','force':'eV/angstrom'})
     bias_terms = prepare_afir(data['symbols'], data['atomIds'], data['afir'])
+    if has_atomic_collision(positions, data.get('cell')):
+        raise ValueError('AFIR探索中に0.1 Å未満の原子衝突を検出しました。')
     for step in range(data['maxSteps']+1):
-        if has_atomic_collision(positions, data.get('cell')):
-            raise ValueError('AFIR探索中に0.1 Å未満の原子衝突を検出しました。')
         energy, force = calculate(0, positions)
         force = np.asarray(force, dtype=float)
         if not math.isfinite(energy) or force.shape!=positions.shape or not np.isfinite(force).all():
@@ -1189,9 +1203,13 @@ def afir_relax(data, calculate, progress=lambda p:None):
             positive=0; dt*=.5; mix=.1; velocity.fill(0)
         displacement=dt*velocity
         displacement *= min(1., data['maxMove']/max(float(np.linalg.norm(displacement,axis=1).max()),1e-300))
-        positions += displacement
-        positions[fixed] = anchors[fixed]
+        trial = positions + displacement
+        trial[fixed] = anchors[fixed]
+        positions, reduced = safe_fire_positions(positions, trial, data.get('cell'))
         velocity[fixed] = 0
+        if reduced:
+            velocity.fill(0.)
+            dt, mix, positive = max(1e-5, .5*min(dt, .05)), .1, 0
     result['fixedAtoms'] = fixed
     result['forceComponents'] = {key:[value.tolist()] for key, value in
         {'physical':force, 'artificial':artificial, 'constraintCorrection':constraint_correction, 'effective':effective}.items()}
@@ -1922,8 +1940,13 @@ def relax(data, calculate, progress=lambda _: None):
         climbing = int(np.argmax(energies[1:-1]))+1 if uses_climb and step >= data['climbAfter'] else None
         effective, tangents, components, diagnostics = band_state(climbing)
         preliminary_converged = force_max(effective) <= data['fmax']
-        if (adaptive_on and not (resumed and local_step==0) and local_step < max_steps and len(images) < adaptive['maxImages']
-                and (step % adaptive['interval'] == 0 or preliminary_converged)):
+        # An intermediate checkpoint already processed this iteration. At the
+        # step limit insertion was deferred, so resume it before moving again.
+        retry_insertion = resumed and local_step == 0 and resumed.get('insertionPending', False)
+        insertion_due = (adaptive_on and len(images) < adaptive['maxImages']
+                         and (retry_insertion or ((not resumed or local_step > 0)
+                              and (step % adaptive['interval'] == 0 or preliminary_converged))))
+        if insertion_due and local_step < max_steps:
             candidates = adaptive_intervals(images[:, mobile], energies, adaptive)
             interpolation_images = mirror.positions(images) if mirror else images
             additions = {}
@@ -2038,6 +2061,8 @@ def relax(data, calculate, progress=lambda _: None):
         optimizer_state={'schema':1,'implementation':'band',**path_fields,'velocity':velocity.tolist(),'dt':dt,'alpha':alpha,
             'positive':positive,'previousClimbing':previous_climbing,'step':step,'lupStates':serial_arrays(lup_states),
             'redistributions':lup_redistributions,'nextId':next_id,'insertions':copy.deepcopy(insertion_events)}
+        if insertion_due and local_step == max_steps:
+            optimizer_state['insertionPending'] = True
         if quasi_newton:
             optimizer_state['bandLBFGS'] = quasi_newton.snapshot()
         if mirror:
@@ -2156,6 +2181,12 @@ def relax(data, calculate, progress=lambda _: None):
             images[i, fixed] = anchors
             velocity[i, fixed] = 0
         retry_plan = None
+        if mode == 'optimize':
+            images[0], reduced = safe_fire_positions(previous_positions[node_ids[0]], images[0], data.get('cell'))
+            if reduced:
+                velocity.fill(0.)
+                dt, alpha, positive = max(1e-5, .5*min(dt, .05)), .1, 0
+            continue
         if not np.isfinite(images).all() or np.max(np.abs(images)) > 1e4:
             raise ValueError('座標が数値範囲を超えました。初期構造を確認してください。')
         if mode in PATH_MODES and not lup_safe_geometry(images, data.get('cell')):

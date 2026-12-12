@@ -16,11 +16,20 @@
         const editor = frame.contentWindow?.ketcher;
         if (editor) {
           clearInterval(timer);
+          // In the bundled Ketcher, a parse failure can resolve setMolecule
+          // after reporting an error inside the iframe. A successful import,
+          // even of the same molecule, installs a new native Struct.
+          async function setDrawing(data) {
+            const before = editor.editor.struct();
+            await editor.setMolecule(data);
+            if (editor.editor.struct() === before)
+              throw Error('Ketcherが図を読み込めませんでした。入力の形式と構造を確認してください。');
+          }
           resolve(editor.getKet().then(emptyDrawing => ({
-            load: data => editor.setMolecule(data),
+            load: setDrawing,
             snapshot: () => editor.getKet(),
-            restore: data => editor.setMolecule(data),
-            clear: () => editor.setMolecule(emptyDrawing),
+            restore: setDrawing,
+            clear: () => setDrawing(emptyDrawing),
             save(format, version = 'v3000') {
               if (format === 'mol') return editor.getMolfile(version);
               if (format === 'rxn') return editor.getRxn(version);

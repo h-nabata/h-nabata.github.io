@@ -112,7 +112,7 @@ function checkSulfonicAcid(state) {
 async function checkSingleSMILESEntry(page) {
   const project = () => page.evaluate(() => MoleculeVisualizer.IO.stateToProjectText(MoleculeVisualizer.App.getState()));
   const before = await project();
-  for (const [input, expected] of [['CCO>>CC=O','分子を単独のSMILES'], ['CCO\nCC=O','SMILESを1行だけ']]) {
+  for (const [input, expected] of [['CCO>>CC=O','分子を単独のSMILES'], ['CCO\nCC=O','SMILESを1行だけ'], ['CCO C#N','空白'], ['C(C','丸括弧'], ['C=','結合先']]) {
     await page.locator('#smilesText').fill(input);
     await page.locator('#chemSmilesTo3D').click();
     await page.waitForFunction(() => !document.querySelector('#chemDialog').open || document.querySelector('#chemMessage').classList.contains('error'));
@@ -142,10 +142,26 @@ async function rejectAlteredBondOrder(browser) {
       editors.get = function(kind) { editors.get = get; return ready.then(() => get(kind)); };
     });
     await clickWorkspaceCommand(page, '#btnKetcher');
+    // Cancelling during editor startup must immediately unlock direct SMILES
+    // generation. The delayed export cannot reset or overwrite the new result.
+    await page.evaluate(() => {
+      const editors = MoleculeVisualizer.DrawingEditors, get = editors.get;
+      editors.get = () => new Promise(resolve => {
+        editors.get = get;
+        window.releaseDelayedExport = () => resolve({
+          inspect: () => { throw Error('The cancelled export must not start'); }
+        });
+      });
+    });
+    await page.click('#chemTo3D');
+    await page.click('#chemCancel');
+    assert.equal(await page.isEnabled('#chemSmilesTo3D'), true);
+    assert.match(await page.textContent('#chemMessage'), /中止/);
     await page.locator('#smilesText').fill('CCO>>CC=O');
     await page.locator('#chemSmilesTo3D').click();
     await page.waitForFunction(() => document.querySelector('#chemMessage').classList.contains('error'));
     await page.evaluate(async () => {
+      window.releaseDelayedExport();
       window.releaseEditorReady();
       await MoleculeVisualizer.DrawingEditors.get('ketcher');
       await new Promise(resolve => setTimeout(resolve, 0));
