@@ -1359,6 +1359,11 @@
       const file=files[0];
       if(files.length===1&&/\.(?:log|out|txt|hess|json)$/i.test(file.name)&&(MV.VibrationImport||MV.Polarizability)){
         const record=await MV.Formats.readText(file);
+        if(request!==importRequest)return;
+        if(/\.json$/i.test(file.name)&&MV.ResultLibrary?.isArchive(record.text)){
+          await MV.ResultLibrary.importText(record.text);
+          setStatus('計算結果一覧を開きました。');return;
+        }
         try{vibration=MV.VibrationImport?.parse(record.text,record.name);}
         catch(error){analysisWarnings.push('振動解析: '+error.message);}
         if(/\.(?:log|out|txt)$/i.test(file.name)){
@@ -1512,7 +1517,7 @@
     getDisplayedState, freezeDisplayedStructure, useDisplayedStructure, removeCell,
     hasCoordinateDraft: () => xyzDirty, preserveCoordinateDraft,
     save: saveLocal,
-    setState, setViewSettings,
+    setState, setViewSettings, loadImportedState,
     renderer: () => renderer,
     change(label, fn, fit=false) { const next=Model.cloneEditableState(state); const result=fn(next)||next; pushHistory(label,fit); setState(result,!fit); },
     setStatus, loadText

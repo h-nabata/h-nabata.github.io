@@ -169,7 +169,7 @@
           const base=MV.Periodic.snapshot(j.original);
           MV.EnergyProfile.set({title:'AFIR · 計算中（評価済みの途中結果）',kind:'afir',energies:j.liveEnergies,biasEnergies:j.liveBiases,base:()=>base,positions:i=>i===p.next-1?p.positions:null},MV.EnergyProfile.following());
         }catch(e){j.livePreview=false;MV.EnergyProfile.restore();message(e.message+' ライブ表示を停止しました。計算は継続しています。');}
-      });if(r){MV.AFIRRunner.validateResult(r,j);result={...j,result:r};showResult(r);}else {
+      });if(r){MV.AFIRRunner.validateResult(r,j);MV.ResultLibrary?.capture(r,{id:j.id,data:MV.AFIRRunner.input(j),frames:[j.original]});result={...j,result:r};showResult(r);}else {
         MV.EnergyProfile.restore();
         message(j.terminalStatus==='interrupted'?'サービス停止により探索が中断されました。入力構造は保持しています。':'計算を中止しました。入力構造は保持しています。');
       }

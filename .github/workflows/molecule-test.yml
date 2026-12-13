@@ -207,6 +207,7 @@ jobs:
           node molecule-visualizer/tests/drawing-3d-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/dsafir-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/engine-browser.cjs || molecule_test_status=1
+          node molecule-visualizer/tests/result-library-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/batch-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/constraints-browser.cjs || molecule_test_status=1
           node molecule-visualizer/tests/group-constraints-browser.cjs || molecule_test_status=1

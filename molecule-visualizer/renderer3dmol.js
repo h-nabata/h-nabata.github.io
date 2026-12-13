@@ -23,7 +23,10 @@
     return style !== "stick" && style !== "wire";
   }
 
-  function Renderer3DMol(containerId) {
+  function Renderer3DMol(containerId, {isolated=false}={}) {
+    // A read-only canvas in a dialog has no connection to the editor overlays.
+    this.isolated = isolated;
+    if (isolated) this.previewOnly = true;
     this.containerId = containerId;
     this.container = null;
     this.canvas = null;
@@ -83,6 +86,7 @@
       this.canvas.width=w;this.canvas.height=h;this.pixelRatio=dpr;
       this.ctx.setTransform(dpr,0,0,dpr,0,0);
     }
+    if (this.container === this.canvas) return; // A supplied canvas is sized by CSS.
     const width=rect.width+'px',height=rect.height+'px';
     if(this.canvas.style.width!==width)this.canvas.style.width=width;
     if(this.canvas.style.height!==height)this.canvas.style.height=height;
@@ -137,7 +141,7 @@
 
   Renderer3DMol.prototype.center = function () {
     const atoms = this.state && this.state.atoms ? this.state.atoms : [];
-    if (atoms.length === 0) return MV.OrbitalsUI?.center(this.state) || { x: 0, y: 0, z: 0 };
+    if (atoms.length === 0) return (!this.isolated && MV.OrbitalsUI?.center(this.state)) || { x: 0, y: 0, z: 0 };
     return atoms.reduce((acc, atom) => ({
       x: acc.x + atom.x / atoms.length,
       y: acc.y + atom.y / atoms.length,
@@ -279,7 +283,7 @@
     const fov=Math.max(10,Math.min(90,Number(this.state.viewSettings.fov)||45));
     this.cameraDistance=height/Math.max(1,Math.min(width,height))*Math.max(4.2,span*1.15)/(2*Math.tan(fov*Math.PI/360));
     const atoms = this.state.atoms || [];
-    const volume=MV.OrbitalsUI?.getMesh(this.state);
+    const volume=this.isolated ? null : MV.OrbitalsUI?.getMesh(this.state);
     if (atoms.length === 0) {
       this.buriedVolumeTips = [];
       this.projectedAtoms = []; this.projectedBonds = [];this.geometryCache=null;this.cartoonBackbone=null;
@@ -364,6 +368,7 @@
     if(volume?.mode)MV.OrbitalsUI.draw(this,center,scale,width,height,volume);
     this.drawAtomLabels(cache.sortedAtoms,sphereOpacity>0,backbone);
 
+    if (this.isolated) return;
     MV.OptimizationUI?.draw(this,atomById,center,scale,width,height);
     this.drawVibrationVectors(center,scale,width,height);
     this.drawAnalysisOverlay(center,scale,width,height);
@@ -434,7 +439,7 @@
 
   Renderer3DMol.prototype.pickBuriedVolumeTip=function(x,y){
     // Hidden/inactive guides should not hit-test during a deferred redraw.
-    if(!MV.BuriedVolumeUI?.overlayFor(this.state))return null;
+    if(this.isolated || !MV.BuriedVolumeUI?.overlayFor(this.state))return null;
     let closest=null, d=12;
     for(const tip of this.buriedVolumeTips){
       const distance=Math.hypot(x-tip.x,y-tip.y);
@@ -531,7 +536,7 @@
       max = Math.max(max, Math.sqrt(dx * dx + dy * dy + dz * dz));
     });
     if(this.state.metadata.cell)this.cellCorners().forEach(p=>{max=Math.max(max,Math.hypot(p.x-center.x,p.y-center.y,p.z-center.z));});
-    return Math.max(max * 2, MV.OrbitalsUI?.extent(this.state,center) || 0);
+    return this.isolated ? max * 2 : Math.max(max * 2, MV.OrbitalsUI?.extent(this.state,center) || 0);
   };
 
   Renderer3DMol.prototype.cellCorners = function(){
@@ -679,13 +684,14 @@
     if(style==="vdw") {const vdw={H:1.2,C:1.7,N:1.55,O:1.52,F:1.47,P:1.8,S:1.8,Cl:1.75,Br:1.85,I:1.98}; return Math.max(4,(vdw[element]||1.8)*scale);}
     return Math.max(5,(ELEMENT_RADII[element]||.4)*scale*.8);
   };
-  Renderer3DMol.prototype.installCanvasEvents = function () {
+  Renderer3DMol.prototype.installCanvasEvents = function (signal) {
+    const listen = (name, fn, opts) => this.canvas.addEventListener(name, fn, signal ? {...opts,signal} : opts);
     const self=this, touches=new Map(); let gesture=null;
-    this.canvas.addEventListener("focus",()=>self.keyboardActive=true);
-    this.canvas.addEventListener("blur",()=>self.keyboardActive=false);
-    this.canvas.addEventListener("keydown",e=>self.onKeyDown?.(e));
+    listen("focus",()=>self.keyboardActive=true);
+    listen("blur",()=>self.keyboardActive=false);
+    listen("keydown",e=>self.onKeyDown?.(e));
     const pinch=()=>{const [a,b]=[...touches.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)};};
-    this.canvas.addEventListener("pointerdown",function(e){
+    listen("pointerdown",function(e){
       if(self.drawRequest!==null)self.draw();
       self.focusCanvas();const p=self.eventPoint(e);touches.set(e.pointerId,p);self.canvas.setPointerCapture(e.pointerId);
       if(touches.size===2){if(self.pointer?.historyStarted) self.onDragEnd?.(e);self.pointer=null;if(self.selectionBox){self.selectionBox=null;self.requestDraw();}gesture=pinch();return;}
@@ -699,7 +705,7 @@
       if(action==="box")self.selectionBox={x1:p.x,y1:p.y,x2:p.x,y2:p.y};
       e.preventDefault();
     });
-    this.canvas.addEventListener("pointermove",function(e){
+    listen("pointermove",function(e){
       const p=self.eventPoint(e);
       if(!touches.has(e.pointerId)){
         if(!touches.size)self.canvas.style.cursor=self.pickBuriedVolumeTip(p.x,p.y)?'grab':'';
@@ -754,11 +760,11 @@
       // Selection and edit callbacks may have painted the final state already.
       if(self.drawCount===before && (ptr.action==='box'||ptr.historyStarted||!ptr.moved))self.requestDraw();
     };
-    this.canvas.addEventListener("pointerup",finish);this.canvas.addEventListener("pointercancel",finish);this.canvas.addEventListener("lostpointercapture",finish);
-    this.canvas.addEventListener("pointerleave",()=>{if(self.pointer?.action!=='buriedFrame')self.canvas.style.cursor='';});
-    this.canvas.addEventListener("wheel",e=>{e.preventDefault();self.zoom=Math.max(.1,Math.min(12,self.zoom*Math.exp(-e.deltaY*.001)));self.requestDraw();},{passive:false});
-    this.canvas.addEventListener("contextmenu",e=>e.preventDefault());
-    global.addEventListener("resize",()=>{self.resize();self.requestDraw();});
+    listen("pointerup",finish);listen("pointercancel",finish);listen("lostpointercapture",finish);
+    listen("pointerleave",()=>{if(self.pointer?.action!=='buriedFrame')self.canvas.style.cursor='';});
+    listen("wheel",e=>{e.preventDefault();self.zoom=Math.max(.1,Math.min(12,self.zoom*Math.exp(-e.deltaY*.001)));self.requestDraw();},{passive:false});
+    listen("contextmenu",e=>e.preventDefault());
+    global.addEventListener("resize",()=>{self.resize();self.requestDraw();},signal ? {signal} : undefined);
   };
 
   Renderer3DMol.prototype.viewVectorToWorld = function(v){

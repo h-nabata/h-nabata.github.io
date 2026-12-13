@@ -57,6 +57,7 @@
           const reason={converged:'収束',maxSteps:'未収束・ステップ上限',timeLimit:'未収束・時間上限',stalled:'未収束・ひずみが減少せず'}[r.reason];
           const fixed=[r.fixedCount&&`固定 ${r.fixedCount}原子`,r.directionalCount&&`方向固定 ${r.directionalCount}原子`].filter(Boolean);
           if(r.steps)app().change('light relaxation',next=>{next.atoms.forEach((a,i)=>{[a.x,a.y,a.z]=r.coordinates[i];});});
+          MV.ResultLibrary?.captureRelaxation(s,r);
           finish(j,r.reason==='converged'?'completed':'unconverged',reason);
           const result=[reason,...fixed,`${r.steps}ステップ`,`幾何ひずみ ${r.initial.toFixed(2)} → ${r.final.toFixed(2)}（任意単位）`,`可動成分の最大勾配 ${r.maxGradient.toExponential(2)}`];
           app().setStatus((r.steps?'構造を整えました。':'構造は変更していません。')+result.join('、')+'。'+(r.steps?'「戻す」で復元できます。':''));

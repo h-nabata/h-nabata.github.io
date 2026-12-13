@@ -30,6 +30,36 @@
     if (!/^[a-f0-9]{32}$/.test(id)) throw Error('計算IDが不正です。');
     return api('/api/jobs/' + id);
   }
+  let collecting=false;
+  function visibleJobs(){
+    const filter=$('jobHistoryFilter').value;
+    return jobs.filter(j=>(!j.archived||$('jobHistoryArchived').checked)&&
+      (filter==='all'||(filter==='active')===active(j.status)));
+  }
+  async function collect(ids) {
+    if(collecting)return;
+    if(!ids.length){message('表示中の履歴に追加できる結果がありません。');return;}
+    const token=session;
+    let inserted=0, failed=0, lastError='';
+    collecting=true;
+    $('historyToResults').disabled=true;
+    try {
+      // Load large jobs sequentially. A disconnected service must not be replaced mid-import.
+      for(const [i,id] of ids.entries()){
+        if(token!==session)return;
+        message('計算結果を読み込んでいます（'+(i+1)+' / '+ids.length+'件）');
+        try {
+          const full=await saved(id);
+          if(token!==session||lastInfo!==MV.EngineUI.getConnection()?.info)return;
+          if(full.id!==id)throw Error('計算IDが一致しません。');
+          inserted+=await MV.EngineUI.collectSaved(full,true);
+        } catch(e){failed++;lastError=e.message;}
+      }
+      if(token!==session)return;
+      message('計算結果一覧に'+inserted+'件の構造を追加しました。'+(failed?' 読込失敗 '+failed+'件。'+lastError:' 登録済みの構造は除外しました。'));
+      if(!failed)await MV.ResultLibrary.open();
+    } finally {collecting=false;$('historyToResults').disabled=false;}
+  }
   function makeRow(j) {
     const tr = el('tr'), info = el('td', MV.EngineUI.modeLabel(j.mode) || j.mode || '計算');
     tr.dataset.jobId = j.id;
@@ -49,7 +79,8 @@
         await MV.EngineUI.watchSaved(full);
       }), action('中止', async () => { await api('/api/jobs/'+j.id+'/cancel', {}); await refresh(); }));
     } else {
-      if (j.hasResult !== false) group.append(action('結果を開く', async () => MV.EngineUI.restoreJob(await saved(j.id))));
+      if (j.hasResult !== false) group.append(action('結果を開く', async () => MV.EngineUI.restoreJob(await saved(j.id))),
+        action('一覧に追加', () => collect([j.id])));
       group.append(action('入力を復元', async () => MV.EngineUI.restoreJob(await saved(j.id), true)));
       const more = el('details', null, 'job-more');
       more.append(el('summary','再開・履歴の管理'));
@@ -73,9 +104,7 @@
     return tr;
   }
   function render() {
-    const body = $('jobHistoryRows'), filter = $('jobHistoryFilter').value;
-    const list = jobs.filter(j => (!j.archived || $('jobHistoryArchived').checked) &&
-      (filter === 'all' || (filter === 'active') === active(j.status)));
+    const body = $('jobHistoryRows'), list = visibleJobs();
     // The server sorts by creation date. Keep the running job and its queue above history.
     const rank = j => !active(j.status) ? 2 : j.status === 'queued' ? 1 : 0;
     list.sort((a,b) => rank(a)-rank(b) || (a.status === 'queued' && b.status === 'queued' ? String(a.createdAt).localeCompare(String(b.createdAt)) : 0));
@@ -142,6 +171,7 @@
   function changed() { if ($('jobHistoryDialog').open) refresh(); }
   function init() {
     $('btnJobHistory').onclick = open; $('engineHistory').onclick = open;
+    $('historyToResults').onclick=()=>collect(visibleJobs().filter(j=>!active(j.status)&&j.hasResult!==false).map(j=>j.id));
     $('jobHistoryRefresh').onclick = refresh; $('jobHistoryArchived').onchange = render; $('jobHistoryFilter').onchange = render;
     $('jobHistoryDialog').addEventListener('close', () => { clearInterval(timer); timer = null; session++; refreshing = null; });
     $('jobOpenConnection').onclick = () => {

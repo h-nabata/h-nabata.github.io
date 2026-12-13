@@ -134,6 +134,8 @@
   function recordJob(c, state, mode, detached, context, fromListing = false) {
     if (!connection || c?.info !== connection.info || typeof state?.id !== 'string' || !state.id || !Object.hasOwn(phases, state.status)) return;
     const id = state.id, previous = active.get(id);
+    if (fromListing && previous?.detached && terminal.has(state.status) && state.hasResult !== false)
+      MV.ResultLibrary?.collectFinished(c,id);
     if (listing && !fromListing) listing.changed.add(id);
     if (!fromListing) showConnection(state.status !== 'unknown');
     mode = mode || state.data?.mode || state.mode;
