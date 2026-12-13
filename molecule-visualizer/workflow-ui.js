@@ -31,7 +31,7 @@
   if(active.cancelled)await M.EngineUI.request(c,`/api/jobs/${created.id}/cancel`,{});
   for(;;){const state=await M.EngineUI.pollJob(j,false);message(`${label} · ${state.status} · ステップ ${state.progress?.step??0}`);
    if(['completed','cancelled','error','interrupted'].includes(state.status)){
-    if(state.result){M.EngineUI.validateResult(state.result,j);j.result=state.result;results.push(j);record.jobs.at(-1).result=state.result;renderResults();}
+    if(state.result){M.EngineUI.validateResult(state.result,j);j.result=state.result;M.ResultLibrary?.capture(j.result,j);results.push(j);record.jobs.at(-1).result=state.result;renderResults();}
     active.jobId=null;if(active.cancelled||state.status!=='completed')throw Error(state.error||'計算手順を中止しました。');if(!state.result)throw Error('結果が返されませんでした。');
     return j;
    }await new Promise(resolve=>setTimeout(resolve,600));

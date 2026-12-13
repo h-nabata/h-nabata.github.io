@@ -585,7 +585,8 @@
     $('enginePathWarningDetail').textContent=`ステップ${w.step}の${node}では、原子の変位は最大${displacement}でした。エネルギー変化は${energy(w.energyChangeEV)}、移動前後の力から予測した変化は${energy(w.predictedEnergyChangeEV)}で、差の絶対値は${energy(w.errorEV)}です。経路や障壁を解釈する前に、この前後の構造でエネルギーと力を再評価してください。`;
   }
   function showResult(r,j){
-    validateResult(r,j);if(r.vibrations?.status==='completed')MV.VibrationUI.validate(r.vibrations,r.symbols,r.images[0],j.data);result={...j,result:r};$('engineResult').hidden=false;$('engineApply').disabled=false;$('engineDownload').disabled=false;
+    validateResult(r,j);if(r.vibrations?.status==='completed')MV.VibrationUI.validate(r.vibrations,r.symbols,r.images[0],j.data);result={...j,result:r};$('engineResult').hidden=false;
+    MV.ResultLibrary?.capture(r,j);$('engineApply').disabled=false;$('engineDownload').disabled=false;
     const ds=r.mode==='dsafir'?r.dsafir:null;
     showPathWarning(r);MV.MDUI?.showResult(r,j.data);
     const incomplete=ds&&!ds.connected;
@@ -787,6 +788,7 @@
               validateResult(state.result,single);
               const {trajectory,forces,...r}=withTerminationReason(state.result,state.status);
               if(r.mode!=='optimize'||!['converged','step_limit','cancelled','interrupted','failed'].includes(r.reason)||r.converged!==(r.reason==='converged'))throw Error('最適化結果の状態が不正です。');
+              MV.ResultLibrary?.capture(r,{...single,id:created.id});
               return {status:terminalStatus??r.reason,result:r,error:state.error||r.error||''};
             }
             if(state.status==='completed')throw Error('最適化結果がありません。');
@@ -1031,6 +1033,12 @@
     original.viewSettings={...app().getState().viewSettings};
     return {id:saved.id,data:saved.data,frames:all,original,fingerprint:fingerprint(app().getState()),scope:all.length>1?'all':'current',connection:{...connection},livePreview:false};
   }
+  function collectSaved(saved,manual=false){
+    if(!saved?.result||!saved.data)throw Error('保存された結果がありません。');
+    const j=contextForSaved(saved),r=withTerminationReason(saved.result,saved.status);
+    validateResult(r,j);
+    return MV.ResultLibrary?.capture(r,j,manual);
+  }
   function restoreJob(saved,inputOnly=false){
     if(job||MV.AFIRUI?.isBusy?.())throw Error('実行中の計算の追跡を終了してから、履歴を開いてください。');
     const j=contextForSaved(saved);MV.EnergyProfile.reset();restoreInput(saved.data);clearResult();restoredInputFingerprint=null;
@@ -1108,7 +1116,7 @@
       }
     });
     MV.MDUI?.init();MV.LLMLIPUI?.init();MV.ModelFUI?.init();MV.ResearchUI?.init();MV.JobHistoryUI?.init();MV.DiagnosticsUI?.init();MV.StructureAnalysisUI?.init();MV.OptimizationUI?.init();MV.WorkflowUI?.init();
-    MV.CalculationPanel?.init();settings();
+    MV.CalculationPanel?.init();MV.ResultLibrary?.init();settings();
   }
-  MV.EngineUI={syncEndpoints,modeLabel:mode=>modeText[mode],init,open,showSettings,apply,showResult,showProfile,resultSource,getResult:()=>result,modelInput,modelSummary,validateSolvationResult,syncModelBusy:()=>{const afirBusy=!!MV.AFIRUI?.isBusy?.(),queued=connection?.info.jobQueue||connection?.info.queue;$('engineModelSettings').disabled=(!!job||afirBusy)&&!queued;if(!job){$('engineRun').textContent=afirBusy&&queued?'現在の設定をキューへ追加':'計算を実行';$('engineRun').disabled=!connection||(afirBusy&&!queued);}},prepareMethod,prepareBatch,endpoint,pollJob,frames,validateResult,validateEngineInput,request,prepareNEB,prepareSingle,settings,input,restoreInput,restoreJob,revealTrackedProgress,watchSaved,prepareSegment,enqueueCurrent,baseFrame,isBusy:()=>!!job||!!MV.WorkflowUI?.isBusy(),getConnection:()=>connection?{...connection}:null};
+  MV.EngineUI={syncEndpoints,modeLabel:mode=>modeText[mode],init,open,showSettings,apply,showResult,showProfile,resultSource,getResult:()=>result,modelInput,modelSummary,validateSolvationResult,syncModelBusy:()=>{const afirBusy=!!MV.AFIRUI?.isBusy?.(),queued=connection?.info.jobQueue||connection?.info.queue;$('engineModelSettings').disabled=(!!job||afirBusy)&&!queued;if(!job){$('engineRun').textContent=afirBusy&&queued?'現在の設定をキューへ追加':'計算を実行';$('engineRun').disabled=!connection||(afirBusy&&!queued);}},prepareMethod,prepareBatch,endpoint,pollJob,frames,validateResult,validateEngineInput,request,prepareNEB,prepareSingle,settings,input,restoreInput,restoreJob,collectSaved,revealTrackedProgress,watchSaved,prepareSegment,enqueueCurrent,baseFrame,isBusy:()=>!!job||!!MV.WorkflowUI?.isBusy(),getConnection:()=>connection?{...connection}:null};
 })(window);
