@@ -3,6 +3,7 @@ layout: default
 render_math: true
 highlight_code: true
 title: Nabata's personal page - My Note
+description: 計算化学の文献検索、論文執筆、計算条件と補足資料のまとめ方、査読対応、学会発表のチェックリスト。反応経路探索やプログラミングの参考資料と備忘録も掲載。
 extra_menu: notes
 extra_head: |
   <style>
@@ -41,22 +42,101 @@ extra_head: |
     .mynote th, .mynote td { border: 1px solid var(--note-border); padding: .6rem .85rem; text-align: left; }
     .mynote th { background: #e8eff3; }
     .mynote img { max-width: 100%; height: auto; }
-    .mynote .note-toc { padding: 1rem 1.25rem; border: 1px solid var(--note-border); border-radius: 6px; background: #f8fafb; }
-    .mynote .note-toc summary { cursor: pointer; font-weight: 700; color: var(--note-accent); }
-    .mynote .note-toc ul { columns: 2; column-gap: 2rem; }
-    .mynote .note-toc li { break-inside: avoid; font-size: .9rem; }
+    /* The shared header builds its dropdown from these links. */
+    .mynote :is(.note-toc, .check-grid form) { scroll-margin-top: 85px; }
+    .mynote .research-index { padding: 1rem 1.25rem; background: #f2f7f8; border-top: 3px solid var(--note-accent); }
+    .mynote :is(.index-heading, .check-actions, .note-links, .check-tools) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+    .mynote .index-heading h2 { margin: 0; padding: 0; border: 0; font-size: 1.22rem; }
+    .mynote .index-checks { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .mynote .index-checks a { padding: .32rem .8rem; border-radius: 4px; color: white; background: var(--note-accent); font-size: .93rem; text-decoration: none; }
+    .mynote .index-checks a:hover { background: #113e50; }
+    .mynote .research-index ol, .mynote .note-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1.5rem; align-items: start; padding: 0; margin: .75rem 0 0; }
+    .mynote .research-index ol { counter-reset: topic; }
+    .mynote .research-index li { counter-increment: topic; display: flex; align-items: baseline; gap: .55rem; margin: 0; }
+    .mynote .research-index li::before { content: counter(topic, decimal-leading-zero); color: #586e77; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    .mynote .research-index li a { padding-block: .27rem; }
+    .mynote .note-groups summary { color: var(--note-accent); cursor: pointer; padding: .7rem .2rem; border-bottom: 1px solid var(--note-border); font-weight: 650; }
+    .mynote .note-groups summary:hover { background: #f2f7f8; }
+    .mynote .note-groups ul { margin: .75rem 0 1.2rem; padding-left: 1.3rem; font-size: .93rem; }
+    .mynote .research { max-width: 54rem; margin-inline: auto; }
+    .mynote .research h3 { color: #204f61; }
+    .mynote .research li { margin: .9rem 0; padding-left: .25rem; }
+    .mynote .research li::marker { color: var(--note-accent); font-weight: 700; }
+    .mynote .research .example { background: #f2f7f8; border-left: 3px solid #7eabb6; margin: 1.25rem 0; padding: .85rem 1.15rem; }
+    .mynote .example p:last-child { margin-bottom: 0; }
+    .mynote .writing-table { font-size: .96rem; }
+    .mynote .writing-table caption { text-align: left; color: #425c68; margin-bottom: .5rem; }
+    .mynote .writing-table th:first-child { width: 23%; }
+    .mynote .barrier { margin: 1.5rem 0; display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 1rem; padding: 1rem 0; border-block: 1px solid var(--note-border); break-inside: avoid; }
+    .mynote .barrier svg { display: block; width: 100%; max-width: 28rem; margin: auto; }
+    .mynote .barrier figcaption { font-size: .96rem; }
+    .mynote .barrier p { margin: .6rem 0; }
+    .mynote .research .note-links { margin-top: 1.8rem; border-top: 1px solid var(--note-border); padding: .8rem 0; font-size: .95rem; }
+    .mynote #research-checklist { max-width: none; }
+    .mynote .check-tools p { margin: 0; font-size: .93rem; }
+    .mynote .check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 1.2rem; }
+    .mynote .check-grid form { display: flex; flex-direction: column; border: 1px solid var(--note-border); padding: 1rem; border-radius: 6px; }
+    .mynote .check-grid h3 { margin: 0 0 .65rem; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .3rem; }
+    .mynote .check-grid output { font-size: .9rem; font-variant-numeric: tabular-nums; }
+    .mynote .check-grid label { display: flex; align-items: baseline; gap: .6rem; border-top: 1px solid var(--note-border); padding: .65rem .15rem; font-size: .96rem; line-height: 1.65; cursor: pointer; }
+    .mynote .check-grid label:has(:checked) { background: #eff8f4; }
+    .mynote .check-grid input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--note-accent); cursor: pointer; }
+    .mynote .check-actions { margin-top: auto; padding-top: .9rem; font-size: .9rem; }
+    .mynote .research button { background: white; padding: .45rem .65rem; border-radius: 4px; border: 1px solid #8caab5; font: inherit; font-size: .9rem; color: #184e60; cursor: pointer; }
+    .mynote .research button:hover { background: #edf5f7; }
+    .mynote .research :is(button, input):focus-visible { outline: 2px solid var(--note-accent); outline-offset: 2px; }
+    @media (max-width: 830px) {
+      .mynote .research-index ol, .mynote .note-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mynote :is(.barrier, .check-grid) { grid-template-columns: minmax(0, 1fr); }
+    }
     @media (max-width: 600px) {
       .mynote { padding: 20px 16px 40px; }
       .mynote h2 { font-size: 1.2rem; }
-      .mynote .note-toc ul { columns: 1; }
+      .mynote .research-index { padding: .9rem; }
+      .mynote .research-index ol { gap: .2rem .8rem; font-size: .92rem; }
+      .mynote .research-index li::before { content: none; }
+      .mynote .note-groups { grid-template-columns: 1fr; }
+      .mynote .writing-table :is(th, td) { padding: .4rem; }
+      .mynote .writing-table th:first-child { width: 26%; }
       .mynote pre { padding: .8rem; }
+    }
+    @media (max-width: 359px) {
+      .mynote .research-index ol { grid-template-columns: 1fr; }
     }
     @media print {
       .mynote { max-width: none; font-size: 11pt; }
       .mynote pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-      .mynote .note-toc { display: none; }
+      .mynote :is(.note-toc, .note-links, .check-tools, .check-actions) { display: none; }
+      .mynote .check-grid { grid-template-columns: 1fr 1fr; gap: 1em; }
+      .mynote .check-grid form { padding: .65rem; }
+      .mynote .check-grid label { font-size: 11pt; line-height: 1.65; padding: .55em 0; break-inside: avoid; }
+      body.print-checks > :not(.mynote), body.print-checks .mynote > :not(#research-checklist) { display: none; }
+      body.print-checks .mynote { padding: 0; }
+      body.print-checks .mynote :is(section, h2) { margin: 0; }
     }
   </style>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const lists = document.getElementById('research-checklist');
+      for (const form of lists.querySelectorAll('form')) {
+        const boxes = Array.from(form.querySelectorAll('input[type="checkbox"]'));
+        const updateCount = () => {
+          form.querySelector('output').value = boxes.filter(box => box.checked).length + ' / ' + boxes.length;
+        };
+        form.addEventListener('change', updateCount);
+        form.addEventListener('reset', () => requestAnimationFrame(updateCount));
+        window.addEventListener('pageshow', updateCount);
+        updateCount();
+      }
+      const printChecks = document.getElementById('print-checks');
+      printChecks.hidden = false;
+      printChecks.addEventListener('click', () => {
+        document.body.classList.add('print-checks');
+        window.print();
+      });
+      window.addEventListener('afterprint', () => document.body.classList.remove('print-checks'));
+    });
+  </script>
 ---
 <div class="top-wrapper">
     <div class="container">
@@ -65,58 +145,101 @@ extra_head: |
     </div>
   </div>
   <main class="container mynote">
-<details class="note-toc"><summary>このページの目次</summary>
-<ul>
-<li><a href="#calc">電子状態計算／量子化学計算について</a></li>
-<li><a href="#grrm">GRRM関連のテキスト</a></li>
-<li><a href="#tst">遷移状態理論について</a></li>
-<li><a href="#graph-theory">グラフ理論ほか</a></li>
-<li><a href="#study-for-chemistry">化学に関する勉強用論文･テキスト</a></li>
-<li><a href="#videos">動画など</a></li>
-<li><a href="#compound-databases">化合物･構造データベース+その他</a></li>
-<li><a href="#tools">その他のプログラム関係のツール類</a></li>
-<li><a href="#programming">プログラミング</a></li>
-<li><a href="#markdown">Markdown記法</a></li>
-<li><a href="#latex">LaTeX文書関連</a></li>
-<li><a href="#hpc">スパコン関連（マニュアル、scpでのファイル移動など）</a></li>
-<li><a href="#commands">コマンド</a></li>
-<li><a href="#shortcuts">ショートカット＆Tips</a></li>
-<li><a href="#apps">情報共有・情報収集アプリケーション</a></li>
-<li><a href="#literature-search">参考文献検索・論文の読み方</a></li>
-<li><a href="#presentation">発表資料作成の基本</a></li>
-<li><a href="#publication-writing">学会発表･論文執筆の際に役立つかもしれない項目</a></li>
-<li><a href="#doctoral-course">博士課程への進学を検討している方へ</a></li>
-<li><a href="#desktop-pc-build">デスクトップPCの自作について</a></li>
-<li><a href="#ethernet-trouble">LANケーブルを差しているのにイーサネットに接続できない場合</a></li>
-<li><a href="#wol">遠隔でPCを起動するWake-on-LAN（WOL）の設定手順</a></li>
-<li><a href="#dual-boot-storage">ストレージを追加してOS別にデュアルブートする</a></li>
-<li><a href="#gpu-login-loop">グラフィックボード換装後にdriverを更新してログインループに陥った場合</a></li>
-<li><a href="#vpn">VPN接続まわり</a></li>
-<li><a href="#python-setup">Pythonの環境構築について</a></li>
-<li><a href="#julia-setup">Juliaの環境構築について</a></li>
-<li><a href="#google-colab">Google Colaboratory関連</a></li>
-<li><a href="#github">GitHub関連</a></li>
-<li><a href="#database">Database関連</a></li>
-<li><a href="#website">ウェブサイト関連</a></li>
-<li><a href="#chatgpt">ChatGPT関連</a></li>
-<li><a href="#cif-files">Cifファイル関連</a></li>
-<li><a href="#surface-model">表面モデル関連</a></li>
-<li><a href="#vesta">VESTA関連</a></li>
-<li><a href="#gaussian-standalone">Gaussianプログラムの計算をstand-aloneで実行する手順</a></li>
-<li><a href="#siesta-related">電子状態計算ソフトウェア「SIESTA」関連</a></li>
-<li><a href="#siesta-job-script">SIESTAのJOBを分子研計算機に投入するシェルスクリプトの例</a></li>
-<li><a href="#qe-related">電子状態計算ソフトウェア「Quantum ESPRESSO」関連</a></li>
-<li><a href="#turbomole-related">電子状態計算ソフトウェア「TURBOMOLE」関連</a></li>
-<li><a href="#orca-related">電子状態計算ソフトウェア「Orca」関連</a></li>
-<li><a href="#dftb-related">電子状態計算ソフトウェア「DFTB+」関連</a></li>
-<li><a href="#grimme-d2">GrimmeのDFT-D（D2）パラメータ</a></li>
-<li><a href="#tax-filing">確定申告･納税周りについて</a></li>
-<li><a href="#asset-building">資産形成について</a></li>
-<li><a href="#lab-trip-hokkaido">北海道内の研究室旅行の行先候補一覧</a></li>
-<li><a href="#research-sasisuseso">研究の「さしすせそ」</a></li>
-</ul>
-</details>
-
+<nav class="note-toc" id="note-index" aria-label="このページの目次">
+  <div class="research-index">
+    <div class="index-heading">
+      <h2>論文執筆と学会発表</h2>
+      <div class="index-checks">
+        <a href="#submission-check">投稿前の確認</a>
+        <a href="#presentation-check">発表前の確認</a>
+      </div>
+    </div>
+    <ol>
+      <li><a href="#literature-search">文献検索と読み方</a></li>
+      <li><a href="#publication-writing">論文の書き方</a></li>
+      <li><a href="#computational-details">計算条件と補足資料</a></li>
+      <li><a href="#submission-review">投稿・査読・校正</a></li>
+      <li><a href="#conference-planning">学会の申込と出張</a></li>
+      <li><a href="#presentation">口頭・ポスター発表</a></li>
+    </ol>
+  </div>
+  <div class="note-groups">
+    <details>
+      <summary>計算化学の基礎・資料</summary>
+      <ul>
+        <li><a href="#calc">電子状態計算／量子化学計算について</a></li>
+        <li><a href="#grrm">GRRM関連のテキスト</a></li>
+        <li><a href="#tst">遷移状態理論について</a></li>
+        <li><a href="#graph-theory">グラフ理論ほか</a></li>
+        <li><a href="#study-for-chemistry">化学に関する勉強用論文･テキスト</a></li>
+        <li><a href="#videos">動画など</a></li>
+        <li><a href="#compound-databases">化合物･構造データベース+その他</a></li>
+      </ul>
+    </details>
+    <details>
+      <summary>構造データ・計算ソフト</summary>
+      <ul>
+        <li><a href="#cif-files">Cifファイル関連</a></li>
+        <li><a href="#surface-model">表面モデル関連</a></li>
+        <li><a href="#vesta">VESTA関連</a></li>
+        <li><a href="#gaussian-standalone">Gaussianプログラムの計算をstand-aloneで実行する手順</a></li>
+        <li><a href="#siesta-related">電子状態計算ソフトウェア「SIESTA」関連</a></li>
+        <li><a href="#siesta-job-script">SIESTAのJOBを分子研計算機に投入するシェルスクリプトの例</a></li>
+        <li><a href="#qe-related">電子状態計算ソフトウェア「Quantum ESPRESSO」関連</a></li>
+        <li><a href="#turbomole-related">電子状態計算ソフトウェア「TURBOMOLE」関連</a></li>
+        <li><a href="#orca-related">電子状態計算ソフトウェア「Orca」関連</a></li>
+        <li><a href="#dftb-related">電子状態計算ソフトウェア「DFTB+」関連</a></li>
+        <li><a href="#grimme-d2">GrimmeのDFT-D（D2）パラメータ</a></li>
+      </ul>
+    </details>
+    <details>
+      <summary>プログラミング・開発環境</summary>
+      <ul>
+        <li><a href="#programming">プログラミング</a></li>
+        <li><a href="#tools">その他のプログラム関係のツール類</a></li>
+        <li><a href="#python-setup">Pythonの環境構築について</a></li>
+        <li><a href="#julia-setup">Juliaの環境構築について</a></li>
+        <li><a href="#google-colab">Google Colaboratory関連</a></li>
+        <li><a href="#github">GitHub関連</a></li>
+        <li><a href="#database">Database関連</a></li>
+        <li><a href="#website">ウェブサイト関連</a></li>
+        <li><a href="#chatgpt">ChatGPT関連</a></li>
+      </ul>
+    </details>
+    <details>
+      <summary>PC・ネットワーク</summary>
+      <ul>
+        <li><a href="#desktop-pc-build">デスクトップPCの自作について</a></li>
+        <li><a href="#ethernet-trouble">LANケーブルを差しているのにイーサネットに接続できない場合</a></li>
+        <li><a href="#wol">遠隔でPCを起動するWake-on-LAN（WOL）の設定手順</a></li>
+        <li><a href="#dual-boot-storage">ストレージを追加してOS別にデュアルブートする</a></li>
+        <li><a href="#gpu-login-loop">グラフィックボード換装後にdriverを更新してログインループに陥った場合</a></li>
+        <li><a href="#vpn">VPN接続まわり</a></li>
+      </ul>
+    </details>
+    <details>
+      <summary>文書作成・日々の作業</summary>
+      <ul>
+        <li><a href="#latex">LaTeX文書関連</a></li>
+        <li><a href="#markdown">Markdown記法</a></li>
+        <li><a href="#hpc">スパコン関連（マニュアル、scpでのファイル移動など）</a></li>
+        <li><a href="#commands">コマンド</a></li>
+        <li><a href="#shortcuts">ショートカット＆Tips</a></li>
+        <li><a href="#apps">情報共有・情報収集アプリケーション</a></li>
+      </ul>
+    </details>
+    <details>
+      <summary>研究生活・進路</summary>
+      <ul>
+        <li><a href="#doctoral-course">博士課程への進学を検討している方へ</a></li>
+        <li><a href="#research-sasisuseso">研究の「さしすせそ」</a></li>
+        <li><a href="#lab-trip-hokkaido">北海道内の研究室旅行の行先候補一覧</a></li>
+        <li><a href="#tax-filing">確定申告･納税周りについて</a></li>
+        <li><a href="#asset-building">資産形成について</a></li>
+      </ul>
+    </details>
+  </div>
+</nav>
 
 <section id="calc">
     <h2>【電子状態計算／量子化学計算について】</h2>
@@ -2104,84 +2227,249 @@ Flags:                 fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca 
   </ul>
 </section>
 
-<section id="literature-search">
-  <h2>【参考文献検索・論文の読み方】</h2>
+<section id="literature-search" class="research">
+  <h2>【文献の探し方と読み方】</h2>
+  <p>論文のエネルギー図に「48」と書いてある。さて、何を基準にした48だろうか。計算化学の論文を読むときは、気になる数字を一つ選んで、計算条件と元データまでたどってみるとよい。自分が書く側に回ったときにも、何を書き残しておけばよいかが分かる。</p>
+  <p>ここからは、川田拓朗さんの<a href="https://qiita.com/lychee1223_Lab/items/1943231ecbc4fce68268">「誰も教えてくれない論文執筆・学会発表の『暗黙知』リスト」</a>を参考に、計算化学の例を中心にまとめた。締切が近い方は<a href="#submission-check">投稿前</a>・<a href="#presentation-check">発表前</a>のチェックリストからどうぞ。</p>
 
+  <h3>関連する論文を探す</h3>
   <ol>
-    <li>Google / Google Scholar でキーワード検索</li>
-    <li>引用・被引用を辿る
-      <ul>
-        <li><a href="https://www.semanticscholar.org/" target="_blank" rel="noopener">Semantic Scholar</a></li>
-        <li><a href="https://scholar.google.co.jp/" target="_blank" rel="noopener">Google Scholar</a></li>
-        <li><a href="https://pubmed.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubMed</a></li>
-        <li><a href="https://www.reaxys.com/" target="_blank" rel="noopener">Reaxys</a></li>
-        <li><a href="https://scifinder-n.cas.org/" target="_blank" rel="noopener">SciFinder</a></li>
-      </ul>
-    </li>
-    <li>和文総説を探す</li>
-    <li>図書館で古典文献を確認</li>
+    <li><strong>化合物名に組み合わせる反応名を変えてみる。</strong>表記が一定しないときは、例えば「メタンの酸化的付加」を <span lang="en">methane oxidative addition</span> と <span lang="en">methane C–H activation</span> の両方で探してみる。後者では酸化的付加以外の機構も候補に入る。</li>
+    <li><strong>総説から原著へ、原著から後続研究へ。</strong>和文総説で用語を拾い、引用文献から最初の報告を読む。次に<a href="https://scholar.google.co.jp/">Google Scholar</a>や<a href="https://www.semanticscholar.org/">Semantic Scholar</a>でその報告を引用した論文を探す。電子化されていない古い論文は、誌名・巻・発行年から図書館の所蔵を調べる。</li>
+    <li><strong>調べたい対象に合わせて検索先を変える。</strong>化学構造や反応から探すなら<a href="https://www.reaxys.com/">Reaxys</a>や<a href="https://scifinder-n.cas.org/">CAS SciFinder</a>、生体分子や薬理に関する文献なら<a href="https://pubmed.ncbi.nlm.nih.gov/">PubMed</a>も使う。</li>
+    <li><strong>関連論文と引用元を区別する。</strong><a href="https://www.connectedpapers.com/">Connected Papers</a>でDOIを入力すると、関連する論文を図で探せる。<a href="https://www.connectedpapers.com/about">線で結ばれた論文同士が直接引用し合っているとは限らない</a>ので、引用元は実際に文献リストで確認する。</li>
   </ol>
+
+  <h3>後から引用できるように読む</h3>
+  <ol>
+    <li><strong>図を一つ選び、キャプション、計算方法、補足資料の順に読む。</strong>例えば「障壁が低い」という記述なら、何と何を比較したのか、縦軸は電子エネルギーか自由エネルギーか、溶媒や温度は同じかを確認する。</li>
+    <li><strong>手元のPDFを引用する前に、出版社のページを開く。</strong>後から訂正や撤回の通知が出ていることがある。<a href="https://www.crossref.org/services/crossmark/">Crossmark</a>の表示がある論文なら、そこから更新の有無を調べられる。</li>
+    <li><strong>著者の結論と自分の解釈を別々にメモする。</strong>「論文には経路Aの計算値しかない」「経路Bも競合するのではないか」の前者は文献の記録、後者は次の計算の候補になる。</li>
+    <li><strong>論文のPDFと補足資料を一緒に管理する。</strong><a href="https://www.mendeley.com/features/">Mendeley</a>などに文献を登録し、タグに反応名、メモに図表番号と比較条件を残す。後で「この数字、どこから持ってきたんだっけ？」となったときに助かる。</li>
+  </ol>
+  <p class="example"><strong>読書メモの例（架空）</strong><br>図3のTS1は、分離した反応物A＋Bを基準にして＋48 kJ mol<sup>−1</sup>。会合体RCを基準にした値は図にない。補足資料の表S2から<a href="#barrier-example">差を計算し直す</a>。</p>
+  <p class="note-links"><a href="#note-index">目次に戻る</a><a href="#publication-writing">次へ　論文の書き方</a></p>
 </section>
 
-<section id="presentation">
-  <h2>【発表資料作成の基本】</h2>
+<section id="publication-writing" class="research">
+  <h2>【計算化学の論文の書き方】</h2>
+  <h3>書き始める前に</h3>
+  <ol>
+    <li><strong>投稿先と原稿の種類を決める。</strong>同じ雑誌でも、速報と通常の論文で要旨の長さや図表数の制限が違うことがある。投稿規定は原稿種別まで指定して読む。オープンアクセスを選ぶ場合は、掲載料と所属機関の契約も確認しておく。</li>
+    <li><strong>共著者と分担を相談する。</strong>反応機構の立案、計算の実行、プログラムの開発、実験との比較、執筆を誰が担当するかを書き出す。<a href="https://credit.niso.org/contributor-roles/">CRediT</a>は貢献内容を記述するための分類で、著者の資格や順番は決めてくれない。投稿先の基準を確認し、著者順と責任著者を共著者間で相談する。</li>
+    <li><strong>原稿を回すときは、何を見てほしいかを伝える。</strong>「金曜までに図3の機構と表S2のエネルギーを照合してください」と頼めば、どの版のどこを確認すればよいかが分かる。投稿直前には全員で最終版を確認する。</li>
+  </ol>
 
-  <ul>
-    <li>文字サイズは本文14pt以上、図表12pt以上</li>
-    <li>ページ番号を付与</li>
-    <li>引用形式はRSCまたはACSで統一</li>
-    <li>1スライド1メッセージを意識</li>
-    <li>色は2色程度に抑える</li>
-    <li>負号は「−（U+2212）」を使用</li>
-    <li>図表には必ずキャプションを付ける</li>
-  </ul>
+  <h3>タイトル・要旨・本文</h3>
+  <ol>
+    <li><strong>まず、結論を一文で書いてみる。</strong>「二つの反応経路を計算した」だけでは、結果が分からない。「同じ会合体から出発すると、経路Aの活性化自由エネルギーは経路Bより8 kJ mol<sup>−1</sup>低かった」と書けば、比較対象と差が分かる（数値は説明用）。</li>
+    <li><strong>要旨だけを切り出して読む。</strong>対象、問い、方法、主な結果、その結果から言えることがそろっているか。要旨と本文でそれぞれ初出の略語を説明する。一度しか使わない語なら、略称を作らずに済む。</li>
+    <li><strong>「いくら下がった」と「いくらまで下がった」を書き分ける。</strong>障壁が68から60 kJ mol<sup>−1</sup>に下がった場合、英語では <span lang="en">The barrier decreased <b>by</b> 8 kJ mol<sup>−1</sup></span> とも <span lang="en">The barrier decreased <b>to</b> 60 kJ mol<sup>−1</sup></span> とも書ける。</li>
+    <li><strong>探索した範囲を明記する。</strong>「最も安定な構造」と書く前に、配座、プロトン化状態、スピン多重度のどれを変えて探索したかを確認する。調べた配座が五つなら「調べた五つの配座のうち」と書ける。</li>
+    <li><strong>計算で得た差と、実験結果の解釈を分ける。</strong>二つの遷移状態のエネルギー差から生成物比を論じるなら、出発種の存在比や反応の可逆性をどう扱ったかも説明する。関連する式は<a href="#tst">遷移状態理論のメモ</a>にまとめた。</li>
+  </ol>
+
+  <h3 id="writing-notation">英語表記とLaTeX</h3>
+  <table class="writing-table">
+    <caption>原稿で迷いやすい表記と計算化学での用例</caption>
+    <thead><tr><th scope="col">表記</th><th scope="col">使い方</th></tr></thead>
+    <tbody>
+      <tr><th scope="row" lang="en">e.g. / i.e.</th><td>例を挙げるなら <span lang="en">polar solvents (e.g., water)</span>、言い換えるなら <span lang="en">the reference state (i.e., A + B)</span>。</td></tr>
+      <tr><th scope="row" lang="en">et al.</th><td>「〜ら」。<span lang="en">Tanaka et al.</span> のようにピリオドは <span lang="en">al.</span> にだけ付ける。文献リストで何人目から省略するかは投稿規定に従う。</td></tr>
+      <tr><th scope="row">複合語</th><td>「二段階の反応」は <span lang="en">a two-step reaction</span>。「反応は二段階で進む」なら <span lang="en">The reaction proceeds in two steps.</span></td></tr>
+      <tr><th scope="row">量と単位</th><td><i>T</i> = 298.15&nbsp;K のように数値と単位の間に空きを入れる。変数は斜体、単位と説明用の添字は立体。吸着エネルギーなら <code>E_{\mathrm{ads}}</code> → <i>E</i><sub>ads</sub>。</td></tr>
+      <tr><th scope="row">図と式の参照</th><td><code>Fig.~\ref{fig:path}</code> の <code>~</code> で図番号の直前の改行を防ぐ。図の <code>\label</code> は<a href="https://docs.overleaf.com/writing-and-editing/inserting-images/captioning-and-referencing-figures"><code>\caption</code> の後に置く</a>。独立行の数式にも、文の続きに応じてコンマやピリオドを打つ。</td></tr>
+    </tbody>
+  </table>
+  <p>表記の確認には<a href="https://physics.nist.gov/cuu/Units/checklist.html">NISTのSI表記チェックリスト</a>、英作文には英文校正.netの<a href="https://www.eibunkousei.net/よりよい英語論文の書き方/">「よりよい英語論文の書き方」</a>も参考になる。卒論・修論のテンプレートは<a href="#latex">LaTeX文書関連</a>へ。</p>
+
+  <h3 id="writing-references">参考文献とBibTeX</h3>
+  <ol>
+    <li><strong>引用したい記述が載っている版を確認する。</strong>プレプリントと出版版で図の番号や結論が変わることがある。出版版に記述があればそちらを参照し、ある版だけの結果なら、その版を特定できるようにする。</li>
+    <li><strong>計算手法と実装をそれぞれ引用する。</strong>例えば、汎関数の原著と計算プログラムの推奨文献を確認する。基底関数、分散補正、溶媒モデル、学習済みモデルにもそれぞれ出典がある。</li>
+    <li><strong>大文字を残したい部分だけ波括弧で囲む。</strong>例えば <code>title = {A {DFT} study of {CO} adsorption}</code>。書誌スタイルによって大文字が小文字に変わると、一酸化炭素のCOがコバルトのCoになりかねない。<a href="https://texfaq.org/FAQ-capbibtex">TeX FAQの例</a>も参照。</li>
+    <li><strong>整形した後に原著と照合する。</strong>著者名、誌名、年、巻、ページ範囲または論文番号、DOIを確認する。BibTeXのページ範囲は <code>123--130</code>。手元のRISやBibTeXをACS・RSCなどの形式にそろえるには、当サイトの<a href="/ris-citation.html">引用文献フォーマッター</a>も使える。</li>
+  </ol>
+  <p class="note-links"><a href="#note-index">目次に戻る</a><a href="#computational-details">次へ　計算条件と補足資料</a></p>
 </section>
-   
 
-<section id="publication-writing">
-  <h2>【学会発表･論文執筆の際に役立つかもしれない項目】</h2>
-  <div class="note-text">
-<p>引用著者名の表記法と“et al.”の使い方</p>
+<section id="computational-details" class="research">
+  <h2>【計算条件と補足資料のまとめ方】</h2>
+  <h3 id="barrier-example">同じ遷移状態なのに、障壁は48と60のどちらか？</h3>
+  <p>分子AとBがいったん会合体RCを作り、遷移状態TS1を経て反応するとしよう。分離したAとBの自由エネルギーの和をゼロに取ると、次のような図が描ける。</p>
+  <figure class="barrier">
+    <svg viewBox="0 0 360 224" role="img" aria-labelledby="energy-title energy-desc" xmlns="http://www.w3.org/2000/svg">
+      <title id="energy-title">遷移状態TS1までの自由エネルギー差</title>
+      <desc id="energy-desc">架空の例。AとBの和を0、会合体RCをマイナス12、TS1をプラス48とする。TS1との差はAとBの和から48、RCから60。単位はいずれもキロジュール毎モル。</desc>
+      <g fill="#26343d" font-size="13">
+        <text x="12" y="18">相対ギブズエネルギー / kJ mol⁻¹</text>
+        <path d="M95 166 L148 190 M212 190 L264 70" stroke="#8499a3" stroke-width="1.5" stroke-dasharray="4 3" fill="none"/>
+        <path d="M61 70 H296" stroke="#8499a3" stroke-dasharray="3 3"/>
+        <path d="M28 166 H95 M148 190 H212 M264 70 H328" fill="none" stroke="#26343d" stroke-width="3"/>
+        <g text-anchor="middle" font-weight="600">
+          <text x="61" y="186">A + B</text><text x="61" y="203">0</text>
+          <text x="180" y="211">RC (−12)</text>
+          <text x="296" y="58">TS1 (+48)</text>
+        </g>
+        <g fill="#126477">
+          <path d="M61 71 l-5 9 h4 v76 h-4 l5 9 5-9 h-4 V80 h4 Z"/>
+          <text x="72" y="124" font-weight="700" font-size="17">48</text>
+        </g>
+        <g fill="#934316">
+          <path d="M180 71 l-5 9 h4 v100 h-4 l5 9 5-9 h-4 V80 h4 Z"/>
+          <text x="191" y="136" font-weight="700" font-size="17">60</text>
+        </g>
+      </g>
+    </svg>
+    <figcaption>
+      <strong>図　基準を変えたときの自由エネルギー差（架空の例）</strong>
+      <p>A＋Bを基準にすると<br>48 − 0 = <b>48 kJ mol<sup>−1</sup></b></p>
+      <p>RCを基準にすると<br>48 − (−12) = <b>60 kJ mol<sup>−1</sup></b></p>
+      差の12 kJ mol<sup>−1</sup>は会合による安定化に相当する。温度と標準状態は各化学種でそろえている。
+    </figcaption>
+  </figure>
+  <p><strong>「障壁は60」とだけ書くと、図の48と食い違って見える。</strong>「会合体RCからTS1までの活性化自由エネルギーは60 kJ mol<sup>−1</sup>」と書けばよい。比較する論文が違う場合には、基準となる化学種のほか、温度や標準状態も確認する。</p>
 
-<p>謝辞の書き方の例：<br>
-The calculations in this study were performed by the Computational Science Research Center, Okazaki Common Research Facilities.<br>
-This research was supported by the Institute of Quantum Chemistry and Chemical Exploration (IQCE) Scholarship &quot;IQCE Fellowship&quot; and the Ambitious Doctoral Fellowship (Information and AI) of Hokkaido University.</p>
+  <h3>計算を再現するために何を残すか</h3>
+  <ol>
+    <li><strong>構造最適化、振動数計算、一点計算を分けて記す。</strong>最適化した構造を使って別の方法でエネルギーを求めた場合、どの段階でどの方法を使ったかを書く。プログラムの版、汎関数、元素ごとの基底関数と有効内殻ポテンシャル、分散補正、溶媒、積分格子などが確認できるようにする。</li>
+    <li><strong>電荷とスピン多重度を各構造に対応させる。</strong>特に遷移金属錯体では、同じ座標から異なる電子状態の計算を始められる。例えばXYZファイルだけを渡すなら、コメント行や別表に電荷と多重度を補う。</li>
+    <li><strong>自由エネルギーをどう組み立てたかを書く。</strong>例えば、手法Aで求めた構造と熱補正を使い、手法Bで一点計算を行ったとする。<i>G</i> ≈ <i>E</i><sub>B</sub> + (<i>G</i><sub>A</sub> − <i>E</i><sub>A</sub>) と近似したのなら、式と温度、標準状態を示す。<i>E</i> は各手法での電子エネルギーで、括弧内は<a href="https://www.faccts.de/docs/orca/6.1/manual/contents/structurereactivity/thermochemistry.html">ORCAの出力例</a>の <code>G-E(el)</code> に相当する。ゼロ点エネルギーを二重に加えないようにする。</li>
+    <li><strong>機械学習ポテンシャルを使った段階を明記する。</strong>例えば「UMAで配座を選別し、残った構造をDFTで再最適化した」なら、候補を残した基準も書く。<a href="https://facebookresearch.github.io/fairchem/">UMA</a>では、学習済みモデルの版に加えて、分子なら <code>omol</code>、無機材料なら <code>omat</code> など、推論時に選んだタスクも記録する。</li>
+    <li><strong>周期系ではモデルそのものを残す。</strong>格子ベクトル、原子座標、固定した原子、擬ポテンシャル、カットオフ、<i>k</i>点、占有数の扱いを記録する。表面ならスラブの層数、真空層の厚さ、吸着種の被覆率も添える。<a href="https://www.quantum-espresso.org/Doc/INPUT_PW.html">Quantum ESPRESSOの入力変数</a>と<a href="#surface-model">表面モデルのメモ</a>を参照。</li>
+  </ol>
 
-<p>よりよい英語論文の書き方（英文校正.netが提供するドキュメント）</p>
+  <h3>遷移状態と反応経路</h3>
+  <ol>
+    <li><strong>プログラムの正常終了と構造最適化の収束を別々に確認する。</strong><a href="https://www.faccts.de/docs/orca/6.1/manual/contents/structurereactivity/optimizations.html">ORCAのマニュアル</a>によると、最適化が未収束でも <code>ORCA TERMINATED NORMALLY</code> と表示されることがある。ログを一括で処理するときにも、<code>THE OPTIMIZATION HAS CONVERGED</code> など最適化自体の判定を読む。</li>
+    <li><strong>虚振動の数と、対応する原子の動きを確認する。</strong>孤立分子の拘束のない最適化では、極小点で虚振動が0本、一次の鞍点で1本が目安になる。例えば水素移動のつもりで求めた構造で、唯一の虚振動がメチル基の回転なら、目的の遷移状態かどうかを再検討する。小さな虚振動が残るときは<a href="https://www.faccts.de/docs/orca/6.1/tutorials/prop/freq.html">最適化の収束条件や積分格子</a>も確認する。</li>
+    <li><strong>経路上の候補構造と、確認した遷移状態を区別する。</strong>NEB法で得た経路上の最高エネルギー点を初期構造にした場合、遷移状態の最適化や振動解析をどこまで行ったかを明記する。</li>
+    <li><strong>どの構造に至るかを調べる。</strong>接続先を確かめるには、遷移状態から両方向に<a href="https://www.faccts.de/docs/orca/6.1/tutorials/react/irc.html">固有反応座標（IRC）</a>をたどり、必要に応じて両端を再最適化する。計算が途中で止まった場合は、最後に得た点と確認済みの極小点を区別する。</li>
+  </ol>
 
-<p>（再掲）「伝わるデザイン」（千葉大の高橋佑磨先生によるウェブサイト；高校生向けの「高校生のための研究発表の手引き」も参考に）</p>
+  <h3>補足資料（Supporting Information、SI）</h3>
+  <p><a href="https://www.rsc.org/publishing/publish-with-us/publish-a-journal-article/experimental-reporting">英国王立化学会（RSC）の計算結果の報告指針</a>では、量子化学計算で求めた各停留点の座標、エネルギー、虚振動の数を挙げている。相対値を報告する場合は、出力ファイルから得た絶対値も示すよう求めている。</p>
+  <ol>
+    <li><strong>本文の図、SIの表、座標ファイルで同じ構造名を使う。</strong>図3の <code>TS1</code> を表S2の <code>TS1</code>、座標の <code>TS1.xyz</code> と対応させる。計算時のファイル名が <code>ts_retry_04</code> でも、読者にその経緯は分からない。</li>
+    <li><strong>表を使って図の数字を一つ再計算する。</strong>図の丸めた相対値から差を取ると、元データから求めた値と末尾がずれることがある。十分な桁数を残した全エネルギーで引き算をし、単位換算後に丸める。</li>
+    <li><strong>座標はコピーして使える形で渡す。</strong>画像だけでは再計算に使いにくい。座標の単位と原子の順番を確認し、出力したファイルを<a href="/molecule-visualizer/">分子モデリングツール</a>などで開いて、図と見比べる。経路探索については<a href="#grrm">GRRM関連の資料</a>も参照。</li>
+  </ol>
+  <p class="note-links"><a href="#note-index">目次に戻る</a><a href="#submission-review">次へ　投稿・査読・校正</a></p>
+</section>
 
-<p>（再掲）ICReDDスキルアップ講演会「きれいに見えるプレゼンファイルの作り方」（北海道大の伊藤肇先生のプレゼン指南書；研究室内での共有を推奨）</p>
+<section id="submission-review" class="research">
+  <h2>【論文の投稿・査読・校正】</h2>
+  <p>投稿規定は雑誌によって違う。ここでは<a href="https://researcher-resources.acs.org/publish/author_guidelines?coden=jctcce">米国化学会の <i>Journal of Chemical Theory and Computation</i>（JCTC）の投稿規定</a>とRSCの規定を例にする。実際に投稿するときは、送り先の最新版を確認する。</p>
+  <h3>原稿と一緒に何を提出するか</h3>
+  <ol>
+    <li><strong>先行発表の扱いを確認する。</strong>同じ内容の原稿を複数誌に同時に投稿しない（<a href="https://www.rsc.org/publishing/journals/processes-and-policies/author-responsibilities">RSCの著者向け規定</a>）。JCTCでは投稿前に初稿をChemRxivなどに掲載できるが、掲載した旨をカバーレターに記し、必要に応じて変更点も説明する。</li>
+    <li><strong>カバーレターには編集者が判断する材料を書く。</strong>どんな問いに答えたか、先行研究と何が違うか、その雑誌の読者にどう関係するかを短く書く。著者情報や原稿種別など、指定された項目も忘れずに。</li>
+    <li><strong>公開用と査読用のファイルを分ける。</strong>JCTCではSIを原稿と同時に提出し、公開する各ファイルの内容と形式を本文にも記載する。例えば「表S1–S4」だけでは中身が分からないので、「最適化構造の座標、全エネルギー、虚振動数（PDF）」のように書く。</li>
+    <li><strong>データの入手先を具体的に書く。</strong><a href="https://www.rsc.org/publishing/publish-with-us/publish-a-journal-article/data-sharing">RSCのデータ共有方針</a>では、データの利用方法を示す文（Data availability statement）を求めている。座標はSI、入力ファイルはリポジトリという場合には、それぞれの場所が分かるようにする。</li>
+    <li><strong>匿名査読の方式と申告事項を確認する。</strong>著者情報を伏せる方式なら、PDFのプロパティやSI、共有先の表示名も点検する。利益相反や生成AIの使用については投稿先の指示に従う。例えばJCTCは文章・画像生成へのAI利用について、いつ、どのように使ったかを謝辞に記すよう求めている。</li>
+  </ol>
 
-<p>connected papers（論文間のリンク関係をグラフ化するオンラインアプリ）<br>
-論文の引用・被引用のリンクを辿る際に非常に重宝する。検索はDOIを入れるだけで可能。ただし引用・被引用の件数には限りがある（リンクのある全論文を含むネットワーク化はされない模様）。</p>
+  <h3 id="writing-acknowledgements">研究費と計算機利用の謝辞</h3>
+  <ol>
+    <li><strong>研究費の番号は採択通知と突き合わせる。</strong>科研費なら、交付元が文部科学省か日本学術振興会かによって英文表記が異なる。<a href="https://www.jsps.go.jp/j-grantsinaid/16_rule/syaji.html">日本学術振興会の記載例</a>で、交付元とJPから始まる課題番号を確認する。</li>
+    <li><strong>計算機の利用課題番号は研究費の番号と別に調べる。</strong>例えば岡崎共通研究施設の計算科学研究センターを利用した場合、<a href="https://www.ims.ac.jp/guide/shaji.html">分子科学研究所の「謝辞記載のお願い」</a>の「計算科学研究センター」欄に英文例と年度別の番号の書き方がある。</li>
+    <li><strong>個人への支援は対象者が分かるようにする。</strong>例えばIQCE Fellowshipや北海道大学のAmbitious Doctoral Fellowship（情報・AI）など、複数の制度から支援を受けた場合は、各制度の正式名称と指定の文言を確認する。</li>
+  </ol>
 
-<p>論文執筆にあたっては参考文献として多くの論文を蓄積することになるが、その管理･把握は一苦労である。そこで便利なのがmendeley（メンデレー）というオンラインアプリである。論文をPDF形式でアップロード・登録し、文献情報を整理することができる。ユーザーが独自にタグ付けしたりメモを残したりする機能もあり、電子データとして論文を管理する際には第1選択となるアプリと言える。詳細な使用方法については公式ドキュメントや関連ウェブサイト等を当たって頂きたい。</p>
+  <h3>査読コメントへの回答と著者校正</h3>
+  <ol>
+    <li><strong>編集者の判定通知から読む。</strong>改訂期限、必須の修正、変更履歴付き原稿の要否を拾う。追加計算に時間がかかりそうなら、期限を過ぎる前に担当編集者に相談する。</li>
+    <li><strong>一つの指摘に一つずつ答える。</strong>指摘を番号順に並べ、回答、根拠、改訂稿のページ・行・図表番号を対応させる。追加計算を見送る場合も理由を説明し、手持ちの結果でどこまで言えるかを明確にする。</li>
+    <li><strong>改訂稿の図を差し替えたら、SIと回答書も見直す。</strong>例えば遷移状態を一つ追加してTS2がTS3に変わったら、座標ファイル名、図のキャプション、査読者に伝えた表番号までたどって確認する。</li>
+  </ol>
+  <div class="example">
+    <strong>回答例（<a href="#barrier-example">先ほどの図</a>についての架空のやり取り）</strong>
+    <p>査読者「本文では60 kJ mol<sup>−1</sup>ですが、図3のTS1は48 kJ mol<sup>−1</sup>です。どちらが正しいのですか？」</p>
+    <p lang="en">The two values use different reference states. TS1 lies 48 kJ mol<sup>−1</sup> above the separated reactants and 60 kJ mol<sup>−1</sup> above the reactant complex (RC). We now specify the reference state in the text (page 5, lines 8–10) and in the caption of Figure 3.</p>
+  </div>
+  <p><strong>採択後は、組版で変わりやすい箇所を確認する。</strong>著者名、所属、謝辞、図の順番に加え、負号、電荷の上付き、化学式の下付き、ギリシャ文字を元の原稿と見比べる。公開後にプレプリントから出版版へリンクする場合は、論文のDOIを使う。</p>
+  <p class="note-links"><a href="#submission-check">投稿前の確認へ</a><a href="#conference-planning">次へ　学会の申込と出張</a></p>
+</section>
 
-<p>Booking.com（滞在先予約サイト）</p>
+<section id="conference-planning" class="research">
+  <h2>【学会の申込から出張まで】</h2>
+  <h3>締切を取り違えないために</h3>
+  <ol>
+    <li><strong>講演申込、予稿提出、参加登録の締切を別々にカレンダーに入れる。</strong>例えば<a href="https://www.chemistry.or.jp/event/doc/CCI78-10_p743-751.pdf">日本化学会第106春季年会の案内（2026年、PDF）</a>では、講演申込の締切が前年11月、予稿提出が1月、早期参加登録が2月だった。発表を申し込んだつもりで参加登録を忘れると困る。</li>
+    <li><strong>日時はタイムゾーンごと記録する。</strong>例えば12月1日23:59 <a href="https://www.ieee802.org/16/aoe.html">AoE（Anywhere on Earth）</a>は、日本時間で12月2日20:59。開催地の現地時刻が締切なら、開催地のその日の時差で換算する。</li>
+    <li><strong>演題登録の前に、発表者と共著者を確認する。</strong>会員資格や発表件数、申込後の著者変更に制限がある場合がある。プログラムで <abbr title="To be announced">TBA</abbr> とある項目は後日発表（<span lang="en">to be announced</span>）なので、確定後に再確認する。</li>
+  </ol>
 
-<p>ホテル等の宿泊施設の予約はこのサイトを通じて行うのが簡単。勿論、他のサイトを経由して予約しても良い。国や自治体のキャンペーンや株主優待、社員の家族割引などで安くなる場合もあるので、適宜利用する（当然だが研究機関から補填されるのは実費のみ）。</p>
+  <h3>航空券・宿泊・精算</h3>
+  <ol>
+    <li><strong>予約前に、旅費の担当者に確認する。</strong>例えば後泊を含めて予約してから、発表当日の最終便で帰れることが分かったら、後泊分を支給してもらえるだろうか。所属先の規程と事前申請の要否を調べ、日程が未確定なら変更・取消条件も見ておく。</li>
+    <li><strong>往復の交通手段と宿を一緒に考える。</strong><a href="https://www.booking.com/">Booking.com</a>や宿の公式サイトで候補を絞ったら、朝のセッションに間に合うか、最終日の荷物をどこに預けるかまで確認する。海外なら旅券の残存有効期間や渡航先・乗継地の入国条件も早めに調べる。</li>
+    <li><strong>予約した時点から記録を残す。</strong>参加登録の控え、航空券の旅程、領収書、搭乗を証明する書類を出張ごとにまとめる。現地通貨は空港からの移動に必要な額を先に調べておくと、帰国時に余らせずに済む。</li>
+  </ol>
+  <p class="note-links"><a href="#note-index">目次に戻る</a><a href="#presentation">次へ　口頭・ポスター発表</a></p>
+</section>
 
-<p>学会発表することが決定した際は最低限、ホテル・航空機（行き／帰り）を予約しておけばOK。海外で発表する場合は前もって（遅くとも1か月以上前には）パスポートの発行を済ませておくこと。</p>
+<section id="presentation" class="research">
+  <h2>【口頭発表・ポスター発表の準備】</h2>
+  <h3>発表資料の作り方</h3>
+  <ol>
+    <li><strong>スライド1枚につき、伝えたいことを一つ決める。</strong>例えば「計算結果」と題したエネルギー図が何枚も続くと、聞き手はどこを見比べればよいか迷う。「会合体からの障壁は経路Aの方が低い」と書けば、比較すべき箇所が分かる。</li>
+    <li><strong>図だけを見ても比較条件が分かるようにする。</strong>縦軸の量と単位、エネルギーの基準、構造名を図中かキャプションに入れる。負号には「−」（U+2212）を使う。強調色は2色程度に絞り、線種や記号でも見分けられるようにする。</li>
+    <li><strong>後ろの席から読めるか試す。</strong>本文を大きくしても、論文から貼った図の目盛りや凡例だけ小さいことがある。発表用に作り直し、実際に投影して確認する。各スライドに番号を振っておくと、質疑で「7枚目に戻ってください」と頼みやすい。</li>
+    <li><strong>借りた図と自分の結果を区別する。</strong>引用元は図の近くに示し、ACSやRSCなどの書式にそろえる。図を加工した場合は、どこを変更したかも分かるようにする。</li>
+  </ol>
+  <p>作例は<a href="https://tsutawarudesign.com/">「伝わるデザイン」</a>と<a href="https://student.tsutawarudesign.com/">「高校生のための研究発表の手引き」</a>が参考になる。研究室で資料を閲覧できる方には、北海道大学の伊藤肇先生によるICReDDスキルアップ講演会「きれいに見えるプレゼンファイルの作り方」もおすすめ。</p>
 
-<p>海外出張の場合、現地通貨との両替は空港だとレートが悪いことが多い。着いた矢先に空港で全額換金してしまうのではなく、交通費などの必要分以外は市中の両替所で適宜両替すると良い。最近はクレジットカード決済が多くの店舗で利用できるため、用心のために多めに換金したとしても余らせてしまうことが多い。</p>
+  <h3>口頭発表と質疑応答</h3>
+  <ol>
+    <li><strong>発表時間と質疑時間を分けて練習する。</strong>「持ち時間15分」が発表12分＋質疑3分なら、発表だけで15分使うわけにはいかない。時間が押したときに省く説明も決めておく。</li>
+    <li><strong>動画と変換器は会場で試す。</strong>振動モードやIRCの動画が再生できない場合に備え、特徴的な構造を並べた静止画とPDFも用意する。自分はSurface Pro 4で発表した際に、Mini DisplayPortからHDMIに変換するケーブルを持参した。宿で外部モニターを使いたいときも、HDMIケーブルがあると便利。</li>
+    <li><strong>セッションの前に進行を確認する。</strong>発表者受付や接続テストを済ませ、座長に挨拶する際に、名前の読み方や予鈴のタイミングを確認しておく。前の発表が終わってから接続する方式なら、すぐに移動できる席に座る。</li>
+    <li><strong>質問の前提を確かめてから答える。</strong>「溶媒効果は入れていますか」と聞かれたら、「一点計算では取り入れました。構造最適化は気相で行いました」のように、どの計算に入れたかまで答える。試していない条件については、その旨を伝える。</li>
+  </ol>
 
-<p>（国内学会でも共通）紙ポスターは筒状にしてポスターホルダーに入れて現地まで運ぶ。荷物のサイズ（長さ）が大きくなるため、空港での受取場所が手荷物と異なり受け渡しに時間が掛かることがある。乗り継ぎの所要時間は多めに確保しておくのが吉（特にアメリカ経由の場合）。<br>
-布ポスターは折り畳んで運べるので便利（折り目は付いてしまうが）。紙ポスターでも折り畳めないことはないが、布ポスターよりも傷みが目立つので気になる人は布でするのが良いだろう。あるいは見た目は簡素だが、A4×16枚でスライド風の形式で発表する人もいる（ただし学会の属性や審査員の趣味によっては悪印象を与えるかもしれない）。<br>
-個人的にはポスターは布で持っていくのがラクで良いと思う。</p>
+  <h3>ポスターの印刷と持ち運び</h3>
+  <ol>
+    <li><strong>掲示板の寸法と向きを先に調べる。</strong>演題番号の位置や掲示に使える範囲も確認する。図の一部を原寸で試し刷りすると、構造式の細い結合や原子ラベルがつぶれていないか分かる。</li>
+    <li><strong>紙か布かは移動経路も考えて決める。</strong>紙は筒に入れると長くなり、空港で通常の手荷物と受取場所が異なることがある。乗り継ぎには余裕を持たせたい。布は折り目が付くものの、折り畳んで運べる。個人的には布で持っていくのがラクでよいと思う。</li>
+    <li><strong>最初の一言と詳しい説明を分けて用意する。</strong>「反応物のどこをゼロに取るかで、同じ図から二つの障壁が読めます」と切り出し、相手の関心に合わせて構造や計算条件を説明する。議論で教わった論文や試すべき計算はその場でメモしておく。</li>
+  </ol>
+  <p class="note-links"><a href="#note-index">目次に戻る</a><a href="#presentation-check">発表前の確認へ</a></p>
+</section>
 
-<p>航空券やホテル予約完了画面など、支出の確認できる書類や領収書は、PDFあるいは印刷体で保管しておくこと。基本的に交通費は既定の額（バス・JR乗車券代などを合算した上での考えられる限り最低の金額）しか支払われないが、公共交通機関の領収書なども一応保管しておくと良い。研究室が旅費を支給してくれる場合や、自分の予算を持っている場合に経費として支出できる根拠になる。</p>
-
-<p>基本的に航空券とホテルの予約は早めに済ませるのが良いが、学会の日程が確定する前に予約する場合は少し注意。例えば「余裕を持たせて後泊を含めて予約したが、後日公開された学会日程を確認すると学会終了後でも帰りの便の飛行機に間に合うことが分かった」などというケースが発生することがある。このような場合はあらかじめ、航空券をスーパーバリューで手配する（あるいは格安航空会社でチケットを取る）、ホテル代を（朝食を抜くなどして）5000～6000円程度と比較的安く抑える、といった工夫をしておき、出張費を安く収めるための合理的な理由を用意しておく。秘書さんとのコミュニケーションも重要。<br>
-※北海道大学の場合、東京圏の宿泊費（日当）の目安は9000～10000円、それ以外の都市では8000円程度の上限が設定されているようです。</p>
-
-<p>口頭発表の場合は念のため、自分のPCに合ったディスプレイ出力用のケーブルor変換器を用意しておくと良い。多くの場合VGAかHDMIかDVIのいずれかが接続できれば問題は無いので、特殊なノートPCでもない限り本番で特に困ることは無いだろう。<br>
-（自分はMini DisplayPortをHDMI(メス)に変換するケーブルを持参してsurface pro4で口頭発表したことがある）</p>
-
-<p>宿泊施設でのデスクワークが必要になりそうなら、備え付けのモニタでデュアルディスプレイにできるようHDMIケーブルを持参すると良い（PCを持参する場合）。</p>
-
-<p>学会プログラムに &quot;TBA&quot; とあるのは &quot;To be announced&quot;（後日発表；決定次第追って通知する）の略。</p>
-</div>
+<section id="research-checklist" class="research">
+  <h2>【投稿前・発表前のチェックリスト】</h2>
+  <div class="check-tools">
+    <p>該当する項目を確認したらチェック。チェック結果はサイトには保存されません。</p>
+    <button type="button" id="print-checks" hidden>チェックリストだけ印刷</button>
+  </div>
+  <div class="check-grid">
+    <form id="submission-check" aria-labelledby="submission-label" autocomplete="off">
+      <h3 id="submission-label">論文の投稿前 <output aria-label="投稿前の確認済み項目数"></output></h3>
+      <label><input type="checkbox">投稿規定で原稿種別、分量、必須の節、必要書類を確認した。</label>
+      <label><input type="checkbox">全著者が投稿版を確認し、著者順・所属・責任著者に合意した。</label>
+      <label><input type="checkbox">プレプリントや先行発表の扱い、匿名化、利益相反、AI利用の申告を確認した。</label>
+      <label><input type="checkbox">計算手法、ソフトの版、電荷・多重度、溶媒、温度、標準状態を明記した。</label>
+      <label><input type="checkbox">構造名と座標、虚振動、経路の接続先を照合し、表から図の値を再計算できた。</label>
+      <label><input type="checkbox">引用文献、DOI、謝辞、研究費と計算機の課題番号を照合した。</label>
+      <label><input type="checkbox">カバーレター、公開用・査読用の補足資料、データの入手先を確認した。</label>
+      <label><input type="checkbox">投稿画面で生成されたPDFを開き、図表、数式、文字化け、添付漏れを確認した。</label>
+      <div class="check-actions"><a href="#submission-review">投稿の手順</a><button type="reset">投稿前のチェックを外す</button></div>
+    </form>
+    <form id="presentation-check" aria-labelledby="presentation-label" autocomplete="off">
+      <h3 id="presentation-label">学会の発表前 <output aria-label="発表前の確認済み項目数"></output></h3>
+      <label><input type="checkbox">講演申込、予稿提出、参加登録、参加費の支払いを済ませた。</label>
+      <label><input type="checkbox">確定版のプログラムで日時、会場、発表形式、演題番号を確認した。</label>
+      <label><input type="checkbox">出張手続き、交通・宿泊、渡航書類、精算に必要な書類を確認した。</label>
+      <label><input type="checkbox">発表資料の共著者名、所属、引用元、謝辞、公開できる範囲を確認した。</label>
+      <label><input type="checkbox">図中の文字、単位、エネルギーの基準、配色を発表時の大きさで確認した。</label>
+      <label><input type="checkbox">口頭発表では質疑を除いた持ち時間で練習し、接続方法と動画の再生を確認した。</label>
+      <label><input type="checkbox">ポスター発表では掲示寸法、印刷、運搬、掲示時間、説明に立つ時間を確認した。</label>
+      <label><input type="checkbox">発表資料のPDFと予備データを、ネットにつながらない場所でも開けるようにした。</label>
+      <div class="check-actions"><a href="#presentation">資料の作り方</a><button type="reset">発表前のチェックを外す</button></div>
+    </form>
+  </div>
+  <p class="note-links"><a href="#note-index">ページの目次に戻る</a></p>
 </section>
 
 <section id="doctoral-course">
