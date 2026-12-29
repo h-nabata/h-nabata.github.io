@@ -129,29 +129,7 @@
     return {rows, type, alignment};
   }
 
-  const escape = x => x.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-  const mdCell = x => escape(x).replace(/[\\|]/g, '\\$&').replaceAll('\n','<br>');
-  function displayWidth(x) {
-    let n = 0;
-    for (const c of x) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\uff01-\uff60\u{1f300}-\u{1faff}\u{20000}-\u{3ffff}]/u.test(c) ? 2 : 1;
-    return n;
-  }
-  function markdown(rows, positions) {
-    const cells = rows.map(row => row.map(mdCell));
-    if (!header.checked) cells.unshift(positions.map((_,j) => '列' + (j+1)));
-    const markers = positions.map(p => ({left:':---', right:'---:', center:':---:', normal:'---'})[p]);
-    cells.splice(1,0,markers);
-    if ($('pad').checked) {
-      const widths = markers.map(displayWidth);
-      for (const row of cells) row.forEach((x,j) => { widths[j] = Math.max(widths[j],displayWidth(x)); });
-      if (widths.reduce((a,b) => a+b,0)*cells.length > 8000000) throw Error("桁揃え後の表が大きすぎます。桁揃えを解除してください。");
-      for (const row of cells) row.forEach((x,j) => {
-        const n = widths[j]-displayWidth(x);
-        row[j] = row === markers ? x.replace('-', '-'.repeat(n+1)) : x + ' '.repeat(n);
-      });
-    }
-    return cells.map(row => '| ' + row.join(' | ') + ' |').join('\n');
-  }
+  const {escape} = MTFormat;
   function latex(rows, positions) {
     const special = {'\\':'\\textbackslash{}','~':'\\textasciitilde{}','^':'\\textasciicircum{}','\n':' '};
     const cell = x => x.replace(/[\\~^\n&%$#_{}]/g, c => special[c] || '\\'+c);
@@ -161,7 +139,7 @@
       '\\hline','\\end{tabular}'].join('\n');
   }
   function serialize(rows, type, positions) {
-    if (type === 'md') return markdown(rows,positions);
+    if (type === 'md') return MTFormat.markdown(rows,positions,header.checked,$('pad').checked);
     if (type === 'tex') return latex(rows,positions);
     if (type === 'json') return JSON.stringify(rows,null,2);
     if (type === 'html') return '<table>\n' + rows.map((row,i) => {
@@ -171,38 +149,52 @@
         return '<'+tag+attr+'>'+escape(x).replaceAll('\n','<br>')+'</'+tag+'>';
       }).join('')+'</tr>';
     }).join('\n') + '\n</table>';
-    const sep = type === 'csv' ? ',' : '\t';
-    return rows.map(row => row.map(x => x.includes(sep) || /["\r\n]/.test(x)
-      ? '"' + x.replaceAll('"','""') + '"' : x).join(sep)).join('\r\n');
+    return MTFormat.delimited(rows,type);
   }
 
   let rows = [], type = '', choices = [], history = [], version = 0;
-  const positions = () => choices.map((choice,j) => {
-    if (choice !== 'numeric') return choice;
-    const values = rows.slice(+header.checked).map(row => row[j].trim()).filter(Boolean);
-    return values.length && values.every(x => /^[+-]?(?:\d+(?:,\d{3})*(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(x)) ? 'right' : 'normal';
-  });
-  function output() {
+  const positions = () => MTFormat.positions(rows,choices,header.checked);
+  // Keep the complete data for downloads and clipboard operations, while avoiding
+  // layout of very large textareas until the user requests the full document.
+  const full = new Map();
+  function showText(area,text) {
+    const button = $(area.id+'More');
+    button.hidden = text.length <= 100000;
+    if (button.hidden) full.delete(area);
+    else full.set(area,text);
+    area.readOnly = area === result || !button.hidden;
+    area.value = button.hidden ? text : text.slice(0,12000)+'\n…';
+  }
+  const whole = area => full.get(area) ?? area.value;
+  function expand(area) {
+    if (!full.has(area)) return;
+    area.value = full.get(area);
+    full.delete(area);
+    area.readOnly = area === result;
+    $(area.id+'More').hidden = true;
+  }
+  for (const area of [raw,result]) $(area.id+'More').onclick = () => expand(area);
+  function output(prepared) {
     $('notice').textContent = '';
     $('msg').textContent = '';
     $('padLabel').hidden = dest.value !== 'md';
-    try { result.value = rows.length ? serialize(rows,dest.value,positions()) : ''; }
-    catch (err) { result.value = ''; $('msg').textContent = err.message; }
+    try { showText(result,prepared ?? (rows.length ? serialize(rows,dest.value,positions()) : '')); }
+    catch (err) { showText(result,''); $('msg').textContent = err.message; }
     $('copy').disabled = $('save').disabled = !result.value;
     $('swap').disabled = !result.value || dest.value === 'tex';
-    $('transpose').disabled = !rows.length;
+    $('exportBook').disabled = $('transpose').disabled = !rows.length;
     $('undo').disabled = !history.length;
   }
   function remember() {
-    history.push({text:raw.value, source:src.value, target:dest.value, choices:[...choices], head:header.checked});
-    if (history.length > 10) history.shift();
+    history.push({text:whole(raw), source:src.value, target:dest.value, choices:[...choices], head:header.checked});
+    while (history.length > 10 || history.reduce((n,x) => n+x.text.length,0)>6000000) history.shift();
   }
-  function sync() {
+  function sync(prepared) {
     version++;
-    raw.value = serialize(rows,'tsv');
+    showText(raw,prepared?.text ?? serialize(rows,'tsv'));
     src.value = type = 'tsv';
     $('size').textContent = formats[type]+' · '+rows.length+'行 × '+choices.length+'列';
-    output();
+    output(prepared?.markdown);
   }
   function preview() {
     grid.replaceChildren();
@@ -210,7 +202,7 @@
     $('hint').textContent = '表を入力すると、ここでセルの内容や列ごとの配置を変更できます。';
     if (!rows.length) return;
     $('size').textContent = formats[type]+' · '+rows.length+'行 × '+choices.length+'列';
-    const n = Math.min(choices.length, 50), m = Math.min(rows.length, 100);
+    const n = Math.min(choices.length, 50), m = Math.min(rows.length, 100, Math.floor(1200/n));
     $('hint').textContent = (n < choices.length || m < rows.length ?
       '先頭'+m+'行 × '+n+'列を表示中。出力には表全体が含まれます。' : '') +
       'セルをクリックして編集できます。Enterで確定、Escで取り消し。';
@@ -263,7 +255,7 @@
     version++;
     rows = [];
     let error;
-    const text = raw.value.replace(/^\uFEFF/,'').replace(/\n$/,'');
+    const text = whole(raw).replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'').replace(/\n$/,'');
     if (text) try {
       if (text.length > 2000000) throw Error('入力を200万文字以内に分けてください。');
       const data = parse(text);
@@ -279,7 +271,7 @@
   raw.oninput = () => { history = []; refresh(); };
   let exitTab = false;
   raw.onkeydown = e => {
-    if (e.key === 'Tab' && !e.shiftKey && !exitTab && !e.ctrlKey) {
+    if (!raw.readOnly && e.key === 'Tab' && !e.shiftKey && !exitTab && !e.ctrlKey) {
       e.preventDefault();
       raw.setRangeText('\t',raw.selectionStart,raw.selectionEnd,'end');
       raw.oninput();
@@ -300,7 +292,7 @@
   };
   $('undo').onclick = () => {
     const prev = history.pop();
-    raw.value = prev.text;
+    showText(raw,prev.text);
     src.value = prev.source;
     dest.value = prev.target;
     header.checked = prev.head;
@@ -308,7 +300,7 @@
   };
   $('swap').onclick = () => {
     remember();
-    raw.value = result.value;
+    showText(raw,whole(result));
     src.value = dest.value;
     dest.value = type === 'sql' || type === src.value ? (src.value === 'md' ? 'tsv' : 'md') : type;
     if (src.value === 'md') header.checked = true;
@@ -316,7 +308,7 @@
   };
   function replace(text,format = 'auto') {
     remember();
-    raw.value = text;
+    showText(raw,text);
     src.value = format;
     align.value = 'normal';
     header.checked = true;
@@ -327,13 +319,134 @@
     align.value = 'numeric';
     align.onchange();
   };
+  raw.addEventListener('paste',e => {
+    if (pending || !full.has(raw)) return;
+    e.preventDefault();
+    replace(e.clipboardData.getData('text/plain'));
+  });
   $('clear').onclick = () => { replace(''); raw.focus(); };
+  let worker, pending, timeout;
+  const pair = document.querySelector('.mt .pair');
+  function busy(active) {
+    $('progressBox').hidden = !active;
+    for (const node of [pair,$('book'),grid.closest('section')]) node.inert = active;
+    pair.classList.toggle('busy',active);
+  }
+  function finish(data) {
+    clearTimeout(timeout);
+    const current = pending;
+    pending = null;
+    busy(false);
+    if (data.error) current?.reject(new Error(data.error));
+    else current?.resolve(data);
+  }
+  function closeBook(reason) {
+    worker?.terminate();
+    worker = null;
+    $('book').hidden = true;
+    $('sheet').replaceChildren();
+    $('filename').textContent = $('report').textContent = '';
+    if (pending) finish({error:reason || '処理を中止し、ブックを閉じました。'});
+  }
+  function run(message,label) {
+    return new Promise((resolve,reject) => {
+      if (pending) return reject(new Error('処理中です。'));
+      if (!worker) {
+        worker = new Worker('/assets/mt-workbook.js');
+        worker.onmessage = ({data}) => {
+          if (data.progress) $('progress').textContent = data.progress;
+          else finish(data);
+        };
+        worker.onerror = () => closeBook('表計算機能を読み込めません。再読み込みしてください。');
+      }
+      $('progress').textContent = label;
+      $('msg').textContent = $('notice').textContent = '';
+      busy(true);
+      pending = {resolve,reject};
+      timeout = setTimeout(() => closeBook('処理が60秒を超えたため中止しました。'),60000);
+      try { worker.postMessage(message,message.file ? [message.file] : []); }
+      catch (err) { finish({error:err.message}); }
+    });
+  }
+  function settings() {
+    return {range:$('range').value.trim(),target:dest.value,mode:$('mode').value,repeat:$('merge').value === 'repeat',
+      trimRows:$('trimRows').checked,trimCols:$('trimCols').checked,header:header.checked,
+      pad:$('pad').checked,align:align.value === 'mixed' ? 'normal' : align.value};
+  }
+  function warnings(data) {
+    return data.missing ? '（保存済みの値がないため数式を表示したセル：'+data.missing+'）' : '';
+  }
+  async function applySheet() {
+    const index = $('sheet').selectedIndex;
+    const info = $('sheet').selectedOptions[0].textContent;
+    const data = await run({action:'extract',index,options:settings()},'表を取り込んでいます…');
+    const text = data.text;
+    if (text.length>2000000) throw Error('取り込み範囲を小さくしてください。');
+    remember();
+    rows = data.rows;
+    align.value = 'normal';
+    choices = Array(rows[0].length).fill('normal');
+    sync(data);
+    preview();
+    $('report').textContent = '取込済み：'+info+warnings(data);
+  }
+  async function openBook(file,request) {
+    if (file.size > 20000000) throw Error('表計算ファイルは20 MBまでです。');
+    const bytes = await file.arrayBuffer();
+    if (request !== version) return;
+    closeBook();
+    const {sheets} = await run({action:'open',file:bytes},'ブックを読み込んでいます…');
+    $('filename').textContent = file.name;
+    $('range').value = '';
+    sheets.forEach(({name,ref},i) => $('sheet').add(new Option(name+' · '+(ref || '空'),i)));
+    $('book').hidden = false;
+    await applySheet();
+  }
+  function download(blob,filename) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),30000);
+  }
+  const reportError = err => { $('msg').textContent = err.message; };
+  $('cancel').onclick = $('closeBook').onclick = () => closeBook();
+  $('apply').onclick = () => applySheet().catch(reportError);
+  $('range').onkeydown = e => { if (e.key === 'Enter') $('apply').click(); };
+  $('batch').onclick = async () => {
+    try {
+      const data = await run({action:'batch',options:settings()},'一括変換中…');
+      download(new Blob([data.buffer],{type:'text/markdown;charset=utf-8'}),'sheets.md');
+      $('report').textContent = data.count+'シートを保存しました'+warnings(data);
+    } catch (e) { reportError(e); }
+  };
+  $('exportBook').onclick = async () => {
+    const kind = $('kind').value;
+    try {
+      const data = await run({action:'write',kind,rows},'表を保存しています…');
+      download(new Blob([data.buffer],{type:'application/octet-stream'}),'table.'+kind);
+      $('notice').textContent = '表を保存しました';
+    } catch (e) { reportError(e); }
+  };
+  document.querySelector('.mt').addEventListener('dragover', e => {
+    if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+  });
+  document.querySelector('.mt').addEventListener('drop', e => {
+    if (!e.dataTransfer.files.length || e.defaultPrevented) return;
+    e.preventDefault();
+    if (!pending) read(e.dataTransfer.files[0]);
+  });
+
   async function read(file) {
-    if (!file) return;
+    if (!file || pending) return;
     const request = ++version;
     try {
-      if (file.size > 5000000 || /\.(xlsx?|ods)$/i.test(file.name))
-        throw Error('5 MB以内のテキストファイルを選んでください。Excelはセル範囲を貼り付けてください。');
+      if (/\.(xlsx?|xlsm|xlsb|ods|numbers)$/i.test(file.name)) {
+        await openBook(file,request);
+        return;
+      }
+      if (file.size > 5000000)
+        throw Error('5 MB以内のテキストファイルを選んでください。');
       const bytes = await file.arrayBuffer();
       if (request !== version) return;
       let text;
@@ -341,6 +454,7 @@
       catch { text = new TextDecoder('shift_jis').decode(bytes); }
       if (text.includes('\0')) throw Error('テキストファイルを選んでください。');
       const ext = file.name.split('.').pop().toLowerCase();
+      closeBook();
       replace(text, ['csv','tsv','md','json','html'].includes(ext) ? ext : 'auto');
     } catch (e) { $('msg').textContent = e.message; }
   }
@@ -351,20 +465,17 @@
   raw.ondrop = e => {
     e.preventDefault();
     raw.ondragleave();
+    if (pending) return;
     if (e.dataTransfer.files.length) read(e.dataTransfer.files[0]);
     else replace(e.dataTransfer.getData('text/plain'));
   };
   $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(result.value); $('notice').textContent = 'コピーしました'; }
-    catch { result.select(); $('notice').textContent = 'Ctrl/Cmd+Cでコピー'; }
+    try { await navigator.clipboard.writeText(whole(result)); $('notice').textContent = 'コピーしました'; }
+    catch { expand(result); result.select(); $('notice').textContent = 'Ctrl/Cmd+Cでコピー'; }
   };
   $('save').onclick = () => {
     const bom = ['csv','tsv'].includes(dest.value) ? '\uFEFF' : '';
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([bom,result.value],{type:'text/plain;charset=utf-8'}));
-    link.download = 'table.' + dest.value;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    download(new Blob([bom,whole(result)],{type:'text/plain;charset=utf-8'}),'table.'+dest.value);
   };
   refresh();
 })();

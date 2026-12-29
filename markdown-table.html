@@ -2,7 +2,7 @@
 layout: local-tool
 table_converter: true
 title: Markdown表変換
-description: Excel・CSV・TSV・HTML・JSON・SQLの結果をMarkdown表に変換。セル編集、列の配置、逆変換、LaTeX出力に対応します。
+description: Excel（.xlsx・.xls・.xlsm・.xlsb）・Numbers・ODS・CSV・TSV・HTML・JSON・SQLの結果をMarkdown表に変換。セル編集、列の配置、逆変換、LaTeX出力に対応します。
 permalink: /markdown-table.html
 ---
 <main id="main" class="mt" tabindex="-1">
@@ -10,18 +10,34 @@ permalink: /markdown-table.html
     <h1><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="3"/><path d="M3 12h26M3 19h26M12 12v15"/></svg>Markdown表変換</h1>
     <small>処理はブラウザ内で完結します</small>
   </div>
-  <p>ExcelやGoogleスプレッドシートから表を貼り付けると、すぐに変換できます。</p>
+  <p>表を貼り付けるか、Excel・Numbers・ODSファイルをドロップしてください。</p>
   <noscript>変換にはJavaScriptを有効にしてください。</noscript>
+  <div class="bar" id="progressBox" hidden><span id="progress" role="status"></span><button id="cancel">中止</button></div>
+  <section id="book" hidden>
+    <div class="bar"><strong id="filename"></strong><small id="report" role="status"></small><button id="closeBook">ブックを閉じる</button></div>
+    <div class="bar options">
+      <label>シート<select id="sheet"></select></label>
+      <label>セル範囲<input id="range" type="text" placeholder="全体 または B3:F25" autocomplete="off" spellcheck="false"></label>
+      <label>値<select id="mode"><option value="display">表示形式を反映</option><option value="raw">元の値</option><option value="formula">数式を表示</option></select></label>
+      <label>結合セル<select id="merge"><option value="repeat">値を複製</option><option value="blank">左上以外は空欄</option></select></label>
+      <label><input type="checkbox" id="trimRows" checked>空白行を除く</label>
+      <label><input type="checkbox" id="trimCols" checked>空白列を除く</label>
+    </div>
+    <div class="bar"><button class="primary" id="apply">選択範囲を取り込む</button><button id="batch">表示中の全シートをMarkdownで保存</button></div>
+    <small>取り込むと入力欄が置き換わります。一括保存は元の各シートに同じ範囲と設定を適用し、空のシートを除いて1つの.mdにまとめます。入力欄の編集は含みません。</small>
+  </section>
   <div class="pair">
     <section>
       <div class="bar"><h2><label for="src">入力</label></h2><select id="src" aria-label="入力形式"><option value="auto">自動判別</option></select></div>
-      <textarea id="raw" aria-label="変換元の表" spellcheck="false" placeholder="ここに表を貼り付けるか、テキストファイルをドロップ&#10;&#10;Tabで列を追加、Enterで改行"></textarea>
-      <div class="bar"><button id="open">ファイルを開く</button><input type="file" id="file" hidden accept=".csv,.tsv,.txt,.json,.md,.html,.htm"><button id="demo">サンプル</button><button id="clear">クリア</button></div>
+      <textarea id="raw" aria-label="変換元の表" spellcheck="false" placeholder="ここに表を貼り付けるか、ファイルをドロップ&#10;&#10;Tabで列を追加、Enterで改行"></textarea>
+      <button id="rawMore" hidden>先頭のみ表示中 · 全文を編集</button>
+      <div class="bar"><button id="open">ファイルを開く</button><input type="file" id="file" hidden accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.numbers,.csv,.tsv,.txt,.json,.md,.html,.htm"><button id="demo">サンプル</button><button id="clear">クリア</button></div>
     </section>
     <button id="swap" title="入力と出力を入れ替える" aria-label="入力と出力を入れ替える">⇄</button>
     <section>
       <div class="bar"><h2><label for="dest">出力</label></h2><select id="dest" aria-label="出力形式"></select></div>
       <textarea id="result" aria-label="変換結果" spellcheck="false" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <button id="resultMore" hidden>先頭のみ表示中 · 全文を表示</button>
       <div class="bar"><span id="notice" role="status"></span><button id="save">保存</button><button class="primary" id="copy">コピー</button></div>
     </section>
   </div>
@@ -34,14 +50,24 @@ permalink: /markdown-table.html
       <label>全列の配置 <select id="align"></select></label>
       <label id="padLabel"><input type="checkbox" id="pad" checked> 桁を揃える</label>
     </div>
+    <div class="bar export"><label>表をファイルに出力<select id="kind">
+      <option value="xlsx">Excel (.xlsx)</option><option value="xls">Excel 97–2003 (.xls)</option>
+      <option value="xlsm">Excel (.xlsm)</option><option value="xlsb">Excel (.xlsb)</option>
+      <option value="ods">OpenDocument (.ods)</option><option value="numbers">Numbers (.numbers)</option>
+    </select></label><button id="exportBook">表を保存</button></div>
     <div id="grid"></div>
     <small id="hint">表を入力すると、ここでセルの内容や列ごとの配置を変更できます。</small>
   </section>
   <details><summary>使い方と変換時の注意点</summary>
-    <p>Excelは範囲をコピーして貼り付けてください。.xlsxの直接読み込みには対応していません。テキストファイルはUTF-8とShift_JISに対応します。自動判別が合わないときは入力形式を選択してください。入力欄からはEscを押した後にTabで移動できます。</p>
+    <p>「ファイルを開く」で表計算ファイル（20 MBまで）を選択すると、最初の表示シートを取り込みます。シートや範囲を変更したら「選択範囲を取り込む」を押してください。範囲は各シート10万セル以内、一括変換は合計50万セル以内です。10万文字を超えると先頭だけを表示します。「コピー」「保存」は全文が対象です。非表示のシートは対象外ですが、非表示の行や列は含みます。</p>
+    <p>保存済みの計算結果を読み込みます。数式の再計算やマクロの実行は行いません。計算結果がない場合は数式を表示します。日付や独自書式などは元の表示と異なる場合があります。Numbersは1シートにつき最初の表が対象です。</p>
+    <p>「表を保存」はプレビューの全データを文字列として新しい1枚のシートに保存します。数式も文字列になり、書式やマクロは引き継ぎません。ブックを閉じても取り込んだ表は残ります。</p>
+    <p>テキストファイルはUTF-8とShift_JISに対応します。自動判別が合わないときは入力形式を選択してください。入力欄からはEscを押した後にTabで移動できます。</p>
     <p>SQLはMySQLやpsqlの罫線付きの実行結果を貼り付けます。HTMLは最初の表の文字を取り込み、結合セルの値を各セルに複製します。JSONはオブジェクトの配列または二次元配列を読み込み、出力は文字列の二次元配列になります。</p>
     <p>プレビューはセルの文字を表示します。Markdownの装飾やHTMLは実行しません。セル内改行はMarkdownで&lt;br&gt;になります。見出しを外すとMarkdownには仮の列名を付けます。LaTeXは出力専用です。</p>
     <p>表を編集すると入力欄をTSVに書き換えます。配置はMarkdown・HTML・LaTeXに反映します。出所が不明な表を表計算ソフトで開く際は、数式として解釈される値に注意してください。</p>
+    <small>表計算ファイルの処理にはSheetJS CE 0.20.3（<a href="/assets/mt-sheetjs/LICENSE.txt">Apache License 2.0</a>）を使用しています。</small>
   </details>
 </main>
-<script defer src="/assets/markdown-table.js"></script>
+<script defer src="/assets/mt-format.js"></script>
+<script defer src="/assets/markdown-table.js?v=book1"></script>

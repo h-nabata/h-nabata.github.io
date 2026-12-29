@@ -41,3 +41,16 @@ body{background:#f3f7f7}
   .mt .bar{gap:6px}
 }
 .mt [hidden]{display:none}
+.mt #book,.mt #progressBox{margin:0 0 16px;background:#f7fffd;border-color:#8bbdb7}
+.mt #progressBox{padding:10px 15px;border-left:4px solid #086961}
+.mt #book small{display:block;line-height:1.7}
+.mt #book>.bar+small{margin-top:10px}
+.mt #filename,.mt #progress{overflow-wrap:anywhere}
+.mt #closeBook,.mt #cancel{margin-left:auto}
+.mt #range{width:12em;height:38px;font:inherit;padding:6px;border:1px solid #b6cecf;border-radius:8px}
+.mt label,.mt select{max-width:100%;min-width:0}
+.mt #sheet{max-width:min(220px,100%)}
+.mt .export{border-top:1px solid var(--line);padding:12px 0}
+.mt #exportBook{background:#e3f5ef}
+.mt .pair.busy{opacity:.6}
+.mt :is(#rawMore,#resultMore){margin-bottom:10px;font-size:13px}
