@@ -10,7 +10,7 @@
   let index, timer, revision = 0, matches = [], shown = 0, terms = [];
 
   function category(path) {
-    if (['/molecule-visualizer/', '/grrm-input-check.html', '/reaction-network.html', '/ris-citation.html'].includes(path)) return 'tool';
+    if (['/molecule-visualizer/', '/grrm-input-check.html', '/reaction-network.html', '/ris-citation.html', '/markdown-table.html'].includes(path)) return 'tool';
     if (path.startsWith('/molecule-visualizer/')) return 'guide';
     if (path !== '/qiita/' && path.startsWith('/qiita/')) return 'qiita';
     return 'article';

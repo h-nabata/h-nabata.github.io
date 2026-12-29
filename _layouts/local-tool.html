@@ -10,7 +10,11 @@
   <link rel="canonical" href="https://h-nabata.github.io{{ page.url }}">
   <link rel="icon" href="{{ '/img/favicon.ico' | relative_url }}">
   <link rel="stylesheet" href="{{ '/stylesheet.css' | relative_url }}?v=site-review-20261212">
+  {% if page.table_converter %}
+  <link rel="stylesheet" href="{{ '/assets/markdown-table.css' | relative_url }}">
+  {% else %}
   <link rel="stylesheet" href="{{ '/assets/ris-citation/app.css' | relative_url }}?v=site-review-20261212">
+  {% endif %}
   <script defer src="{{ '/header.js' | relative_url }}?v=site-review-20261212"></script>
 </head>
 <body>

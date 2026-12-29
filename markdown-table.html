@@ -1,0 +1,47 @@
+---
+layout: local-tool
+table_converter: true
+title: Markdown表変換
+description: Excel・CSV・TSV・HTML・JSON・SQLの結果をMarkdown表に変換。セル編集、列の配置、逆変換、LaTeX出力に対応します。
+permalink: /markdown-table.html
+---
+<main id="main" class="mt" tabindex="-1">
+  <div class="bar">
+    <h1><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="3"/><path d="M3 12h26M3 19h26M12 12v15"/></svg>Markdown表変換</h1>
+    <small>処理はブラウザ内で完結します</small>
+  </div>
+  <p>ExcelやGoogleスプレッドシートから表を貼り付けると、すぐに変換できます。</p>
+  <noscript>変換にはJavaScriptを有効にしてください。</noscript>
+  <div class="pair">
+    <section>
+      <div class="bar"><h2><label for="src">入力</label></h2><select id="src" aria-label="入力形式"><option value="auto">自動判別</option></select></div>
+      <textarea id="raw" aria-label="変換元の表" spellcheck="false" placeholder="ここに表を貼り付けるか、テキストファイルをドロップ&#10;&#10;Tabで列を追加、Enterで改行"></textarea>
+      <div class="bar"><button id="open">ファイルを開く</button><input type="file" id="file" hidden accept=".csv,.tsv,.txt,.json,.md,.html,.htm"><button id="demo">サンプル</button><button id="clear">クリア</button></div>
+    </section>
+    <button id="swap" title="入力と出力を入れ替える" aria-label="入力と出力を入れ替える">⇄</button>
+    <section>
+      <div class="bar"><h2><label for="dest">出力</label></h2><select id="dest" aria-label="出力形式"></select></div>
+      <textarea id="result" aria-label="変換結果" spellcheck="false" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="bar"><span id="notice" role="status"></span><button id="save">保存</button><button class="primary" id="copy">コピー</button></div>
+    </section>
+  </div>
+  <p id="msg" role="alert"></p>
+  <section>
+    <div class="bar"><h2>表のプレビュー</h2><small id="size" aria-live="polite"></small>
+      <button id="transpose">行列を入れ替え</button><button id="undo">元に戻す</button></div>
+    <div class="bar options">
+      <label><input type="checkbox" id="header" checked> 先頭行を見出しにする</label>
+      <label>全列の配置 <select id="align"></select></label>
+      <label id="padLabel"><input type="checkbox" id="pad" checked> 桁を揃える</label>
+    </div>
+    <div id="grid"></div>
+    <small id="hint">表を入力すると、ここでセルの内容や列ごとの配置を変更できます。</small>
+  </section>
+  <details><summary>使い方と変換時の注意点</summary>
+    <p>Excelは範囲をコピーして貼り付けてください。.xlsxの直接読み込みには対応していません。テキストファイルはUTF-8とShift_JISに対応します。自動判別が合わないときは入力形式を選択してください。入力欄からはEscを押した後にTabで移動できます。</p>
+    <p>SQLはMySQLやpsqlの罫線付きの実行結果を貼り付けます。HTMLは最初の表の文字を取り込み、結合セルの値を各セルに複製します。JSONはオブジェクトの配列または二次元配列を読み込み、出力は文字列の二次元配列になります。</p>
+    <p>プレビューはセルの文字を表示します。Markdownの装飾やHTMLは実行しません。セル内改行はMarkdownで&lt;br&gt;になります。見出しを外すとMarkdownには仮の列名を付けます。LaTeXは出力専用です。</p>
+    <p>表を編集すると入力欄をTSVに書き換えます。配置はMarkdown・HTML・LaTeXに反映します。出所が不明な表を表計算ソフトで開く際は、数式として解釈される値に注意してください。</p>
+  </details>
+</main>
+<script defer src="/assets/markdown-table.js"></script>
