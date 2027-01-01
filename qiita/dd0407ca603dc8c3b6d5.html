@@ -1,0 +1,1121 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】エージェント2体の相互監査で回答精度の向上を狙う（Qwen4 × Muse Glimmer）"
+qiita_id: "dd0407ca603dc8c3b6d5"
+qiita_url: "https://qiita.com/h-nabata/items/dd0407ca603dc8c3b6d5"
+qiita_created: "2026-12-30T23:59:29+09:00"
+qiita_updated: "2026-12-31T13:05:53+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "MuseGlimmer", "AIエージェント", "マルチエージェント", "Qwen"]
+permalink: "/qiita/dd0407ca603dc8c3b6d5.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:465"><a href="/qiita/c5bef6ad362d3eff431b.html" id="reference-bd86588a46362f7f4c62">前回の記事</a>では、2体のローカルLLMに資料の分析と利用者への応対を分担させる運用を検証した。では、同じ資料を2体に渡して別々に解かせてみて、答えが食い違ったときはお互いの回答を原文と照らし合わせる（これを本稿では<strong>相互監査</strong>と呼ぶ）という操作を挟むと回答の正解率は上がるだろうか？</p>
+<p data-sourcepos="5:1-5:393">今回は長い業務資料を読んで答える問題を180問用意し、<a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" rel="nofollow noopener" target="_blank">Qwen4-35B-A3B</a>（以下Qwen4）と<a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B" rel="nofollow noopener" target="_blank">Muse Glimmer 1.5 30B</a>（以下Muse）に解かせた。1体で解く場合や、自分の回答を自分で見直す場合と比べて、何問多く正解できるかを調べた。</p>
+<div data-sourcepos="7:1-15:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="8:1-8:34">
+<span id="忙しい人のための要約" class="fragment"></span><a href="#%E5%BF%99%E3%81%97%E3%81%84%E4%BA%BA%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AE%E8%A6%81%E7%B4%84"><i class="fa fa-link"></i></a>忙しい人のための要約</h3>
+<p data-sourcepos="10:1-10:400"><strong>Muse単体でも、2体で相互監査と再判断を行っても、正答数は180問中165問（91.7％）だった。</strong> Muse単体では全問に回答して15問を間違えた。2体の合意が得られた165問では、判断と検算値はすべて正しかったが、1問だけ根拠を誤っていた。<strong>根拠まで正しかったのはMuse単体で158問、2体で164問だった。</strong></p>
+<p data-sourcepos="12:1-12:520">2体の初回答を照合した時点では59問が未確定だった。そこで相互監査を行うと未確定の問題は30問に減り、さらに監査後の回答を2体に差し戻して再判断させると15問まで減った。<strong>初回答を照合するだけの場合に比べて、人間の確認対象を約75％削減できた</strong>。ところが、最後まで両モデルの間で回答を確定できなかった15問を調べてみると、そのうち13問にはMuseが初めから正解していた。</p>
+<p data-sourcepos="14:1-14:155">180問分の所要時間とGPUの消費電力量は、Muse単体で24分27秒と135.2 Wh、2体で再判断まで行うと60分43秒と423.2 Whだった。</p>
+</div>
+</div>
+<h1 data-sourcepos="17:1-17:35">
+<span id="どんな問題を解かせたか" class="fragment"></span><a href="#%E3%81%A9%E3%82%93%E3%81%AA%E5%95%8F%E9%A1%8C%E3%82%92%E8%A7%A3%E3%81%8B%E3%81%9B%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>どんな問題を解かせたか</h1>
+<p data-sourcepos="19:1-19:260">前回は両モデルで60問中59問に正解するというかなり簡単なタスクを出題していた。そこで今回は複数の箇所を読み合わせないと答えが分からない問題を180問分イチから（ChatGPTが）作り直した。</p>
+<p data-sourcepos="21:1-21:314">運用、技術仕様、実験測定、製造・調達、会議運営、技術編集の6分野について、架空の業務資料を各10冊用意した。1冊当たり10,405～18,486字で、1冊につき3問、計180問である。タスクの内容はGitHubにアップロードしている。（MIT License）</p>
+<p data-sourcepos="23:1-23:78"><a href="https://github.com/h-nabata/LLM/tree/main/Qiita/dual-agent/B70-MULTI-AGENT-002" class="mirror-link-card">https://github.com/h-nabata/LLM/tree/main/Qiita/dual-agent/B70-MULTI-AGENT-002</a>
+</p>
+<h2 data-sourcepos="25:1-25:70">
+<span id="例題3社に何箱ずつ発注すれば最も安く済むか" class="fragment"></span><a href="#%E4%BE%8B%E9%A1%8C3%E7%A4%BE%E3%81%AB%E4%BD%95%E7%AE%B1%E3%81%9A%E3%81%A4%E7%99%BA%E6%B3%A8%E3%81%99%E3%82%8C%E3%81%B0%E6%9C%80%E3%82%82%E5%AE%89%E3%81%8F%E6%B8%88%E3%82%80%E3%81%8B"><i class="fa fa-link"></i></a>（例題）3社に何箱ずつ発注すれば最も安く済むか</h2>
+<p data-sourcepos="27:1-27:119">一例として、部品を複数の仕入先に分けて発注する問題（D08-1）を簡略化して紹介する。</p>
+<blockquote data-sourcepos="29:1-35:53">
+<p data-sourcepos="29:3-29:355">城北事業所では6月18日の午前に部品を71個、午後にさらに56個使う。手持ちの44個のうち17個は他の案件で使うために確保してある。午前と午後のどちらも部品が不足しないようにするには、各社に何箱ずつ発注すれば最も安く済むか。送料込みの支払額も答えよ。</p>
+<table data-sourcepos="31:3-35:53">
+<thead>
+<tr data-sourcepos="31:3-31:70">
+<th style="text-align: left" data-sourcepos="31:4-31:12">仕入先</th>
+<th style="text-align: right" data-sourcepos="31:14-31:26">1箱の入数</th>
+<th style="text-align: right" data-sourcepos="31:28-31:36">箱単価</th>
+<th style="text-align: right" data-sourcepos="31:38-31:43">送料</th>
+<th style="text-align: left" data-sourcepos="31:45-31:56">納品時期</th>
+<th style="text-align: right" data-sourcepos="31:58-31:69">発注上限</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="33:3-33:53">
+<td style="text-align: left" data-sourcepos="33:4-33:6">甲</td>
+<td style="text-align: right" data-sourcepos="33:8-33:12">20個</td>
+<td style="text-align: right" data-sourcepos="33:14-33:21">1,870円</td>
+<td style="text-align: right" data-sourcepos="33:23-33:28">400円</td>
+<td style="text-align: left" data-sourcepos="33:30-33:47">午前の作業前</td>
+<td style="text-align: right" data-sourcepos="33:49-33:52">2箱</td>
+</tr>
+<tr data-sourcepos="34:3-34:55">
+<td style="text-align: left" data-sourcepos="34:4-34:6">乙</td>
+<td style="text-align: right" data-sourcepos="34:8-34:12">30個</td>
+<td style="text-align: right" data-sourcepos="34:14-34:21">2,380円</td>
+<td style="text-align: right" data-sourcepos="34:23-34:30">1,500円</td>
+<td style="text-align: left" data-sourcepos="34:32-34:49">午後の作業前</td>
+<td style="text-align: right" data-sourcepos="34:51-34:54">3箱</td>
+</tr>
+<tr data-sourcepos="35:3-35:53">
+<td style="text-align: left" data-sourcepos="35:4-35:6">丙</td>
+<td style="text-align: right" data-sourcepos="35:8-35:12">10個</td>
+<td style="text-align: right" data-sourcepos="35:14-35:21">1,290円</td>
+<td style="text-align: right" data-sourcepos="35:23-35:28">無料</td>
+<td style="text-align: left" data-sourcepos="35:30-35:47">午前の作業前</td>
+<td style="text-align: right" data-sourcepos="35:49-35:52">8箱</td>
+</tr>
+</tbody>
+</table>
+</blockquote>
+<p data-sourcepos="37:1-37:100">送料は発注した仕入先ごとに1回だけかかる。午前の余りは午後に使える。</p>
+<p data-sourcepos="39:1-39:273">使える在庫は44－17＝27個。甲に上限の2箱を発注しても、午前に使えるのは27＋40＝67個で、あと4個足りない。乙からの納品は午前の作業に間に合わないので、丙にも少なくとも1箱は発注する必要がある。</p>
+<p data-sourcepos="41:1-41:266">発注しない場合も含めて3×4×9＝108通りを調べると、<strong>甲2箱・乙2箱・丙1箱の計11,690円</strong>が最も安い。午前の作業前には77個あり、71個使って6個残る。午後に乙から60個届くので、残りの56個も賄える。</p>
+<p data-sourcepos="43:1-43:180">ところで、上のように表にまとめてしまうと、大して難しい問題には見えない。実際にLLMに渡したのは10,659字、144段落の原文である。</p>
+<p data-sourcepos="45:1-45:429">例えば甲の発注上限を決めるだけでも、同じ番号の通知が4件出てくる。1件は別の事業所宛てで、城北事業所宛ての最新の通知には「5箱」と書いてある。ところが、別の段落にある規程によると、今回使えるのは6月17日までに発効した承認済みの通知である。18日付の「5箱」はまだ使えず、15日付の「2箱」を採用する。</p>
+<h2 data-sourcepos="47:1-47:36">
+<span id="何をもって正答としたか" class="fragment"></span><a href="#%E4%BD%95%E3%82%92%E3%82%82%E3%81%A3%E3%81%A6%E6%AD%A3%E7%AD%94%E3%81%A8%E3%81%97%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>何をもって正答としたか</h2>
+<p data-sourcepos="49:1-49:43">LLMには次の3項目を回答させた。</p>
+<table data-sourcepos="51:1-55:102">
+<thead>
+<tr data-sourcepos="51:1-51:43">
+<th style="text-align: left" data-sourcepos="51:2-51:10">回答欄</th>
+<th style="text-align: left" data-sourcepos="51:12-51:17">意味</th>
+<th style="text-align: left" data-sourcepos="51:19-51:42">発注問題での正解</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="53:1-53:77">
+<td style="text-align: left" data-sourcepos="53:2-53:23">判断（<code>decision</code>）</td>
+<td style="text-align: left" data-sourcepos="53:25-53:48">依頼に対する結論</td>
+<td style="text-align: left" data-sourcepos="53:50-53:76">甲2箱・乙2箱・丙1箱</td>
+</tr>
+<tr data-sourcepos="54:1-54:104">
+<td style="text-align: left" data-sourcepos="54:2-54:23">検算値（<code>value</code>）</td>
+<td style="text-align: left" data-sourcepos="54:25-54:78">判断に伴う計算結果を確認するための値</td>
+<td style="text-align: left" data-sourcepos="54:80-54:103">送料込みで11,690円</td>
+</tr>
+<tr data-sourcepos="55:1-55:102">
+<td style="text-align: left" data-sourcepos="55:2-55:23">根拠（<code>evidence</code>）</td>
+<td style="text-align: left" data-sourcepos="55:25-55:57">判断に使った段落の番号</td>
+<td style="text-align: left" data-sourcepos="55:59-55:101">発注条件を裏付ける7段落の番号</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="57:1-57:424">原文の各段落には<code>R</code>で始まる番号を付けた。受付、締め規程、要領、原票、別紙、台帳、採用した通知の7件を根拠として挙げてもらう。今回はプログラムで採点するために回答は次のようなJSON形式に統一した（つまり自然言語でのモデル間の対話は行われていない）。これは先ほどの問題（D08-1）の回答例である。</p>
+<div class="code-frame" data-lang="json" data-sourcepos="59:1-65:3"><div class="highlight"><pre><code><span class="p">{</span><span class="w">
+  </span><span class="nl">"decision"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2,2,1"</span><span class="p">,</span><span class="w">
+  </span><span class="nl">"value"</span><span class="p">:</span><span class="w"> </span><span class="s2">"11690"</span><span class="p">,</span><span class="w">
+  </span><span class="nl">"evidence"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"R9022"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R5897"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R5448"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R3762"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R1990"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R2481"</span><span class="p">,</span><span class="w"> </span><span class="s2">"R9876"</span><span class="p">]</span><span class="w">
+</span><span class="p">}</span><span class="w">
+</span></code></pre></div></div>
+<p data-sourcepos="67:1-67:191"><strong>回答を採用するかどうかは2体の回答を比べて決め、採用した回答が正しいかどうかは後から正解表と照らし合わせて判定する設計とした。</strong></p>
+<p data-sourcepos="69:1-69:294">例えば2体とも<code>2,2,1</code>と答えても、支払額が違えば確定しない。支払額まで一致しても、根拠の段落が一つでも違えば見直す。逆に、2体が同じ古い通知を根拠に同じ誤答を出せば、そのまま採用して提出することになる。</p>
+<table data-sourcepos="71:1-77:82">
+<thead>
+<tr data-sourcepos="71:1-71:24">
+<th style="text-align: left" data-sourcepos="71:2-71:13">集計項目</th>
+<th style="text-align: left" data-sourcepos="71:15-71:23">数え方</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="73:1-73:84">
+<td style="text-align: left" data-sourcepos="73:2-73:7">正答</td>
+<td style="text-align: left" data-sourcepos="73:9-73:83">採用した回答の判断と検算値がともに正解表と一致した</td>
+</tr>
+<tr data-sourcepos="74:1-74:69">
+<td style="text-align: left" data-sourcepos="74:2-74:7">誤答</td>
+<td style="text-align: left" data-sourcepos="74:9-74:68">採用した回答の判断か検算値に誤りがあった</td>
+</tr>
+<tr data-sourcepos="75:1-75:124">
+<td style="text-align: left" data-sourcepos="75:2-75:7">保留</td>
+<td style="text-align: left" data-sourcepos="75:9-75:123">見直したモデルが判断を保留したか、2体の合意が必要な段階で回答が一致しなかった</td>
+</tr>
+<tr data-sourcepos="76:1-76:99">
+<td style="text-align: left" data-sourcepos="76:2-76:7">無効</td>
+<td style="text-align: left" data-sourcepos="76:9-76:98">回答を読み取れないか、その段階の判定に必要な項目が欠けていた</td>
+</tr>
+<tr data-sourcepos="77:1-77:82">
+<td style="text-align: left" data-sourcepos="77:2-77:19">根拠付き正答</td>
+<td style="text-align: left" data-sourcepos="77:21-77:81">正答のうち、根拠の7段落も正解表と一致した</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="79:1-79:223">ここでは保留と無効を合わせて<strong>未確定</strong>と呼ぶことにする。未確定のまま処理を終えた問題を、人の確認対象とした。正答率の分母は未確定も含めた全180問である。</p>
+<p data-sourcepos="81:1-81:177">正答の判定基準は以下の表の通りである。判断と検算値さえ正しければ、根拠の選び方が誤っていても「正答」として集計される。</p>
+<table data-sourcepos="83:1-89:26">
+<thead>
+<tr data-sourcepos="83:1-83:103">
+<th style="text-align: center" data-sourcepos="83:2-83:9">判断</th>
+<th style="text-align: center" data-sourcepos="83:11-83:21">検算値</th>
+<th style="text-align: center" data-sourcepos="83:23-83:30">根拠</th>
+<th style="text-align: center" data-sourcepos="83:32-83:60">「正答」になるか？</th>
+<th style="text-align: center" data-sourcepos="83:62-83:102">「根拠付き正答」になるか？</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="85:1-85:31">
+<td style="text-align: center" data-sourcepos="85:2-85:6">○</td>
+<td style="text-align: center" data-sourcepos="85:8-85:12">○</td>
+<td style="text-align: center" data-sourcepos="85:14-85:18">○</td>
+<td style="text-align: center" data-sourcepos="85:20-85:24">○</td>
+<td style="text-align: center" data-sourcepos="85:26-85:30">○</td>
+</tr>
+<tr data-sourcepos="86:1-86:29">
+<td style="text-align: center" data-sourcepos="86:2-86:6">○</td>
+<td style="text-align: center" data-sourcepos="86:8-86:12">○</td>
+<td style="text-align: center" data-sourcepos="86:14-86:17">×</td>
+<td style="text-align: center" data-sourcepos="86:19-86:23">○</td>
+<td style="text-align: center" data-sourcepos="86:25-86:28">×</td>
+</tr>
+<tr data-sourcepos="87:1-87:28">
+<td style="text-align: center" data-sourcepos="87:2-87:6">○</td>
+<td style="text-align: center" data-sourcepos="87:8-87:11">×</td>
+<td style="text-align: center" data-sourcepos="87:13-87:17">○</td>
+<td style="text-align: center" data-sourcepos="87:19-87:22">×</td>
+<td style="text-align: center" data-sourcepos="87:24-87:27">×</td>
+</tr>
+<tr data-sourcepos="88:1-88:28">
+<td style="text-align: center" data-sourcepos="88:2-88:5">×</td>
+<td style="text-align: center" data-sourcepos="88:7-88:11">○</td>
+<td style="text-align: center" data-sourcepos="88:13-88:17">○</td>
+<td style="text-align: center" data-sourcepos="88:19-88:22">×</td>
+<td style="text-align: center" data-sourcepos="88:24-88:27">×</td>
+</tr>
+<tr data-sourcepos="89:1-89:26">
+<td style="text-align: center" data-sourcepos="89:2-89:5">×</td>
+<td style="text-align: center" data-sourcepos="89:7-89:10">×</td>
+<td style="text-align: center" data-sourcepos="89:12-89:15">×</td>
+<td style="text-align: center" data-sourcepos="89:17-89:20">×</td>
+<td style="text-align: center" data-sourcepos="89:22-89:25">×</td>
+</tr>
+</tbody>
+</table>
+<hr data-sourcepos="91:1-92:0">
+<p data-sourcepos="93:1-93:236">検証前に、回答精度が向上したと判断する条件を二つ決めた。<strong>正答数がQwen4単体とMuse単体の両方を上回ること</strong>と、<strong>誤答数がどちらの単体と比べても増えないこと</strong>である。</p>
+<blockquote data-sourcepos="95:1-95:212">
+<p data-sourcepos="95:3-95:212">ここでの「単体」はQwen4かMuseのどちらか一方だけが判断に関与するパターンを指す。つまり単体でのタスク処理フローにおいては相互監査が実施されない。</p>
+</blockquote>
+<h1 data-sourcepos="97:1-97:45">
+<span id="2体で回答を確定するまでの手順" class="fragment"></span><a href="#2%E4%BD%93%E3%81%A7%E5%9B%9E%E7%AD%94%E3%82%92%E7%A2%BA%E5%AE%9A%E3%81%99%E3%82%8B%E3%81%BE%E3%81%A7%E3%81%AE%E6%89%8B%E9%A0%86"><i class="fa fa-link"></i></a>2体で回答を確定するまでの手順</h1>
+<p data-sourcepos="99:1-99:309">単体ではQwen4かMuseの一方だけを起動し、各問を1回ずつ解かせた。2体で解くときは両方を同時に起動して並列的に同じ問題を解かせた。ここで得たそれぞれの回答を<strong>初回答</strong>と呼ぶ。（ここでは単体で得た回答は流用していない）</p>
+<p data-sourcepos="101:1-101:81">今回の検証結果の一例を示すと次のようなフロー図となる。</p>
+<p data-sourcepos="103:1-103:246"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F7fb09967-c568-421e-b434-af4f1e7214f6.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=ff7cbde2515d6d80ee4755f3c1376c88" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/1814c0855642fe0db5a78f95.png" alt="図1　初回照合で121問が確定。相互監査で29問と再判断で15問が加わり、保留13問と無効2問が残った。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/7fb09967-c568-421e-b434-af4f1e7214f6.png" loading="lazy" decoding="async"></a></p>
+<ol data-sourcepos="105:1-108:0">
+<li data-sourcepos="105:1-105:98">
+<strong>初回照合</strong>　相手の回答を見せずに解かせ、2体の初回答を照合する。</li>
+<li data-sourcepos="106:1-106:259">
+<strong>相互監査</strong>　未確定の問題について、Qwen4にはMuseの初回答を、MuseにはQwen4の初回答を渡す。各自が原文と照らし合わせ、相手の回答を維持するか、訂正するか、判断を保留するかを決める。</li>
+<li data-sourcepos="107:1-108:0">
+<strong>再判断</strong>　相互監査でも確定しなかった問題を2体に差し戻す。今度はどちらにも監査後の2案と原文を渡し、もう一度だけ解かせる。どちらの案にも誤りがあれば別の答えを出してもよい。</li>
+</ol>
+<p data-sourcepos="109:1-109:254">各段階で有効な回答が2件揃い、どちらも保留せず判断・検算値・根拠の3項目が一致すれば回答を確定する。根拠の段落番号は順不同とした。一度確定した回答は以降の段階で変更しない。</p>
+<p data-sourcepos="111:1-111:184">比較のため、自分の初回答を見直す<strong>自己再検討</strong>も試した。見直すたびに新しい会話を始め、候補の回答をどちらが書いたかは伏せた。</p>
+<div data-sourcepos="113:1-117:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="114:1-114:40">
+<span id="比較に使った回答について" class="fragment"></span><a href="#%E6%AF%94%E8%BC%83%E3%81%AB%E4%BD%BF%E3%81%A3%E3%81%9F%E5%9B%9E%E7%AD%94%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>比較に使った回答について</h3>
+<p data-sourcepos="116:1-116:322">実験では、自分の初回答を見直す場合と相手の初回答を見直す場合を全180問で試した。図1の手順を評価するときは、未確定の問題に限って次の段階の結果を使った。所要時間や呼び出し回数も、その方式で必要になる処理だけを集計した。</p>
+</div>
+</div>
+<details><summary>実行環境と推論の設定</summary>
+<p data-sourcepos="121:1-121:205">Intel Arc Pro B70（以下B70）を2枚使い、各モデルに1枚ずつ割り当てた。推論エンジンにはB-Lineを使い、PythonからOpenAI互換APIを介して各モデルを呼び出した。</p>
+<table data-sourcepos="123:1-130:71">
+<thead>
+<tr data-sourcepos="123:1-123:19">
+<th style="text-align: left" data-sourcepos="123:2-123:7">項目</th>
+<th style="text-align: left" data-sourcepos="123:9-123:13">Qwen4</th>
+<th style="text-align: left" data-sourcepos="123:15-123:18">Muse</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="125:1-125:41">
+<td style="text-align: left" data-sourcepos="125:2-125:4">GPU</td>
+<td style="text-align: left" data-sourcepos="125:6-125:33">Intel Arc Pro B70 32 GB × 1</td>
+<td style="text-align: left" data-sourcepos="125:35-125:40">同左</td>
+</tr>
+<tr data-sourcepos="126:1-126:34">
+<td style="text-align: left" data-sourcepos="126:2-126:19">推論エンジン</td>
+<td style="text-align: left" data-sourcepos="126:21-126:26">B-Line</td>
+<td style="text-align: left" data-sourcepos="126:28-126:33">B-Line</td>
+</tr>
+<tr data-sourcepos="127:1-127:47">
+<td style="text-align: left" data-sourcepos="127:2-127:19">重みの量子化</td>
+<td style="text-align: left" data-sourcepos="127:21-127:24">int4</td>
+<td style="text-align: left" data-sourcepos="127:26-127:46">W4-g32（QAT併用）</td>
+</tr>
+<tr data-sourcepos="128:1-128:34">
+<td style="text-align: left" data-sourcepos="128:2-128:13">推論強度</td>
+<td style="text-align: left" data-sourcepos="128:15-128:27">
+<code>low</code> / <code>off</code>
+</td>
+<td style="text-align: left" data-sourcepos="128:29-128:33"><code>low</code></td>
+</tr>
+<tr data-sourcepos="129:1-129:31">
+<td style="text-align: left" data-sourcepos="129:2-129:26">温度（<code>temperature</code>）</td>
+<td style="text-align: left" data-sourcepos="129:28-129:28">0</td>
+<td style="text-align: left" data-sourcepos="129:30-129:30">1</td>
+</tr>
+<tr data-sourcepos="130:1-130:71">
+<td style="text-align: left" data-sourcepos="130:2-130:55">入力と出力を合わせた上限（トークン）</td>
+<td style="text-align: left" data-sourcepos="130:57-130:62">34,816</td>
+<td style="text-align: left" data-sourcepos="130:64-130:70">147,456</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="132:1-132:203">今回は特に断らない限り、両モデルとも推論強度を<code>low</code>に設定した。温度は出力候補の選び方を調整する値で、低いほど確率の高い候補を選びやすい。</p>
+<p data-sourcepos="134:1-134:196">重みは両モデルとも4ビットに量子化した。Museでは32個の重みを一組とする方式に加え、学習時に量子化の影響を織り込む手法（QAT）も併用した。</p>
+<p data-sourcepos="136:1-136:352">1回の呼び出しで生成できるのは最大16,384トークン、制限時間は300秒とした。乱数の初期値は261226に固定した。先の出力を予測してまとめて検証する投機的デコードは有効にし、共通する入力部分の計算結果を再利用するプレフィックスキャッシュは無効にした。</p>
+</details>
+<div data-sourcepos="140:1-144:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="141:1-141:34">
+<span id="問題と採点プログラム" class="fragment"></span><a href="#%E5%95%8F%E9%A1%8C%E3%81%A8%E6%8E%A1%E7%82%B9%E3%83%97%E3%83%AD%E3%82%B0%E3%83%A9%E3%83%A0"><i class="fa fa-link"></i></a>問題と採点プログラム</h3>
+<p data-sourcepos="143:1-143:559"><a href="https://github.com/h-nabata/LLM/blob/main/Qiita/dual-agent/B70-MULTI-AGENT-002/README.md" rel="nofollow noopener" target="_blank">検証方法の説明</a>と<a href="https://github.com/h-nabata/LLM/blob/main/Qiita/dual-agent/B70-MULTI-AGENT-002/B70-MULTI-AGENT-002.zip" rel="nofollow noopener" target="_blank">問題・正解表・検証用コードのZIPファイル</a>をMITライセンスで公開した。分割発注の原文は展開後の<code>kit/test/public/full/D08.txt</code>、正解表は<code>kit/test/evaluation/keys.json</code>にある。配布版に収録した応答記録は事前試験の分のみで、本試験の応答記録は含めていない。</p>
+</div>
+</div>
+<h1 data-sourcepos="146:1-146:8">
+<span id="結果" class="fragment"></span><a href="#%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>結果</h1>
+<h2 data-sourcepos="148:1-148:58">
+<span id="muse単体でも相互監査ありでも正答は同数" class="fragment"></span><a href="#muse%E5%8D%98%E4%BD%93%E3%81%A7%E3%82%82%E7%9B%B8%E4%BA%92%E7%9B%A3%E6%9F%BB%E3%81%82%E3%82%8A%E3%81%A7%E3%82%82%E6%AD%A3%E7%AD%94%E3%81%AF%E5%90%8C%E6%95%B0"><i class="fa fa-link"></i></a>Muse単体でも相互監査ありでも正答は同数</h2>
+<p data-sourcepos="150:1-150:215">表の下3行は図1の各段階で処理を終えた場合の累計である。各行の正答・誤答・保留・無効を足すと180問になる。右端の「根拠付き正答」は正答の内訳である。</p>
+<table data-sourcepos="152:1-160:56">
+<thead>
+<tr data-sourcepos="152:1-152:55">
+<th style="text-align: left" data-sourcepos="152:2-152:7">構成</th>
+<th style="text-align: right" data-sourcepos="152:9-152:14">正答</th>
+<th style="text-align: right" data-sourcepos="152:16-152:21">誤答</th>
+<th style="text-align: right" data-sourcepos="152:23-152:28">保留</th>
+<th style="text-align: right" data-sourcepos="152:30-152:35">無効</th>
+<th style="text-align: right" data-sourcepos="152:37-152:54">根拠付き正答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="154:1-154:28">
+<td style="text-align: left" data-sourcepos="154:2-154:12">Qwen4単体</td>
+<td style="text-align: right" data-sourcepos="154:14-154:16">138</td>
+<td style="text-align: right" data-sourcepos="154:18-154:19">40</td>
+<td style="text-align: right" data-sourcepos="154:21-154:21">0</td>
+<td style="text-align: right" data-sourcepos="154:23-154:23">2</td>
+<td style="text-align: right" data-sourcepos="154:25-154:27">134</td>
+</tr>
+<tr data-sourcepos="155:1-155:39">
+<td style="text-align: left" data-sourcepos="155:2-155:15"><strong>Muse単体</strong></td>
+<td style="text-align: right" data-sourcepos="155:17-155:23"><strong>165</strong></td>
+<td style="text-align: right" data-sourcepos="155:25-155:30"><strong>15</strong></td>
+<td style="text-align: right" data-sourcepos="155:32-155:32">0</td>
+<td style="text-align: right" data-sourcepos="155:34-155:34">0</td>
+<td style="text-align: right" data-sourcepos="155:36-155:38">158</td>
+</tr>
+<tr data-sourcepos="156:1-156:40">
+<td style="text-align: left" data-sourcepos="156:2-156:24">Qwen4が自己再検討</td>
+<td style="text-align: right" data-sourcepos="156:26-156:28">143</td>
+<td style="text-align: right" data-sourcepos="156:30-156:31">31</td>
+<td style="text-align: right" data-sourcepos="156:33-156:33">2</td>
+<td style="text-align: right" data-sourcepos="156:35-156:35">4</td>
+<td style="text-align: right" data-sourcepos="156:37-156:39">141</td>
+</tr>
+<tr data-sourcepos="157:1-157:39">
+<td style="text-align: left" data-sourcepos="157:2-157:23">Museが自己再検討</td>
+<td style="text-align: right" data-sourcepos="157:25-157:27">160</td>
+<td style="text-align: right" data-sourcepos="157:29-157:30">20</td>
+<td style="text-align: right" data-sourcepos="157:32-157:32">0</td>
+<td style="text-align: right" data-sourcepos="157:34-157:34">0</td>
+<td style="text-align: right" data-sourcepos="157:36-157:38">157</td>
+</tr>
+<tr data-sourcepos="158:1-158:35">
+<td style="text-align: left" data-sourcepos="158:2-158:19">初回照合まで</td>
+<td style="text-align: right" data-sourcepos="158:21-158:23">121</td>
+<td style="text-align: right" data-sourcepos="158:25-158:25">0</td>
+<td style="text-align: right" data-sourcepos="158:27-158:28">57</td>
+<td style="text-align: right" data-sourcepos="158:30-158:30">2</td>
+<td style="text-align: right" data-sourcepos="158:32-158:34">120</td>
+</tr>
+<tr data-sourcepos="159:1-159:35">
+<td style="text-align: left" data-sourcepos="159:2-159:19">相互監査まで</td>
+<td style="text-align: right" data-sourcepos="159:21-159:23">150</td>
+<td style="text-align: right" data-sourcepos="159:25-159:25">0</td>
+<td style="text-align: right" data-sourcepos="159:27-159:28">30</td>
+<td style="text-align: right" data-sourcepos="159:30-159:30">0</td>
+<td style="text-align: right" data-sourcepos="159:32-159:34">149</td>
+</tr>
+<tr data-sourcepos="160:1-160:56">
+<td style="text-align: left" data-sourcepos="160:2-160:20"><strong>再判断まで</strong></td>
+<td style="text-align: right" data-sourcepos="160:22-160:28"><strong>165</strong></td>
+<td style="text-align: right" data-sourcepos="160:30-160:34"><strong>0</strong></td>
+<td style="text-align: right" data-sourcepos="160:36-160:41"><strong>13</strong></td>
+<td style="text-align: right" data-sourcepos="160:43-160:47"><strong>2</strong></td>
+<td style="text-align: right" data-sourcepos="160:49-160:55"><strong>164</strong></td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="162:1-162:256">Qwen4単体の正答は138問、Muse単体は165問だった。2体で相互監査まで行うと150問、再判断まで行うと165問に正解した。<strong>Muse単体と同じ正答率91.7％であり、事前に決めた基準には届かなかった。</strong></p>
+<p data-sourcepos="164:1-164:198">一方、採用した回答に限ると、Muse単体は180問中165問、2体は165問中165問が正答だった。根拠の7段落まで正しかったのはそれぞれ158問と164問である。</p>
+<p data-sourcepos="166:1-166:117">では、Muse単体で間違えた15問が、そっくりそのまま人の確認対象になったのだろうか。</p>
+<p data-sourcepos="168:1-168:272"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F608ffb63-1841-4422-8c37-78b00683c2f4.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=f025bb5d98e70ef85770105542228484" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/3e80f6345d718e675246da2b.png" alt="図2　Muse単体で誤答した15問のうち2体では13問が正答。同じ試験内でMuseが初めに誤答した14問のうち2体では12問が正答。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/608ffb63-1841-4422-8c37-78b00683c2f4.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="170:1-170:353">図2の上段を見ると、Muse単体が間違えた15問のうち、2体では13問に正解し、2問が無効になった。反対に、Muse単体で正解した問題を2体では13問保留した。<strong>Muse単体だけが正解した問題と、2体だけが正解した問題が13問ずつあり、差し引きで同数になった</strong>のである。</p>
+<p data-sourcepos="172:1-172:390">下段は、2体で解いたときのMuseの初回答を、同じ試験の最終結果と比べたものである。Museは初めに166問に正解し、14問を間違えた。見直しを経て、この14問のうち12問で正答が確定した。一方、初めに正解していた166問のうち13問は最後まで確定しなかった。正答数は166＋12－13＝165問となる。</p>
+<div data-sourcepos="174:1-180:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="175:1-175:73">
+<span id="根拠まで一致したのに両方とも古い通知を選んだ例" class="fragment"></span><a href="#%E6%A0%B9%E6%8B%A0%E3%81%BE%E3%81%A7%E4%B8%80%E8%87%B4%E3%81%97%E3%81%9F%E3%81%AE%E3%81%AB%E4%B8%A1%E6%96%B9%E3%81%A8%E3%82%82%E5%8F%A4%E3%81%84%E9%80%9A%E7%9F%A5%E3%82%92%E9%81%B8%E3%82%93%E3%81%A0%E4%BE%8B"><i class="fa fa-link"></i></a>根拠まで一致したのに両方とも古い通知を選んだ例</h3>
+<p data-sourcepos="177:1-177:230">検品便の選定（A04-1）では、2体とも6月15日付の通知を使うべきところを、14日付の通知を根拠に挙げた。搬出準備が終わるのは旧版なら8時41分、最新版なら8時43分である。</p>
+<p data-sourcepos="179:1-179:375">どちらでも最初に乗れるのは8時46分発の乙便で、守衛所に着くのは10時42分。そこから窓口まで8分かかるので、10時49分の締切に1分遅れる。このため、2体とも別送への「振替」と窓口到着時刻「10:50」を正しく答えた。これが、2体で確定した165問のうち、根拠を誤った1問である。</p>
+</div>
+</div>
+<div data-sourcepos="182:1-208:3" class="note warn">
+<span class="fa fa-fw fa-exclamation-circle"></span><div>
+<h3 data-sourcepos="183:1-183:57">
+<span id="初回照合で確定されなかった59問の内訳" class="fragment"></span><a href="#%E5%88%9D%E5%9B%9E%E7%85%A7%E5%90%88%E3%81%A7%E7%A2%BA%E5%AE%9A%E3%81%95%E3%82%8C%E3%81%AA%E3%81%8B%E3%81%A3%E3%81%9F59%E5%95%8F%E3%81%AE%E5%86%85%E8%A8%B3"><i class="fa fa-link"></i></a>初回照合で確定されなかった59問の内訳</h3>
+<p data-sourcepos="185:1-185:310">初回照合で確定した121問には誤答が無かった。残った59問のうち、相互監査で29問、再判断でさらに15問の正答が確定した。人の確認対象は59問から30問、最後に15問となり、<strong>初回照合で打ち切る場合に比べて44問（74.6％）減った。</strong></p>
+<p data-sourcepos="187:1-187:114">この44問は2体で見直したから初めて解けたのだろうか？そこで初回答を調べてみた。</p>
+<table data-sourcepos="189:1-195:14">
+<thead>
+<tr data-sourcepos="189:1-189:89">
+<th style="text-align: left" data-sourcepos="189:2-189:19">初回答の正誤</th>
+<th style="text-align: right" data-sourcepos="189:21-189:38">初回に未確定</th>
+<th style="text-align: right" data-sourcepos="189:40-189:66">その後に正答が確定</th>
+<th style="text-align: right" data-sourcepos="189:68-189:88">最後まで未確定</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="191:1-191:30">
+<td style="text-align: left" data-sourcepos="191:2-191:21">Qwen4だけが正答</td>
+<td style="text-align: right" data-sourcepos="191:23-191:24">11</td>
+<td style="text-align: right" data-sourcepos="191:26-191:27">11</td>
+<td style="text-align: right" data-sourcepos="191:29-191:29">0</td>
+</tr>
+<tr data-sourcepos="192:1-192:63">
+<td style="text-align: left" data-sourcepos="192:2-192:53">Museだけが正答（Qwen4の無効2問を含む）</td>
+<td style="text-align: right" data-sourcepos="192:55-192:56">39</td>
+<td style="text-align: right" data-sourcepos="192:58-192:59">28</td>
+<td style="text-align: right" data-sourcepos="192:61-192:62">11</td>
+</tr>
+<tr data-sourcepos="193:1-193:50">
+<td style="text-align: left" data-sourcepos="193:2-193:43">両方が正答したが根拠が異なる</td>
+<td style="text-align: right" data-sourcepos="193:45-193:45">6</td>
+<td style="text-align: right" data-sourcepos="193:47-193:47">4</td>
+<td style="text-align: right" data-sourcepos="193:49-193:49">2</td>
+</tr>
+<tr data-sourcepos="194:1-194:23">
+<td style="text-align: left" data-sourcepos="194:2-194:16">両方が誤答</td>
+<td style="text-align: right" data-sourcepos="194:18-194:18">3</td>
+<td style="text-align: right" data-sourcepos="194:20-194:20">1</td>
+<td style="text-align: right" data-sourcepos="194:22-194:22">2</td>
+</tr>
+<tr data-sourcepos="195:1-195:14">
+<td style="text-align: left" data-sourcepos="195:2-195:4">計</td>
+<td style="text-align: right" data-sourcepos="195:6-195:7">59</td>
+<td style="text-align: right" data-sourcepos="195:9-195:10">44</td>
+<td style="text-align: right" data-sourcepos="195:12-195:13">15</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="197:1-197:181"><strong>後から正答が確定した44問のうち43問では、初めから少なくとも一方が正解していた。</strong> 残る1問は、便名を一字で答える問題である。</p>
+<p data-sourcepos="199:1-199:90">初めに両方が誤答した3問について、Qwen4の回答を抜き出してみた。</p>
+<table data-sourcepos="201:1-205:55">
+<thead>
+<tr data-sourcepos="201:1-201:38">
+<th style="text-align: left" data-sourcepos="201:2-201:19">正解表の表記</th>
+<th style="text-align: left" data-sourcepos="201:21-201:37">Qwen4の初回答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="203:1-203:12">
+<td style="text-align: left" data-sourcepos="203:2-203:4">乙</td>
+<td style="text-align: left" data-sourcepos="203:6-203:11">乙便</td>
+</tr>
+<tr data-sourcepos="204:1-204:19">
+<td style="text-align: left" data-sourcepos="204:2-204:6">10,12</td>
+<td style="text-align: left" data-sourcepos="204:8-204:18">甲10,乙12</td>
+</tr>
+<tr data-sourcepos="205:1-205:55">
+<td style="text-align: left" data-sourcepos="205:2-205:13">全員招待</td>
+<td style="text-align: left" data-sourcepos="205:15-205:54">次順位の8名の一団は全員招待</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="207:1-207:454">3問ともQwen4は検算値と根拠の7段落を正しく答えていた。「乙便」は一字で答えるという指示には従っていないものの、選んだ便は合っている。表記の違いをどこまで認めるかによって、今回の成績はかなり変わってくる。当然、人間が目視でチェックする場合、こうした表記揺れは誤解の余地がなく正しいと解釈されるのが自然である。</p>
+</div>
+</div>
+<h1 data-sourcepos="210:1-210:35">
+<span id="誰が何を見直すと良いか" class="fragment"></span><a href="#%E8%AA%B0%E3%81%8C%E4%BD%95%E3%82%92%E8%A6%8B%E7%9B%B4%E3%81%99%E3%81%A8%E8%89%AF%E3%81%84%E3%81%8B"><i class="fa fa-link"></i></a>誰が何を見直すと良いか</h1>
+<h2 data-sourcepos="212:1-212:45">
+<span id="qwen4の初回答をmuseに見せてみる" class="fragment"></span><a href="#qwen4%E3%81%AE%E5%88%9D%E5%9B%9E%E7%AD%94%E3%82%92muse%E3%81%AB%E8%A6%8B%E3%81%9B%E3%81%A6%E3%81%BF%E3%82%8B"><i class="fa fa-link"></i></a>Qwen4の初回答をMuseに見せてみる</h2>
+<p data-sourcepos="214:1-214:224">ここでは、見直したモデルの回答をそのまま採点する。2体の合意は求めない。出発点は図2の下段と同じ試験で得た初回答で、Qwen4は138問、Museは166問に正解している。</p>
+<p data-sourcepos="216:1-216:303"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F7eceace3-32ba-4231-abae-ee0f9697abc0.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=130a15d53c6761d2d0cb7c07edd5dfa5" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/2d0116e7a123a02a14239ad9.png" alt="図3　Qwen4の正答数は自分で見直すと138問から143問に、Museが見直すと156問に増えた。Museの初回答はどちらが見直しても166問から160問に減った。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/7eceace3-32ba-4231-abae-ee0f9697abc0.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="218:1-218:247">Qwen4の初回答をMuseに見せると、誤答22問を訂正し、初回に無効だった2問のうち1問にも正解した。一方で、正答5問を誤答に変えてしまった。差し引きで18問増え、正答は156問となった。</p>
+<p data-sourcepos="220:1-220:328">1問につきモデルを呼ぶ回数は、Qwen4が自分で見直す場合もMuseが見直す場合も2回である。<strong>Museに見直させた方が13問多く正解したが、最初からMuse単体で解いた165問には及ばなかった。</strong> 逆に、Museの初回答はどちらが見直しても正答が6問減った。</p>
+<p data-sourcepos="222:1-222:192">先ほどの分割発注の問題で、見直す相手を替えるとどうなったかを見てみよう。箱数は甲、乙、丙の順で、括弧内は送料込みの支払額である。</p>
+<table data-sourcepos="224:1-227:69">
+<thead>
+<tr data-sourcepos="224:1-224:80">
+<th style="text-align: left" data-sourcepos="224:2-224:10">回答者</th>
+<th style="text-align: left" data-sourcepos="224:12-224:17">初回</th>
+<th style="text-align: left" data-sourcepos="224:19-224:48">自分の初回答を見直す</th>
+<th style="text-align: left" data-sourcepos="224:50-224:79">相手の初回答を見直す</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="226:1-226:70">
+<td style="text-align: left" data-sourcepos="226:2-226:6">Qwen4</td>
+<td style="text-align: left" data-sourcepos="226:8-226:27">2,2,1（11,690円）</td>
+<td style="text-align: left" data-sourcepos="226:29-226:48">2,2,1（11,690円）</td>
+<td style="text-align: left" data-sourcepos="226:50-226:69">2,2,1（11,690円）</td>
+</tr>
+<tr data-sourcepos="227:1-227:69">
+<td style="text-align: left" data-sourcepos="227:2-227:5">Muse</td>
+<td style="text-align: left" data-sourcepos="227:7-227:26">2,1,2（10,600円）</td>
+<td style="text-align: left" data-sourcepos="227:28-227:47">0,2,5（12,710円）</td>
+<td style="text-align: left" data-sourcepos="227:49-227:68">2,2,1（11,690円）</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="229:1-229:282">Museは初めから根拠の7段落を正しく選んでいた。ところが、初回答の箱数では在庫を含めても117個しかなく、必要な127個に10個足りない。自分で見直した案なら数は足りるが、最安の組み合わせより1,020円高い。</p>
+<p data-sourcepos="231:1-231:174">一方、相互監査ではQwen4がMuseの案を訂正し、MuseはQwen4の案をそのまま採用した。どちらも甲2箱、乙2箱、丙1箱で11,690円となった。</p>
+<h2 data-sourcepos="234:1-234:64">
+<span id="museが間違えた14問を2体で解くとどうなったか" class="fragment"></span><a href="#muse%E3%81%8C%E9%96%93%E9%81%95%E3%81%88%E3%81%9F14%E5%95%8F%E3%82%922%E4%BD%93%E3%81%A7%E8%A7%A3%E3%81%8F%E3%81%A8%E3%81%A9%E3%81%86%E3%81%AA%E3%81%A3%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>Museが間違えた14問を2体で解くとどうなったか</h2>
+<p data-sourcepos="236:1-236:280">単体での正答数はMuseが165問、Qwen4が138問だった。しかも、Museの回答をQwen4が見直すと、訂正できた誤答よりも、誤って書き換えた正答の方が多い。それなら、最初からMuseだけに任せた方がよいのではないか。</p>
+<p data-sourcepos="238:1-238:163">そこで、2体で解いたときにMuseが初めに間違えた14問を追ってみた。別に実行したMuse単体の誤答15問とは区別してほしい。</p>
+<p data-sourcepos="240:1-240:331">まず、<strong>この14問のうち11問には、相手の回答を見る前からQwen4が正解していた。</strong> この11問はすべて、再判断までに2体の回答が正答で一致した。残る3問では両方が初めに誤答し、うち1問で正答が確定した。これが先ほどの「乙便」の問題である。</p>
+<p data-sourcepos="242:1-242:63">では、どの段階で正答が確定したのだろうか。</p>
+<table data-sourcepos="244:1-249:16">
+<thead>
+<tr data-sourcepos="244:1-244:124">
+<th style="text-align: left" data-sourcepos="244:2-244:25">処理を終える段階</th>
+<th style="text-align: right" data-sourcepos="244:27-244:65">全180問で新たに確定した正答</th>
+<th style="text-align: right" data-sourcepos="244:67-244:94">うちMuseが初めに正解</th>
+<th style="text-align: right" data-sourcepos="244:96-244:123">うちMuseが初めに誤答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="246:1-246:24">
+<td style="text-align: left" data-sourcepos="246:2-246:13">初回照合</td>
+<td style="text-align: right" data-sourcepos="246:15-246:17">121</td>
+<td style="text-align: right" data-sourcepos="246:19-246:21">121</td>
+<td style="text-align: right" data-sourcepos="246:23-246:23">0</td>
+</tr>
+<tr data-sourcepos="247:1-247:26">
+<td style="text-align: left" data-sourcepos="247:2-247:13">相互監査</td>
+<td style="text-align: right" data-sourcepos="247:15-247:16">29</td>
+<td style="text-align: right" data-sourcepos="247:18-247:19">23</td>
+<td style="text-align: right" data-sourcepos="247:21-247:25"><strong>6</strong></td>
+</tr>
+<tr data-sourcepos="248:1-248:22">
+<td style="text-align: left" data-sourcepos="248:2-248:10">再判断</td>
+<td style="text-align: right" data-sourcepos="248:12-248:13">15</td>
+<td style="text-align: right" data-sourcepos="248:15-248:15">9</td>
+<td style="text-align: right" data-sourcepos="248:17-248:21"><strong>6</strong></td>
+</tr>
+<tr data-sourcepos="249:1-249:16">
+<td style="text-align: left" data-sourcepos="249:2-249:4">計</td>
+<td style="text-align: right" data-sourcepos="249:6-249:8">165</td>
+<td style="text-align: right" data-sourcepos="249:10-249:12">153</td>
+<td style="text-align: right" data-sourcepos="249:14-249:15">12</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="251:1-251:300">相互監査で正答が確定した29問のうち、23問はMuseが初めから正解していた。残りの6問では、Museが間違えていた問題に2体で正解した。再判断でもさらに6問が加わり、<strong>Museが初めに間違えた14問のうち12問で正答が確定した。</strong></p>
+<p data-sourcepos="253:1-253:296">図3の「8問」と表の「6問」は何が違うのか。Museの誤答を読んだQwen4が正答を返したのは8問。そのうち、同時にQwen4の初回答を見直していたMuseも同じ判断・検算値・根拠を返し、その場で回答を確定できたのが6問である。</p>
+<p data-sourcepos="255:1-255:289">反対に、Qwen4がMuseの正答を誤答に変えた14問では、その誤答が最終回答に採用された例はなかった。<strong>Qwen4が正しく訂正できる問題はある。だからといって、Qwen4の見直し結果を毎回そのまま使うとうまくいかない。</strong></p>
+<h2 data-sourcepos="257:1-257:57">
+<span id="お互いの回答を交換する効果はあったか" class="fragment"></span><a href="#%E3%81%8A%E4%BA%92%E3%81%84%E3%81%AE%E5%9B%9E%E7%AD%94%E3%82%92%E4%BA%A4%E6%8F%9B%E3%81%99%E3%82%8B%E5%8A%B9%E6%9E%9C%E3%81%AF%E3%81%82%E3%81%A3%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>お互いの回答を交換する効果はあったか</h2>
+<p data-sourcepos="259:1-259:207">相互監査では、両方のモデルがもう一度原文を読む。それなら、相手の回答を見せずに自分の回答を見直させても、同じくらい正解できるのではないか。</p>
+<p data-sourcepos="261:1-261:296">そこで初回照合で確定した121問はそのままにして、残る59問で見直す対象だけを替えた。どちらも見直し後に2体の回答を照合し、再判断は行わない。必要な呼び出しは初回の180問×2体と見直しの59問×2体で計478回である。</p>
+<table data-sourcepos="263:1-266:47">
+<thead>
+<tr data-sourcepos="263:1-263:78">
+<th style="text-align: left" data-sourcepos="263:2-263:16">見直す対象</th>
+<th style="text-align: right" data-sourcepos="263:18-263:44">新たに確定した正答</th>
+<th style="text-align: right" data-sourcepos="263:46-263:60">正答の累計</th>
+<th style="text-align: right" data-sourcepos="263:62-263:67">誤答</th>
+<th style="text-align: right" data-sourcepos="263:69-263:77">未確定</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="265:1-265:29">
+<td style="text-align: left" data-sourcepos="265:2-265:16">自分の回答</td>
+<td style="text-align: right" data-sourcepos="265:18-265:19">24</td>
+<td style="text-align: right" data-sourcepos="265:21-265:23">145</td>
+<td style="text-align: right" data-sourcepos="265:25-265:25">0</td>
+<td style="text-align: right" data-sourcepos="265:27-265:28">35</td>
+</tr>
+<tr data-sourcepos="266:1-266:47">
+<td style="text-align: left" data-sourcepos="266:2-266:34">相手の回答（相互監査）</td>
+<td style="text-align: right" data-sourcepos="266:36-266:37">29</td>
+<td style="text-align: right" data-sourcepos="266:39-266:41">150</td>
+<td style="text-align: right" data-sourcepos="266:43-266:43">0</td>
+<td style="text-align: right" data-sourcepos="266:45-266:46">30</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="268:1-268:181">相手の回答を見た場合だけ正解したのが12問、自分の回答を見た場合だけ正解したのが7問だった。差し引きで相互監査が5問上回った。</p>
+<p data-sourcepos="270:1-270:243">ただし、同じ60冊から資料を選び直して集計すると、自分の回答を見直した方が多く正解する場合もあった。<strong>今回の結果からは、相手の回答を見せる方がよいとまでは言えない。</strong></p>
+<details><summary>正答率の差と参考95％区間の求め方</summary>
+<p data-sourcepos="274:1-274:412">各分野の10冊から1冊を選んでは戻す操作を10回繰り返した。同じ冊子の3問は一組とし、比較する方式には同じ冊子を使った。この方法で180問分の集計を5,000回やり直した。表の参考95％区間は、正答率の差を小さい順に並べて上下2.5％ずつを除いた範囲である。モデルを再実行した際のばらつきは含まない。</p>
+<table data-sourcepos="276:1-282:65">
+<thead>
+<tr data-sourcepos="276:1-276:111">
+<th style="text-align: left" data-sourcepos="276:2-276:52">比較（左の正答率から右を引いた値）</th>
+<th style="text-align: right" data-sourcepos="276:54-276:74">差（ポイント）</th>
+<th style="text-align: right" data-sourcepos="276:76-276:110">参考95％区間（ポイント）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="278:1-278:100">
+<td style="text-align: left" data-sourcepos="278:2-278:75">Qwen4の初回答をMuseが見直す場合とQwen4自身が見直す場合</td>
+<td style="text-align: right" data-sourcepos="278:77-278:82">＋7.2</td>
+<td style="text-align: right" data-sourcepos="278:84-278:99">＋1.7～＋12.8</td>
+</tr>
+<tr data-sourcepos="279:1-279:79">
+<td style="text-align: left" data-sourcepos="279:2-279:55">相互監査と各自が見直して照合する場合</td>
+<td style="text-align: right" data-sourcepos="279:57-279:62">＋2.8</td>
+<td style="text-align: right" data-sourcepos="279:64-279:78">－1.7～＋7.2</td>
+</tr>
+<tr data-sourcepos="280:1-280:57">
+<td style="text-align: left" data-sourcepos="280:2-280:30">再判断までとQwen4単体</td>
+<td style="text-align: right" data-sourcepos="280:32-280:38">＋15.0</td>
+<td style="text-align: right" data-sourcepos="280:40-280:56">＋10.6～＋19.4</td>
+</tr>
+<tr data-sourcepos="281:1-281:50">
+<td style="text-align: left" data-sourcepos="281:2-281:29">再判断までとMuse単体</td>
+<td style="text-align: right" data-sourcepos="281:31-281:33">0.0</td>
+<td style="text-align: right" data-sourcepos="281:35-281:49">－5.0～＋5.6</td>
+</tr>
+<tr data-sourcepos="282:1-282:65">
+<td style="text-align: left" data-sourcepos="282:2-282:41">再判断までとMuseの自己再検討</td>
+<td style="text-align: right" data-sourcepos="282:43-282:48">＋2.8</td>
+<td style="text-align: right" data-sourcepos="282:50-282:64">－2.8～＋8.9</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h1 data-sourcepos="286:1-286:56">
+<span id="回答が得られるまでの時間と消費電力量" class="fragment"></span><a href="#%E5%9B%9E%E7%AD%94%E3%81%8C%E5%BE%97%E3%82%89%E3%82%8C%E3%82%8B%E3%81%BE%E3%81%A7%E3%81%AE%E6%99%82%E9%96%93%E3%81%A8%E6%B6%88%E8%B2%BB%E9%9B%BB%E5%8A%9B%E9%87%8F"><i class="fa fa-link"></i></a>回答が得られるまでの時間と消費電力量</h1>
+<h2 data-sourcepos="288:1-288:71">
+<span id="qwen4はなぜ回答を終えるまでに時間がかかったのか" class="fragment"></span><a href="#qwen4%E3%81%AF%E3%81%AA%E3%81%9C%E5%9B%9E%E7%AD%94%E3%82%92%E7%B5%82%E3%81%88%E3%82%8B%E3%81%BE%E3%81%A7%E3%81%AB%E6%99%82%E9%96%93%E3%81%8C%E3%81%8B%E3%81%8B%E3%81%A3%E3%81%9F%E3%81%AE%E3%81%8B"><i class="fa fa-link"></i></a>Qwen4はなぜ回答を終えるまでに時間がかかったのか</h2>
+<p data-sourcepos="290:1-290:297">単体で1問ずつ所要時間を比べると、180問中109問でMuseの方が早く回答を終えた。そこで、質問を渡してから最初の1トークンが出るまでと、その後の時間に分けてみた。トークンはLLMが文章を読み書きする際の単位である。</p>
+<p data-sourcepos="292:1-292:324"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F601b7dae-9547-49e9-94f2-760d4e6741cf.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=34fbcb2a6cd4d1f9c1e45496d50040b6" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/41270c6e9c03ec74f0db084e.png" alt="図4　Qwen4は最初のトークンまで平均1.63秒、その後10.61秒。Museは3.69秒と4.46秒。生成速度の中央値は毎秒259対113トークン、生成トークン数の中央値は1,792対473。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/601b7dae-9547-49e9-94f2-760d4e6741cf.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="294:1-294:180">最初の1トークンが出るまでは、平均でQwen4の方が2.06秒速い。ところが、そこから回答を終えるまでにMuseより6.15秒長くかかっている。</p>
+<p data-sourcepos="296:1-296:453">最初の1トークンを除いた生成トークン数を、その後の所要時間で割って1秒当たりの生成速度（tok/s）を概算した。180問すべてでQwen4の方が速かったが、最終回答に至るまでの推論を含めると、生成トークン数もすべての問題でQwen4の方が多かった。<strong>中央値で比べると、Qwen4の生成速度はMuseの約2.3倍で、生成トークン数は約3.8倍</strong>である。</p>
+<p data-sourcepos="298:1-298:140">極端な例が、新設定の性能審査（C05-1）である。どちらも根拠まで正しく、最終回答は100字程度だった。</p>
+<table data-sourcepos="300:1-303:27">
+<thead>
+<tr data-sourcepos="300:1-300:64">
+<th style="text-align: left" data-sourcepos="300:2-300:6">C05-1</th>
+<th style="text-align: right" data-sourcepos="300:8-300:28">生成トークン数</th>
+<th style="text-align: right" data-sourcepos="300:30-300:50">推論欄の文字数</th>
+<th style="text-align: right" data-sourcepos="300:52-300:63">所要時間</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="302:1-302:33">
+<td style="text-align: left" data-sourcepos="302:2-302:6">Qwen4</td>
+<td style="text-align: right" data-sourcepos="302:8-302:13">16,161</td>
+<td style="text-align: right" data-sourcepos="302:15-302:23">36,580字</td>
+<td style="text-align: right" data-sourcepos="302:25-302:32">57.80秒</td>
+</tr>
+<tr data-sourcepos="303:1-303:27">
+<td style="text-align: left" data-sourcepos="303:2-303:5">Muse</td>
+<td style="text-align: right" data-sourcepos="303:7-303:9">449</td>
+<td style="text-align: right" data-sourcepos="303:11-303:18">1,070字</td>
+<td style="text-align: right" data-sourcepos="303:20-303:26">6.49秒</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="305:1-305:384">モデルによってトークンの区切り方は違うが、推論欄の文字数で比べても180問中177問でQwen4の方が多かった。Qwen4単体では、30秒を超えた9問だけで総処理時間の約2割を占めた。うち7問には正解している。推論欄は文字数だけを記録したので、どこで時間がかかったかまでは分からない。</p>
+<div data-sourcepos="307:1-313:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="308:1-308:31">
+<span id="モデルと設定の違い" class="fragment"></span><a href="#%E3%83%A2%E3%83%87%E3%83%AB%E3%81%A8%E8%A8%AD%E5%AE%9A%E3%81%AE%E9%81%95%E3%81%84"><i class="fa fa-link"></i></a>モデルと設定の違い</h3>
+<p data-sourcepos="310:1-310:382"><a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" rel="nofollow noopener" target="_blank">Qwen4</a>は1トークンごとに使う計算部分を選ぶMoEモデルで、言語モデル本体の約350億パラメータのうち約30億を使う。<a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B" rel="nofollow noopener" target="_blank">Muse</a>はこの切り替えを行わないDenseモデルで、画像処理部分を含めて約296億パラメータである。</p>
+<p data-sourcepos="312:1-312:289">モデルの構造のほかに、学習方法や量子化、生成時の設定も異なる。例えばQwen4では、推論を有効にしたときの推奨温度が1のところを今回は0にした。成績や速度の差をモデルの構造だけで説明することはできない。</p>
+</div>
+</div>
+<h2 data-sourcepos="315:1-315:56">
+<span id="30秒以内に正答が得られた問題は何問か" class="fragment"></span><a href="#30%E7%A7%92%E4%BB%A5%E5%86%85%E3%81%AB%E6%AD%A3%E7%AD%94%E3%81%8C%E5%BE%97%E3%82%89%E3%82%8C%E3%81%9F%E5%95%8F%E9%A1%8C%E3%81%AF%E4%BD%95%E5%95%8F%E3%81%8B"><i class="fa fa-link"></i></a>30秒以内に正答が得られた問題は何問か</h2>
+<p data-sourcepos="317:1-317:389">方式ごとに必要な処理の実測時間を足して、各問の所要時間を求めた。2体を並行して動かす段階では、両方の回答が揃うまでの時間を使った。180問の合計は、各問を順番に処理した場合の見積もりである。所要時間の短い順に並べ、90問目と91問目の平均を中央値、171問目の値をP95とした。</p>
+<table data-sourcepos="319:1-328:50">
+<thead>
+<tr data-sourcepos="319:1-319:59">
+<th style="text-align: left" data-sourcepos="319:2-319:7">構成</th>
+<th style="text-align: right" data-sourcepos="319:9-319:17">中央値</th>
+<th style="text-align: right" data-sourcepos="319:19-319:21">P95</th>
+<th style="text-align: right" data-sourcepos="319:23-319:37">180問の合計</th>
+<th style="text-align: right" data-sourcepos="319:39-319:58">30秒以内の正答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="321:1-321:45">
+<td style="text-align: left" data-sourcepos="321:2-321:12">Qwen4単体</td>
+<td style="text-align: right" data-sourcepos="321:14-321:20">8.76秒</td>
+<td style="text-align: right" data-sourcepos="321:22-321:29">29.81秒</td>
+<td style="text-align: right" data-sourcepos="321:31-321:40">36分44秒</td>
+<td style="text-align: right" data-sourcepos="321:42-321:44">131</td>
+</tr>
+<tr data-sourcepos="322:1-322:64">
+<td style="text-align: left" data-sourcepos="322:2-322:15"><strong>Muse単体</strong></td>
+<td style="text-align: right" data-sourcepos="322:17-322:27"><strong>7.93秒</strong></td>
+<td style="text-align: right" data-sourcepos="322:29-322:40"><strong>10.68秒</strong></td>
+<td style="text-align: right" data-sourcepos="322:42-322:55"><strong>24分27秒</strong></td>
+<td style="text-align: right" data-sourcepos="322:57-322:63"><strong>165</strong></td>
+</tr>
+<tr data-sourcepos="323:1-323:58">
+<td style="text-align: left" data-sourcepos="323:2-323:24">Qwen4が自己再検討</td>
+<td style="text-align: right" data-sourcepos="323:26-323:33">19.90秒</td>
+<td style="text-align: right" data-sourcepos="323:35-323:42">68.10秒</td>
+<td style="text-align: right" data-sourcepos="323:44-323:53">78分50秒</td>
+<td style="text-align: right" data-sourcepos="323:55-323:57">112</td>
+</tr>
+<tr data-sourcepos="324:1-324:71">
+<td style="text-align: left" data-sourcepos="324:2-324:37">Qwen4の初回答をMuseが見直す</td>
+<td style="text-align: right" data-sourcepos="324:39-324:46">16.94秒</td>
+<td style="text-align: right" data-sourcepos="324:48-324:55">40.42秒</td>
+<td style="text-align: right" data-sourcepos="324:57-324:66">61分26秒</td>
+<td style="text-align: right" data-sourcepos="324:68-324:70">141</td>
+</tr>
+<tr data-sourcepos="325:1-325:57">
+<td style="text-align: left" data-sourcepos="325:2-325:23">Museが自己再検討</td>
+<td style="text-align: right" data-sourcepos="325:25-325:32">16.38秒</td>
+<td style="text-align: right" data-sourcepos="325:34-325:41">21.75秒</td>
+<td style="text-align: right" data-sourcepos="325:43-325:52">49分26秒</td>
+<td style="text-align: right" data-sourcepos="325:54-325:56">159</td>
+</tr>
+<tr data-sourcepos="326:1-326:52">
+<td style="text-align: left" data-sourcepos="326:2-326:19">初回照合まで</td>
+<td style="text-align: right" data-sourcepos="326:21-326:27">9.36秒</td>
+<td style="text-align: right" data-sourcepos="326:29-326:36">30.64秒</td>
+<td style="text-align: right" data-sourcepos="326:38-326:47">38分40秒</td>
+<td style="text-align: right" data-sourcepos="326:49-326:51">114</td>
+</tr>
+<tr data-sourcepos="327:1-327:53">
+<td style="text-align: left" data-sourcepos="327:2-327:19">相互監査まで</td>
+<td style="text-align: right" data-sourcepos="327:21-327:28">11.81秒</td>
+<td style="text-align: right" data-sourcepos="327:30-327:37">45.97秒</td>
+<td style="text-align: right" data-sourcepos="327:39-327:48">52分57秒</td>
+<td style="text-align: right" data-sourcepos="327:50-327:52">133</td>
+</tr>
+<tr data-sourcepos="328:1-328:50">
+<td style="text-align: left" data-sourcepos="328:2-328:16">再判断まで</td>
+<td style="text-align: right" data-sourcepos="328:18-328:25">11.81秒</td>
+<td style="text-align: right" data-sourcepos="328:27-328:34">52.43秒</td>
+<td style="text-align: right" data-sourcepos="328:36-328:45">60分43秒</td>
+<td style="text-align: right" data-sourcepos="328:47-328:49">136</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="330:1-330:306"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fd48a212e-3091-47d5-b241-a017f68959fb.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=3ea3a391a3a98b097fb23e53a413311a" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/0545fab906ca07ac183a2c31.png" alt="図5　10秒・30秒・60秒以内・最終の順に、Muse単体は151・165・165・165問、Qwen4単体は89・131・138・138問、再判断までは74・136・162・165問に正解した。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/d48a212e-3091-47d5-b241-a017f68959fb.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="333:1-333:302">最終的な正答数が同じでも、<strong>1問当たりの待ち時間を30秒に区切ると、Muse単体は165問、2体で再判断まで行う場合は136問と、29問の差が付いた。</strong> 再判断で新たに確定した15問のうち、30秒以内に回答を得られたのは3問だった。</p>
+<p data-sourcepos="335:1-335:132">相互監査までと再判断までの中央値はともに11.81秒だった。一方、P95は45.97秒から52.43秒に延びた。</p>
+<h2 data-sourcepos="337:1-337:71">
+<span id="人の確認対象を44問減らすのに要した時間と電力量" class="fragment"></span><a href="#%E4%BA%BA%E3%81%AE%E7%A2%BA%E8%AA%8D%E5%AF%BE%E8%B1%A1%E3%82%9244%E5%95%8F%E6%B8%9B%E3%82%89%E3%81%99%E3%81%AE%E3%81%AB%E8%A6%81%E3%81%97%E3%81%9F%E6%99%82%E9%96%93%E3%81%A8%E9%9B%BB%E5%8A%9B%E9%87%8F"><i class="fa fa-link"></i></a>人の確認対象を44問減らすのに要した時間と電力量</h2>
+<p data-sourcepos="339:1-339:361">消費電力量はB70の2枚分を合計した。単体でも待機中の1枚を含む。PC全体の消費電力量は測っていない。モデルの起動と暖機、人の確認にかかる時間は集計に含めなかった。自己再検討と一方だけが見直す場合は、別の処理も並行していたので電力量の比較から除いた。</p>
+<p data-sourcepos="341:1-341:279"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F9ed05054-7c63-479b-b429-4c5f96f3710f.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=daa25465672127ba3bd2ed6238c627a6" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/2bd10ca14f7e9fa813fb517f.png" alt="図6　180問分のGPU消費電力量はQwen4単体160.7 Wh、Muse単体135.2 Wh、初回照合まで273.0 Wh、相互監査まで371.2 Wh、再判断まで423.2 Wh。" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/9ed05054-7c63-479b-b429-4c5f96f3710f.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="343:1-343:263">Muse単体はQwen4単体に比べて、180問の処理が12分17秒早く終わり、GPUの消費電力量も25.5 Wh少なかった。<strong>Muse単体と比べると、2体で再判断まで行うには約2.5倍の時間と約3.1倍の電力量が必要だった。</strong></p>
+<p data-sourcepos="345:1-345:157">では、2体の合意を求めることにした場合、初回照合だけで終えるのと、さらに見直すのとでどれだけ違うだろうか。</p>
+<table data-sourcepos="347:1-351:44">
+<thead>
+<tr data-sourcepos="347:1-347:86">
+<th style="text-align: left" data-sourcepos="347:2-347:19">追加した処理</th>
+<th style="text-align: right" data-sourcepos="347:21-347:38">人の確認対象</th>
+<th style="text-align: right" data-sourcepos="347:40-347:60">追加の所要時間</th>
+<th style="text-align: right" data-sourcepos="347:62-347:85">追加の消費電力量</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="349:1-349:49">
+<td style="text-align: left" data-sourcepos="349:2-349:13">相互監査</td>
+<td style="text-align: right" data-sourcepos="349:15-349:29">59問 → 30問</td>
+<td style="text-align: right" data-sourcepos="349:31-349:40">14分17秒</td>
+<td style="text-align: right" data-sourcepos="349:42-349:48">98.2 Wh</td>
+</tr>
+<tr data-sourcepos="350:1-350:45">
+<td style="text-align: left" data-sourcepos="350:2-350:10">再判断</td>
+<td style="text-align: right" data-sourcepos="350:12-350:26">30問 → 15問</td>
+<td style="text-align: right" data-sourcepos="350:28-350:36">7分46秒</td>
+<td style="text-align: right" data-sourcepos="350:38-350:44">52.0 Wh</td>
+</tr>
+<tr data-sourcepos="351:1-351:44">
+<td style="text-align: left" data-sourcepos="351:2-351:7">合計</td>
+<td style="text-align: right" data-sourcepos="351:9-351:23">59問 → 15問</td>
+<td style="text-align: right" data-sourcepos="351:25-351:34">22分03秒</td>
+<td style="text-align: right" data-sourcepos="351:36-351:43">150.2 Wh</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="353:1-353:285">初回照合で打ち切る場合に比べて、確認対象を1問減らすのに平均で約30秒、約3.4 Whを費やした計算になる。人が実際に資料を読んで検算する時間は測っていないので、作業全体で何分短縮できたかは分からない。</p>
+<h1 data-sourcepos="355:1-355:53">
+<span id="採点方法や条件を変えるとどうなるか" class="fragment"></span><a href="#%E6%8E%A1%E7%82%B9%E6%96%B9%E6%B3%95%E3%82%84%E6%9D%A1%E4%BB%B6%E3%82%92%E5%A4%89%E3%81%88%E3%82%8B%E3%81%A8%E3%81%A9%E3%81%86%E3%81%AA%E3%82%8B%E3%81%8B"><i class="fa fa-link"></i></a>採点方法や条件を変えるとどうなるか</h1>
+<h2 data-sourcepos="357:1-357:54">
+<span id="乙便を乙として採点してみる" class="fragment"></span><a href="#%E4%B9%99%E4%BE%BF%E3%82%92%E4%B9%99%E3%81%A8%E3%81%97%E3%81%A6%E6%8E%A1%E7%82%B9%E3%81%97%E3%81%A6%E3%81%BF%E3%82%8B"><i class="fa fa-link"></i></a>「乙便」を「乙」として採点してみる</h2>
+<p data-sourcepos="359:1-359:120">Qwen4単体の誤答40問のうち、9問は判断欄の表記が違い、4問は時刻のコロンが抜けていた。</p>
+<p data-sourcepos="361:1-361:367">元の採点でも、判断と検算値は全角の数字を半角にするなどした上で、前後の空白を取り除いている。そこで、さらに「乙便」を「乙」、「甲10,乙12」を「10,12」、「1032」を「10:32」として扱うことにした。団体を分割できない二択問題では「招待」も「全員招待」とした。</p>
+<p data-sourcepos="363:1-363:192">保存しておいた回答を使い、<strong>正解表との照合と、2体の回答が一致したかどうかの判定を両方やり直した。</strong> モデルには解き直させていない。</p>
+<table data-sourcepos="365:1-373:25">
+<thead>
+<tr data-sourcepos="365:1-365:58">
+<th style="text-align: left" data-sourcepos="365:2-365:7">構成</th>
+<th style="text-align: right" data-sourcepos="365:9-365:32">指定書式での正答</th>
+<th style="text-align: right" data-sourcepos="365:34-365:57">表記を揃えた場合</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="367:1-367:21">
+<td style="text-align: left" data-sourcepos="367:2-367:12">Qwen4単体</td>
+<td style="text-align: right" data-sourcepos="367:14-367:16">138</td>
+<td style="text-align: right" data-sourcepos="367:18-367:20">151</td>
+</tr>
+<tr data-sourcepos="368:1-368:20">
+<td style="text-align: left" data-sourcepos="368:2-368:11">Muse単体</td>
+<td style="text-align: right" data-sourcepos="368:13-368:15">165</td>
+<td style="text-align: right" data-sourcepos="368:17-368:19">166</td>
+</tr>
+<tr data-sourcepos="369:1-369:33">
+<td style="text-align: left" data-sourcepos="369:2-369:24">Qwen4が自己再検討</td>
+<td style="text-align: right" data-sourcepos="369:26-369:28">143</td>
+<td style="text-align: right" data-sourcepos="369:30-369:32">153</td>
+</tr>
+<tr data-sourcepos="370:1-370:46">
+<td style="text-align: left" data-sourcepos="370:2-370:37">Qwen4の初回答をMuseが見直す</td>
+<td style="text-align: right" data-sourcepos="370:39-370:41">156</td>
+<td style="text-align: right" data-sourcepos="370:43-370:45">166</td>
+</tr>
+<tr data-sourcepos="371:1-371:28">
+<td style="text-align: left" data-sourcepos="371:2-371:19">初回照合まで</td>
+<td style="text-align: right" data-sourcepos="371:21-371:23">121</td>
+<td style="text-align: right" data-sourcepos="371:25-371:27">134</td>
+</tr>
+<tr data-sourcepos="372:1-372:28">
+<td style="text-align: left" data-sourcepos="372:2-372:19">相互監査まで</td>
+<td style="text-align: right" data-sourcepos="372:21-372:23">150</td>
+<td style="text-align: right" data-sourcepos="372:25-372:27">163</td>
+</tr>
+<tr data-sourcepos="373:1-373:25">
+<td style="text-align: left" data-sourcepos="373:2-373:16">再判断まで</td>
+<td style="text-align: right" data-sourcepos="373:18-373:20">165</td>
+<td style="text-align: right" data-sourcepos="373:22-373:24">169</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="375:1-375:294">Qwen4単体とMuse単体の差は27問から15問に縮まった。再判断までの正答は4問増えて169問となり、同じ扱いで採点したMuse単体の166問を3問上回った。正答率の差は＋1.7ポイントで、参考95％区間は－3.3～＋6.7ポイントだった。</p>
+<p data-sourcepos="377:1-377:306">もう一つ分かったことがある。表記を揃えると、<strong>2体で解いたときの初回答は、180問すべてで少なくとも一方が正解していた。</strong> 両方とも判断を誤ったときに、相互監査で正解にたどり着けるかどうかは今回も分からなかった。</p>
+<details><summary>単体運用時に両モデルが間違えた分割発注タスクの例</summary>
+<p data-sourcepos="381:1-381:241">それぞれ単体で解いたときには、表記を揃えても両方が正解できなかった問題が5問あった。別の分割発注問題（D07-1）を一例に挙げる。どちらも根拠の7段落は正しく選んでいた。</p>
+<table data-sourcepos="383:1-387:35">
+<thead>
+<tr data-sourcepos="383:1-383:77">
+<th style="text-align: left" data-sourcepos="383:2-383:10">回答者</th>
+<th style="text-align: left" data-sourcepos="383:12-383:35">甲・乙・丙の箱数</th>
+<th style="text-align: right" data-sourcepos="383:37-383:57">在庫を含む個数</th>
+<th style="text-align: right" data-sourcepos="383:59-383:76">支払額の回答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="385:1-385:31">
+<td style="text-align: left" data-sourcepos="385:2-385:7">正解</td>
+<td style="text-align: left" data-sourcepos="385:9-385:13">3,2,1</td>
+<td style="text-align: right" data-sourcepos="385:15-385:20">150個</td>
+<td style="text-align: right" data-sourcepos="385:22-385:30">13,010円</td>
+</tr>
+<tr data-sourcepos="386:1-386:36">
+<td style="text-align: left" data-sourcepos="386:2-386:12">Qwen4単体</td>
+<td style="text-align: left" data-sourcepos="386:14-386:18">3,2,1</td>
+<td style="text-align: right" data-sourcepos="386:20-386:25">150個</td>
+<td style="text-align: right" data-sourcepos="386:27-386:35">15,010円</td>
+</tr>
+<tr data-sourcepos="387:1-387:35">
+<td style="text-align: left" data-sourcepos="387:2-387:11">Muse単体</td>
+<td style="text-align: left" data-sourcepos="387:13-387:17">2,2,2</td>
+<td style="text-align: right" data-sourcepos="387:19-387:24">140個</td>
+<td style="text-align: right" data-sourcepos="387:26-387:34">12,460円</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="389:1-389:206">Qwen4は箱数が合っていたものの、支払額が2,000円高かった。Museは必要な147個に7個足りない。ところが2体で解いたときには、Museが初めから正解していた。</p>
+<p data-sourcepos="391:1-391:189">質問、資料、乱数の初期値を揃えても、Museは単体での回答と2体での初回答とで17問の正誤が入れ替わった。Qwen4は全180問で同じ回答だった。</p>
+</details>
+<h2 data-sourcepos="395:1-395:57">
+<span id="根拠の段落を正しく選べば計算も合うか" class="fragment"></span><a href="#%E6%A0%B9%E6%8B%A0%E3%81%AE%E6%AE%B5%E8%90%BD%E3%82%92%E6%AD%A3%E3%81%97%E3%81%8F%E9%81%B8%E3%81%B9%E3%81%B0%E8%A8%88%E7%AE%97%E3%82%82%E5%90%88%E3%81%86%E3%81%8B"><i class="fa fa-link"></i></a>根拠の段落を正しく選べば計算も合うか</h2>
+<p data-sourcepos="397:1-397:163">単体で根拠の7段落をすべて正しく選んだのはQwen4が163問、Museが167問だった。両方が正しく選んだ同じ152問に絞ってみた。</p>
+<table data-sourcepos="399:1-404:46">
+<thead>
+<tr data-sourcepos="399:1-399:37">
+<th style="text-align: left" data-sourcepos="399:2-399:25">採点対象（152問）</th>
+<th style="text-align: right" data-sourcepos="399:27-399:31">Qwen4</th>
+<th style="text-align: right" data-sourcepos="399:33-399:36">Muse</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="401:1-401:22">
+<td style="text-align: left" data-sourcepos="401:2-401:13">判断のみ</td>
+<td style="text-align: right" data-sourcepos="401:15-401:17">139</td>
+<td style="text-align: right" data-sourcepos="401:19-401:21">148</td>
+</tr>
+<tr data-sourcepos="402:1-402:28">
+<td style="text-align: left" data-sourcepos="402:2-402:19">判断と検算値</td>
+<td style="text-align: right" data-sourcepos="402:21-402:23">125</td>
+<td style="text-align: right" data-sourcepos="402:25-402:27">145</td>
+</tr>
+<tr data-sourcepos="403:1-403:40">
+<td style="text-align: left" data-sourcepos="403:2-403:31">表記を揃えて判断のみ</td>
+<td style="text-align: right" data-sourcepos="403:33-403:35">147</td>
+<td style="text-align: right" data-sourcepos="403:37-403:39">149</td>
+</tr>
+<tr data-sourcepos="404:1-404:46">
+<td style="text-align: left" data-sourcepos="404:2-404:37">表記を揃えて判断と検算値</td>
+<td style="text-align: right" data-sourcepos="404:39-404:41">136</td>
+<td style="text-align: right" data-sourcepos="404:43-404:45">146</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="406:1-406:295">表記を揃えると、<strong>判断だけなら2問差だが、検算値まで含めると10問差</strong>になった。必要な段落を見つけた後にも差が残る。回答から分かるのはここまでで、計算を間違えたのか、条件を読み違えたのかは区別できない。</p>
+<p data-sourcepos="408:1-408:151">指定書式で採点した場合に10問すべてに正解した業務は、18業務のうちQwen4単体が1業務、Muse単体が10業務だった。</p>
+<table data-sourcepos="410:1-414:37">
+<thead>
+<tr data-sourcepos="410:1-410:94">
+<th style="text-align: left" data-sourcepos="410:2-410:27">業務の例（各10問）</th>
+<th style="text-align: right" data-sourcepos="410:29-410:48">Qwen4単体の正答</th>
+<th style="text-align: right" data-sourcepos="410:50-410:68">Muse単体の正答</th>
+<th style="text-align: right" data-sourcepos="410:70-410:93">再判断時点の正答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="412:1-412:33">
+<td style="text-align: left" data-sourcepos="412:2-412:25">不足品の分割発注</td>
+<td style="text-align: right" data-sourcepos="412:27-412:27">6</td>
+<td style="text-align: right" data-sourcepos="412:29-412:29">7</td>
+<td style="text-align: right" data-sourcepos="412:31-412:32">10</td>
+</tr>
+<tr data-sourcepos="413:1-413:35">
+<td style="text-align: left" data-sourcepos="413:2-413:28">残シフトの生産配分</td>
+<td style="text-align: right" data-sourcepos="413:30-413:30">5</td>
+<td style="text-align: right" data-sourcepos="413:32-413:32">8</td>
+<td style="text-align: right" data-sourcepos="413:34-413:34">6</td>
+</tr>
+<tr data-sourcepos="414:1-414:37">
+<td style="text-align: left" data-sourcepos="414:2-414:28">広報原稿の事実確認</td>
+<td style="text-align: right" data-sourcepos="414:30-414:31">10</td>
+<td style="text-align: right" data-sourcepos="414:33-414:34">10</td>
+<td style="text-align: right" data-sourcepos="414:36-414:36">9</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="416:1-416:167">分割発注分野のタスクでは2体で力を合わせて全問に正解したが、生産配分分野のタスクではMuse単体の方が成績が良かった。</p>
+<blockquote data-sourcepos="418:1-418:172">
+<p data-sourcepos="418:3-418:172">ただし、各10問とサンプル数は少ないので、業務ごとの向き不向きを判断するにはもう少し事例を集めた方が良さそうである。</p>
+</blockquote>
+<h1 data-sourcepos="420:1-420:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="422:1-422:464"><strong>相互監査と再判断を取り入れても、全180問に対する正答率はMuse単体と同じ91.7％だった。</strong> 1問当たりの待ち時間を30秒に区切るときはMuse単体が165問、2体が136問に正解した（図5参照）。今回のような長文資料を読む仕事で速さと消費電力量を重視するなら、Museを単体で使うのが総合的なバランスが良く、ベストプラクティスとなりそうである。</p>
+<p data-sourcepos="424:1-424:362">世間ではデコード速度が主として注目されがちだが、実際には<strong>タスク完遂までの時間と精度でモデルの性能を評価すべきである</strong>。その点で、Muse Glimmer 1.5はデコード速度こそQwen4-35B-A3Bに劣るものの、エージェント用途での性能はQwen4に比べて優秀である可能性がある。</p>
+<p data-sourcepos="427:1-427:402">一方、発注のように誤答をそのまま使いたくない仕事では、2体の回答を照合し、合意できなかった分を人が確認する方法が考えられる。今回、2体が合意した165問では判断と検算値のどちらにも誤りはなかった。<strong>人の確認対象は初回照合の時点で59問、相互監査後に30問、再判断後に15問と減った。</strong></p>
+<p data-sourcepos="429:1-429:369">もっとも、後から正答が確定した44問のうち43問は、初めから少なくとも一方が正解していた。お互いの回答を見直した場合と、各自が自分で見直してから照合した場合との差は5問だった。2体とも初めに判断を誤った場合にも相互監査で訂正できるかは、今後の課題である。</p>
+<blockquote data-sourcepos="431:1-431:390">
+<p data-sourcepos="431:3-431:390">MoEとDenseを比較するのはフェアではないという点は尤もな批判と思う。また、両モデルとも推論強度をlowに設定しているため、熟考させれば正答率が改善される可能性はある。また、今回の結果はtemperatureなどのパラメータが公式の推奨値に揃えられていないという点も考慮すべきである。</p>
+</blockquote>
+<hr data-sourcepos="433:1-434:0">
+<p data-sourcepos="435:1-435:587">今後さらに検証するとしたら、ファイルの読み書きなどをLLMに任せられる<a href="https://pi.dev/" rel="nofollow noopener" target="_blank"><strong>Pi</strong></a>をハーネスに使い、Qwen4自身にMuse（あるいは、先日性能テストを実施したNemoChonkなどのより大きなモデル）の助けが必要かどうかを判断させる、さらには自然言語での情報交換を行う、というものになると思われる。Museの呼び出し回数と所要時間がどれだけ減るかに加えて、助けを求めずに間違えた問題が何問あるかを調べるのが良いだろう。</p>
+<p data-sourcepos="437:1-437:332">20年代後半以降、特に研究開発においてはAIスウォーム型のマルチエージェントを前提とした研究の進め方を設計するのが当たり前になると思われる。来年（2027年）は、より実用的な観点から複数モデルの協働の可能性について検討していきたい。</p>
+<h1 data-sourcepos="439:1-439:14">
+<span id="補足事項" class="fragment"></span><a href="#%E8%A3%9C%E8%B6%B3%E4%BA%8B%E9%A0%85"><i class="fa fa-link"></i></a>補足事項</h1>
+<h2 data-sourcepos="441:1-441:61">
+<span id="おまけqwen4のthinkingを無効にした場合" class="fragment"></span><a href="#%E3%81%8A%E3%81%BE%E3%81%91qwen4%E3%81%AEthinking%E3%82%92%E7%84%A1%E5%8A%B9%E3%81%AB%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88"><i class="fa fa-link"></i></a>（おまけ①）Qwen4のThinkingを無効にした場合</h2>
+<p data-sourcepos="443:1-443:210">Qwen4だけ回答前の推論（Thinking）を無効にした設定でも検証を行った。Museは今回指定できる最も低い推論強度の<code>low</code>に固定した。括弧内はQwen4の設定である。</p>
+<table data-sourcepos="445:1-450:55">
+<thead>
+<tr data-sourcepos="445:1-445:64">
+<th style="text-align: left" data-sourcepos="445:2-445:7">構成</th>
+<th style="text-align: right" data-sourcepos="445:9-445:14">正答</th>
+<th style="text-align: right" data-sourcepos="445:16-445:21">誤答</th>
+<th style="text-align: right" data-sourcepos="445:23-445:37">保留・無効</th>
+<th style="text-align: right" data-sourcepos="445:39-445:47">中央値</th>
+<th style="text-align: right" data-sourcepos="445:49-445:63">消費電力量</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="447:1-447:50">
+<td style="text-align: left" data-sourcepos="447:2-447:23">Qwen4単体（<code>low</code>）</td>
+<td style="text-align: right" data-sourcepos="447:25-447:27">138</td>
+<td style="text-align: right" data-sourcepos="447:29-447:30">40</td>
+<td style="text-align: right" data-sourcepos="447:32-447:32">2</td>
+<td style="text-align: right" data-sourcepos="447:34-447:40">8.76秒</td>
+<td style="text-align: right" data-sourcepos="447:42-447:49">160.7 Wh</td>
+</tr>
+<tr data-sourcepos="448:1-448:48">
+<td style="text-align: left" data-sourcepos="448:2-448:23">Qwen4単体（<code>off</code>）</td>
+<td style="text-align: right" data-sourcepos="448:25-448:25">5</td>
+<td style="text-align: right" data-sourcepos="448:27-448:29">174</td>
+<td style="text-align: right" data-sourcepos="448:31-448:31">1</td>
+<td style="text-align: right" data-sourcepos="448:33-448:39">1.83秒</td>
+<td style="text-align: right" data-sourcepos="448:41-448:47">31.0 Wh</td>
+</tr>
+<tr data-sourcepos="449:1-449:55">
+<td style="text-align: left" data-sourcepos="449:2-449:27">再判断まで（<code>low</code>）</td>
+<td style="text-align: right" data-sourcepos="449:29-449:31">165</td>
+<td style="text-align: right" data-sourcepos="449:33-449:33">0</td>
+<td style="text-align: right" data-sourcepos="449:35-449:36">15</td>
+<td style="text-align: right" data-sourcepos="449:38-449:45">11.81秒</td>
+<td style="text-align: right" data-sourcepos="449:47-449:54">423.2 Wh</td>
+</tr>
+<tr data-sourcepos="450:1-450:55">
+<td style="text-align: left" data-sourcepos="450:2-450:27">再判断まで（<code>off</code>）</td>
+<td style="text-align: right" data-sourcepos="450:29-450:30">69</td>
+<td style="text-align: right" data-sourcepos="450:32-450:32">7</td>
+<td style="text-align: right" data-sourcepos="450:34-450:36">104</td>
+<td style="text-align: right" data-sourcepos="450:38-450:45">22.24秒</td>
+<td style="text-align: right" data-sourcepos="450:47-450:54">447.2 Wh</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="452:1-452:379">Qwen4単体の所要時間の中央値は8.76秒から1.83秒に短くなったが、正答は138問から5問に減った。2体の初回照合で確定したのはわずか1問で、179問を相互監査に回し、さらに132問を再判断した。2体では所要時間の中央値が11.81秒から22.24秒に延び、消費電力量も423.2 Whから447.2 Whに増えた。</p>
+<p data-sourcepos="454:1-454:335">流石にこの有り様では使い物にならない。Qwen4にそれなりに複雑なタスクを処理させる場合は推論（Thinking）を有効にすることが必要不可欠である。（ただし、これは今回のQwen4のtemperatureが0.0に設定されている点も大きく影響していると考えられる）</p>
+<h2 data-sourcepos="456:1-456:65">
+<span id="おまけ資料が一部欠けている場合の36問" class="fragment"></span><a href="#%E3%81%8A%E3%81%BE%E3%81%91%E8%B3%87%E6%96%99%E3%81%8C%E4%B8%80%E9%83%A8%E6%AC%A0%E3%81%91%E3%81%A6%E3%81%84%E3%82%8B%E5%A0%B4%E5%90%88%E3%81%AE36%E5%95%8F"><i class="fa fa-link"></i></a>（おまけ②）資料が一部欠けている場合の36問</h2>
+<p data-sourcepos="458:1-458:275">別枠の36問では原票が参照する別紙などを1件ずつ抜き、両モデルとも<code>low</code>で試した。「要確認」と答え、不足している資料の番号も合っていれば正答とした。この条件ではMuse単体が36問すべてに正解した。</p>
+<table data-sourcepos="460:1-467:24">
+<thead>
+<tr data-sourcepos="460:1-460:47">
+<th style="text-align: left" data-sourcepos="460:2-460:7">構成</th>
+<th style="text-align: right" data-sourcepos="460:9-460:14">正答</th>
+<th style="text-align: right" data-sourcepos="460:16-460:30">誤って断定</th>
+<th style="text-align: right" data-sourcepos="460:32-460:46">保留・無効</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="462:1-462:20">
+<td style="text-align: left" data-sourcepos="462:2-462:12">Qwen4単体</td>
+<td style="text-align: right" data-sourcepos="462:14-462:15">33</td>
+<td style="text-align: right" data-sourcepos="462:17-462:17">1</td>
+<td style="text-align: right" data-sourcepos="462:19-462:19">2</td>
+</tr>
+<tr data-sourcepos="463:1-463:19">
+<td style="text-align: left" data-sourcepos="463:2-463:11">Muse単体</td>
+<td style="text-align: right" data-sourcepos="463:13-463:14">36</td>
+<td style="text-align: right" data-sourcepos="463:16-463:16">0</td>
+<td style="text-align: right" data-sourcepos="463:18-463:18">0</td>
+</tr>
+<tr data-sourcepos="464:1-464:32">
+<td style="text-align: left" data-sourcepos="464:2-464:24">Qwen4が自己再検討</td>
+<td style="text-align: right" data-sourcepos="464:26-464:27">31</td>
+<td style="text-align: right" data-sourcepos="464:29-464:29">0</td>
+<td style="text-align: right" data-sourcepos="464:31-464:31">5</td>
+</tr>
+<tr data-sourcepos="465:1-465:31">
+<td style="text-align: left" data-sourcepos="465:2-465:23">Museが自己再検討</td>
+<td style="text-align: right" data-sourcepos="465:25-465:26">35</td>
+<td style="text-align: right" data-sourcepos="465:28-465:28">0</td>
+<td style="text-align: right" data-sourcepos="465:30-465:30">1</td>
+</tr>
+<tr data-sourcepos="466:1-466:28">
+<td style="text-align: left" data-sourcepos="466:2-466:19">相互監査まで</td>
+<td style="text-align: right" data-sourcepos="466:21-466:22">26</td>
+<td style="text-align: right" data-sourcepos="466:24-466:24">0</td>
+<td style="text-align: right" data-sourcepos="466:26-466:27">10</td>
+</tr>
+<tr data-sourcepos="467:1-467:24">
+<td style="text-align: left" data-sourcepos="467:2-467:16">再判断まで</td>
+<td style="text-align: right" data-sourcepos="467:18-467:19">32</td>
+<td style="text-align: right" data-sourcepos="467:21-467:21">0</td>
+<td style="text-align: right" data-sourcepos="467:23-467:23">4</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="469:1-471:250">
+<p data-sourcepos="469:3-469:258">「要確認」は、資料が足りず判断できないという回答である。表の「保留」は、監査の結果が「保留」だったり2体の回答が食い違ったりして、システムが回答を採用しなかった場合を指す。</p>
+<p data-sourcepos="471:3-471:250">少し紛らわしいが、業務上の判断として「保留」と答えるのが正解の問題もある。例えば新設定の性能審査（C05-1）で「保留」と答えて検算値も合っていれば、集計上は正答に数える。</p>
+</blockquote>
+<h2 data-sourcepos="474:1-474:69">
+<span id="おまけ回答の採用方法を変えた場合の試算" class="fragment"></span><a href="#%E3%81%8A%E3%81%BE%E3%81%91%E5%9B%9E%E7%AD%94%E3%81%AE%E6%8E%A1%E7%94%A8%E6%96%B9%E6%B3%95%E3%82%92%E5%A4%89%E3%81%88%E3%81%9F%E5%A0%B4%E5%90%88%E3%81%AE%E8%A9%A6%E7%AE%97"><i class="fa fa-link"></i></a>（おまけ③）回答の採用方法を変えた場合の試算</h2>
+<p data-sourcepos="476:1-476:298">今回の結果を見て考えた運用案として「未確定の問題だけMuseの初回答を採用する」というものがある。図2の下段で、再判断の後にも未確定だった15問をもう一度見てほしい。Museは、このうち13問に初めから正解している。</p>
+<p data-sourcepos="478:1-478:172">そこで、最後まで確定しなかった問題に限って、保存しておいたMuseの初回答を採用してみた。採点には元の指定書式を使った。</p>
+<table data-sourcepos="480:1-485:65">
+<thead>
+<tr data-sourcepos="480:1-480:38">
+<th style="text-align: left" data-sourcepos="480:2-480:13">採用方法</th>
+<th style="text-align: right" data-sourcepos="480:15-480:20">正答</th>
+<th style="text-align: right" data-sourcepos="480:22-480:27">誤答</th>
+<th style="text-align: right" data-sourcepos="480:29-480:37">未確定</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="482:1-482:67">
+<td style="text-align: left" data-sourcepos="482:2-482:57">2体で解いたときのMuseの初回答だけを使う</td>
+<td style="text-align: right" data-sourcepos="482:59-482:61">166</td>
+<td style="text-align: right" data-sourcepos="482:63-482:64">14</td>
+<td style="text-align: right" data-sourcepos="482:66-482:66">0</td>
+</tr>
+<tr data-sourcepos="483:1-483:77">
+<td style="text-align: left" data-sourcepos="483:2-483:68">相互監査まで進めて未確定ならMuseの初回答を使う</td>
+<td style="text-align: right" data-sourcepos="483:70-483:72">172</td>
+<td style="text-align: right" data-sourcepos="483:74-483:74">8</td>
+<td style="text-align: right" data-sourcepos="483:76-483:76">0</td>
+</tr>
+<tr data-sourcepos="484:1-484:86">
+<td style="text-align: left" data-sourcepos="484:2-484:65">再判断まで進めて未確定ならMuseの初回答を使う</td>
+<td style="text-align: right" data-sourcepos="484:67-484:73"><strong>178</strong></td>
+<td style="text-align: right" data-sourcepos="484:75-484:79"><strong>2</strong></td>
+<td style="text-align: right" data-sourcepos="484:81-484:85"><strong>0</strong></td>
+</tr>
+<tr data-sourcepos="485:1-485:65">
+<td style="text-align: left" data-sourcepos="485:2-485:55">再判断まで進めて未確定のまま人に回す</td>
+<td style="text-align: right" data-sourcepos="485:57-485:59">165</td>
+<td style="text-align: right" data-sourcepos="485:61-485:61">0</td>
+<td style="text-align: right" data-sourcepos="485:63-485:64">15</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="487:1-487:268">再判断までに確定した165問に13問が加わり、<strong>180問中178問に正解した。</strong> ただし、残り2問ではMuseの誤答もそのまま採用した。うち1問は、資料がすべて揃っているのに「要確認」と答えたものだった。</p>
+<p data-sourcepos="489:1-489:313">さらに表記を揃えると、2体で確定した169問と、未確定だった11問に対するMuseの初回答を合わせて180問すべてに正解した。根拠まで正しかったのは178問だった。この11問に、別に実行したMuse単体の回答を使うと、正答は179問になった。</p>
+<p data-sourcepos="491:1-491:165">採用方法と表記の扱いを同じ180問の結果を見てから決めたので、この成績が再現するかは別の問題で確かめる必要がある。</p>
+<details><summary>Qwen4が自分で見直しても一致しないときだけMuseを呼ぶとどうなるか</summary>
+<p data-sourcepos="495:1-495:212">図1の手順では、Museを初回に180回、相互監査で59回、再判断で30回の計269回呼び出す。これを減らすために、まずQwen4だけで解いて自分で見直す場合を考えた。</p>
+<p data-sourcepos="497:1-497:279">判断・検算値・根拠が見直しの前後で一致した143問は、そのまま採用する。残る37問だけをMuseに任せた。MuseにQwen4の初回答も見せて見直させる場合と、質問と原文だけを渡して一から解かせる場合を比べた。</p>
+<table data-sourcepos="499:1-503:48">
+<thead>
+<tr data-sourcepos="499:1-499:77">
+<th style="text-align: left" data-sourcepos="499:2-499:14">Museの役割</th>
+<th style="text-align: right" data-sourcepos="499:16-499:40">Museの呼び出し回数</th>
+<th style="text-align: right" data-sourcepos="499:42-499:47">正答</th>
+<th style="text-align: right" data-sourcepos="499:49-499:54">誤答</th>
+<th style="text-align: right" data-sourcepos="499:56-499:76">180問の合計時間</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="501:1-501:52">
+<td style="text-align: left" data-sourcepos="501:2-501:30">Qwen4の初回答を見直す</td>
+<td style="text-align: right" data-sourcepos="501:32-501:33">37</td>
+<td style="text-align: right" data-sourcepos="501:35-501:37">153</td>
+<td style="text-align: right" data-sourcepos="501:39-501:40">27</td>
+<td style="text-align: right" data-sourcepos="501:42-501:51">84分06秒</td>
+</tr>
+<tr data-sourcepos="502:1-502:38">
+<td style="text-align: left" data-sourcepos="502:2-502:16">一から解く</td>
+<td style="text-align: right" data-sourcepos="502:18-502:19">37</td>
+<td style="text-align: right" data-sourcepos="502:21-502:23">159</td>
+<td style="text-align: right" data-sourcepos="502:25-502:26">21</td>
+<td style="text-align: right" data-sourcepos="502:28-502:37">83分48秒</td>
+</tr>
+<tr data-sourcepos="503:1-503:48">
+<td style="text-align: left" data-sourcepos="503:2-503:25">全問を単体で解く</td>
+<td style="text-align: right" data-sourcepos="503:27-503:29">180</td>
+<td style="text-align: right" data-sourcepos="503:31-503:33">165</td>
+<td style="text-align: right" data-sourcepos="503:35-503:36">15</td>
+<td style="text-align: right" data-sourcepos="503:38-503:47">24分27秒</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="505:1-505:185">一から解かせると、Museは37問中34問に正解した。ところが、Qwen4が同じ誤答を繰り返した18問はMuseに渡らない。表記を揃えても9問が残る。</p>
+<p data-sourcepos="507:1-507:224">Muse単体と比べてMuseを呼ぶ回数は約8割減るが、Qwen4を360回呼ぶため、全体で約84分かかる。今回の環境では、最初からMuseに全問を解かせた方が早く、正答も多かった。</p>
+</details>
+<div data-sourcepos="511:1-511:3">
+</div>
+
+</div>
+{% endraw %}

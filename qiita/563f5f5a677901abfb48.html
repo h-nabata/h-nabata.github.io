@@ -1,0 +1,374 @@
+---
+layout: "qiita-mirror"
+title: "焼きなまし法による正方形のパッキング"
+qiita_id: "563f5f5a677901abfb48"
+qiita_url: "https://qiita.com/h-nabata/items/563f5f5a677901abfb48"
+qiita_created: "2026-11-29T23:55:25+09:00"
+qiita_updated: "2026-12-01T01:30:36+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "プログラミング・可視化"
+mirror_tags: ["Kaggle", "Python", "数学", "最適化", "数値計算"]
+permalink: "/qiita/563f5f5a677901abfb48.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:53">
+<span id="単位正方形を正方形にパッキングする" class="fragment"></span><a href="#%E5%8D%98%E4%BD%8D%E6%AD%A3%E6%96%B9%E5%BD%A2%E3%82%92%E6%AD%A3%E6%96%B9%E5%BD%A2%E3%81%AB%E3%83%91%E3%83%83%E3%82%AD%E3%83%B3%E3%82%B0%E3%81%99%E3%82%8B"><i class="fa fa-link"></i></a>単位正方形を正方形にパッキングする</h1>
+<p data-sourcepos="3:1-3:207">Kaggleの「<a href="https://www.kaggle.com/competitions/squares-in-squares/overview" rel="nofollow noopener" target="_blank">Squares in Squares</a>」を題材に、11枚の正方形をどこまで小さな正方形に詰められるか試してみます。</p>
+<div data-sourcepos="5:1-10:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="7:1-7:22">
+<span id="squares-in-squares" class="fragment"></span><a href="#squares-in-squares"><i class="fa fa-link"></i></a>Squares in Squares</h3>
+<p data-sourcepos="9:1-9:325">一辺の長さが1の正方形を「単位正方形」と呼びます。$n$枚の単位正方形を自由に動かしたり回したりして、互いに重ならないように正方形の外枠に収めます。辺や頂点で接しても構いません。求めたいのは、この外枠の一辺$s$の最小値です。</p>
+</div>
+</div>
+<p data-sourcepos="12:1-12:251">$n$が平方数なら$s$の最小値は$\sqrt{n}$です。縦横に$\sqrt{n}$枚ずつ並べれば隙間がなくなり、これより小さい枠では面積が足りません。それ以外の$n$での$s$の最小値は自明ではありません。</p>
+<h2 data-sourcepos="14:1-14:16">
+<span id="n11の場合" class="fragment"></span><a href="#n11%E3%81%AE%E5%A0%B4%E5%90%88"><i class="fa fa-link"></i></a>n=11の場合</h2>
+<p data-sourcepos="16:1-16:63">ここでは例として$n=11$の場合を考えてみます。</p>
+<p data-sourcepos="18:1-18:367">4列3段に並べて1か所を空ければ、下図のように一辺が4の正方形に収まります。このパッキングでは1段分の余白がありますが、横には4枚が接して並んでいてこれ以上小さくできません。外枠の辺長$s$をさらに縮めるには、何とかして横幅を4より小さくする必要があります。</p>
+<p data-sourcepos="20:1-20:198">そこで、単位正方形を何枚か斜めにして詰めると、外枠をもう少し小さくできそうです。そのような並べ方を「焼きなまし法」で探索してみます。</p>
+<p data-sourcepos="22:1-22:190"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F01fe4fca-8a3b-469c-a653-992d1962fdbd.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=0e83288afc5ae12d2b1de22e6d4cef44" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/d29917b421183b84e8f681e1.png" alt="4列3段の中央段を1か所空け、11枚を一辺4の外枠に収めた例" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/01fe4fca-8a3b-469c-a653-992d1962fdbd.png" loading="lazy" decoding="async"></a></p>
+<h2 data-sourcepos="25:1-25:43">
+<span id="焼きなまし法で1枚ずつ動かす" class="fragment"></span><a href="#%E7%84%BC%E3%81%8D%E3%81%AA%E3%81%BE%E3%81%97%E6%B3%95%E3%81%A71%E6%9E%9A%E3%81%9A%E3%81%A4%E5%8B%95%E3%81%8B%E3%81%99"><i class="fa fa-link"></i></a>焼きなまし法で1枚ずつ動かす</h2>
+<p data-sourcepos="27:1-27:349">焼きなまし法では、$n$枚のうち無作為に選んだ1枚を少しずらすか、その場で少し回転して角度を変えます。隣の正方形と重なれば元に戻します。重ならなければ、全頂点の横幅と高さを測ります。そのうちの大きい方が、その配置を囲む正方形の一辺$s$です。</p>
+<p data-sourcepos="29:1-29:525">$s$が短くなるか変わらなければ、その変更を採用します。ここで重要なのは、$\Delta s$だけ長くなる変更も確率$\exp(-\Delta s/T)$で採用する点です。「温度」$T$を徐々に下げると、終盤ほど辺が長くなる変更を受け入れにくくなります。$s$が増大するのは探索としては不利な方向ですが、隣の1枚を回す余地が生まれて局所解を脱出できることがあるため、総合的に見ると探索としては有利です。</p>
+<blockquote data-sourcepos="31:1-31:122">
+<p data-sourcepos="31:3-31:122">(参考) <a href="https://doi.org/10.1126/science.220.4598.671" rel="nofollow noopener" target="_blank">Kirkpatrickらによる焼きなまし法の論文（1983年）</a></p>
+</blockquote>
+<h2 data-sourcepos="34:1-34:9">
+<span id="結果" class="fragment"></span><a href="#%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>結果</h2>
+<p data-sourcepos="36:1-36:244">乱数シードを11から26まで変え、各10万回の移動・回転を提案すると、16通りのうち一辺4を切ったのはシード19の1通りのみでした（その他のシード値では$s$が4以下にならなかった）。</p>
+<p data-sourcepos="38:1-38:193"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F6315d7ff-0068-4130-8995-098fc4d87f24.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=585fb58aeb3d661059cd67cda090d8bb" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/3aeb5aae905a1c1ed8a72382.png" alt="シード19の初期配置と最良配置。橙色は左右で同じ1枚を示す" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/6315d7ff-0068-4130-8995-098fc4d87f24.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="40:1-40:247">左の初期配置では一辺が5.6733ありましたが、最終的に得られた配置では中央の4枚が約37°傾いてほぼ平行に並び、残り7枚はほぼ外枠に沿っています。このときの一辺は<strong>3.8959</strong>でした。</p>
+<details><summary>シード19で辺長が変化した様子</summary>
+<p data-sourcepos="44:1-44:288">一辺が初めて4を下回ったのは42,371回目、最短になったのは95,925回目です。10万回目には再び3.8972まで長くなっていました。そこで、コードでは現在の配置と、それまでに見つけた最良配置を分けて保存しています。</p>
+<p data-sourcepos="46:1-46:214"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fe9e63acb-8a15-4129-907d-97fdfa31da38.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=e8a4c208ffde268579e488ef50421a63" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/30ba20206b301751a9310318.png" alt="シード19の辺長の推移。青は現在の値、赤はそれまでの最短値、破線は一辺4" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/e9e63acb-8a15-4129-907d-97fdfa31da38.png" loading="lazy" decoding="async"></a></p>
+</details>
+<h2 data-sourcepos="50:1-50:51">
+<span id="焼きなましの後で外枠を押し縮める" class="fragment"></span><a href="#%E7%84%BC%E3%81%8D%E3%81%AA%E3%81%BE%E3%81%97%E3%81%AE%E5%BE%8C%E3%81%A7%E5%A4%96%E6%9E%A0%E3%82%92%E6%8A%BC%E3%81%97%E7%B8%AE%E3%82%81%E3%82%8B"><i class="fa fa-link"></i></a>焼きなましの後で外枠を押し縮める</h2>
+<p data-sourcepos="52:1-52:246">1枚ずつ動かす方法では、隣の正方形が邪魔をしてその場では回転できないことがあります。そこで、焼きなましで見つけた最良配置を出発点に、今度は11枚を同時に動かしてみます。</p>
+<blockquote data-sourcepos="54:1-54:122">
+<p data-sourcepos="54:3-54:122">以下の2本のGIFには、後述の256試行で圧縮後の一辺が最短になったシード92を使いました。</p>
+</blockquote>
+<p data-sourcepos="56:1-56:189">まずは焼きなましだけの結果です。外枠の一辺は5.709885から<strong>3.899077</strong>まで縮みました。最後に中央で傾いて並ぶ4枚を橙色で強調しています。</p>
+<p data-sourcepos="58:1-58:186"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fac6481f1-7fa4-4b5a-8b87-164e58836178.gif?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=b3b7531865418e514dbcc169de129772" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/4f2232ba9a9bc17e0ed1b938.gif" alt="シード92で焼きなましを行い、外枠の一辺が縮まる様子" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/ac6481f1-7fa4-4b5a-8b87-164e58836178.gif" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="60:1-60:531">次に、分子動力学（MD）の考え方を借りて外枠を圧縮します。各正方形は形を保ったまま移動・回転する剛体として扱います。外枠の一辺を$s$、外から加える圧力を$P$とし、エネルギーに面積に比例する項$Ps^2$を加えて枠を内側に押します。壁に押された正方形が隣の1枚を押すと、接触の位置と向きに応じて回転も起こります。ここでは熱による揺らぎを加えず、摩擦で動きを減衰させました。</p>
+<p data-sourcepos="62:1-62:237"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F0194329d-b47d-43b1-b90b-7b4833e1f53d.gif?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=1b07463da903fb57ee35034f2d88d101" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/ddf3b417bfdf7d2471f7a856.gif" alt="シード92の焼きなましとその後の剛体圧縮。右の拡大図は正方形の頂点と隣の辺が近づく様子" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/0194329d-b47d-43b1-b90b-7b4833e1f53d.gif" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="64:1-64:300">圧縮を加えると一辺は<strong>3.886784</strong>になりました。全体の並びはよく似ていますが、右の拡大図（55倍拡大）では、橙色の正方形の頂点と水色の正方形の辺との間にあった約0.00295の隙間が、最後にはほとんど見えなくなります。</p>
+<p data-sourcepos="66:1-66:422">圧縮中は正方形同士が僅かに食い込むのを許し、食い込みが深いほど強く押し返すようにしています。辺長を記録するときは、正方形の大きさと角度を保ったまま中心間の距離を一様に広げて重なりを解消し、改めて全44頂点を囲む一辺を測りました。表とGIFの圧縮結果は、こうして重なりを除いて測った値です。</p>
+<h2 data-sourcepos="68:1-68:45">
+<span id="同じ256通りの初期配置で比べる" class="fragment"></span><a href="#%E5%90%8C%E3%81%98256%E9%80%9A%E3%82%8A%E3%81%AE%E5%88%9D%E6%9C%9F%E9%85%8D%E7%BD%AE%E3%81%A7%E6%AF%94%E3%81%B9%E3%82%8B"><i class="fa fa-link"></i></a>同じ256通りの初期配置で比べる</h2>
+<p data-sourcepos="70:1-70:323">先ほどの16通りとは別に、シード27から282までの256通りで計算した結果を示します。焼きなましを行わない場合も調べるため、初期の格子配置から徐々に冷やしながら直接圧縮する方法と、加熱・圧縮・急冷を3回繰り返す方法も試しました。</p>
+<table data-sourcepos="72:1-77:90">
+<thead>
+<tr data-sourcepos="72:1-72:72">
+<th data-sourcepos="72:2-72:9">方法</th>
+<th data-sourcepos="72:11-72:37">1試行あたりの計算</th>
+<th style="text-align: right" data-sourcepos="72:39-72:53">一辺4未満</th>
+<th style="text-align: right" data-sourcepos="72:55-72:71">最短の一辺</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="74:1-74:65">
+<td data-sourcepos="74:2-74:24">焼きなましのみ</td>
+<td data-sourcepos="74:26-74:44">10万回の提案</td>
+<td style="text-align: right" data-sourcepos="74:46-74:53">39/256</td>
+<td style="text-align: right" data-sourcepos="74:55-74:64">3.898719</td>
+</tr>
+<tr data-sourcepos="75:1-75:67">
+<td data-sourcepos="75:2-75:27">格子から直接圧縮</td>
+<td data-sourcepos="75:29-75:47">10万ステップ</td>
+<td style="text-align: right" data-sourcepos="75:49-75:55">4/256</td>
+<td style="text-align: right" data-sourcepos="75:57-75:66">3.886865</td>
+</tr>
+<tr data-sourcepos="76:1-76:93">
+<td data-sourcepos="76:2-76:46">格子から加熱・圧縮・急冷を3回</td>
+<td data-sourcepos="76:48-76:72">合計10万ステップ</td>
+<td style="text-align: right" data-sourcepos="76:74-76:81">33/256</td>
+<td style="text-align: right" data-sourcepos="76:83-76:92">3.887344</td>
+</tr>
+<tr data-sourcepos="77:1-77:90">
+<td data-sourcepos="77:2-77:30">焼きなまし後に圧縮</td>
+<td data-sourcepos="77:32-77:69">10万回の提案＋4万ステップ</td>
+<td style="text-align: right" data-sourcepos="77:71-77:78">44/256</td>
+<td style="text-align: right" data-sourcepos="77:80-77:89">3.886784</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="79:1-79:526">格子から直接圧縮した方法でも、最も短い一辺は3.886865でした。ただし、4を切れたのは256通りのうち4通りです。一方、焼きなまし後に圧縮を加えると、256通りすべてで一辺が短くなりました。短縮幅の中央値は0.003802で、新たに5通りが4を下回りました。なお、焼きなましの1回の提案で動かすのは1枚で、圧縮の1ステップでは11枚すべてを動かすため、表の回数は同じ計算時間を表しません。</p>
+<h2 data-sourcepos="81:1-81:36">
+<span id="最適配置とどこが違うか" class="fragment"></span><a href="#%E6%9C%80%E9%81%A9%E9%85%8D%E7%BD%AE%E3%81%A8%E3%81%A9%E3%81%93%E3%81%8C%E9%81%95%E3%81%86%E3%81%8B"><i class="fa fa-link"></i></a>最適配置とどこが違うか</h2>
+<p data-sourcepos="83:1-83:300">Walter Trump氏が1979年に見つけた配置では、11枚の単位正方形が一辺 <strong>3.87708359…</strong> の正方形に収まります。2026年にはManasseh Ahmed氏がGPT-6 Astraを利用して、$n=11$の場合にこれより小さい正方形には収まらないことを証明しました。</p>
+<blockquote data-sourcepos="85:1-85:192">
+<p data-sourcepos="85:3-85:192">（参考）<a href="https://trump.de/square-packing/Packing-11-squares.pdf" rel="nofollow noopener" target="_blank">Trump氏による作図と辺長の計算</a> ／ <a href="https://hexagonmath.org/pdf/2611.00359v1" rel="nofollow noopener" target="_blank">最小であることの証明</a></p>
+</blockquote>
+<p data-sourcepos="87:1-87:269"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F0180d03a-2bb9-4b98-8163-89dbb7891c25.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=154dc165f242ad2f98f1061b0ca3a7f6" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/bf92578bb91fdacc8bbc1d34.png" alt="同一縮尺での比較。左はシード92で格子から直接圧縮、中央は同じシードで焼きなまし後に圧縮、右はTrumpの最適配置" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/0180d03a-2bb9-4b98-8163-89dbb7891c25.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="89:1-89:320">左と中央は同じ初期配置からの結果です。直接圧縮した左図では、試行中の最短の一辺が4.000083でした。焼きなまし後に圧縮した中央の図では、4枚がほぼ平行に傾いて並んでいます。一辺は3.886784で、最適値との差は約0.00970（0.25%）です。</p>
+<p data-sourcepos="91:1-91:280">右の最適配置では、上辺に頂点で接する1枚を含め、5枚が約40.18°傾いています。焼きなまし後の圧縮で隣り合う正方形の隙間は詰まりましたが、この256試行で5枚が斜めに並ぶ最適配置は得られませんでした。</p>
+<details><summary>最初の16試行で得た配置（シード19）と最適配置の比較</summary>
+<blockquote data-sourcepos="95:1-95:92">
+<p data-sourcepos="95:3-95:92">心なしか隙間が狭く見えますが、見た目では区別できませんね...。</p>
+</blockquote>
+<p data-sourcepos="97:1-97:235"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F52c7d187-42e7-4a7f-8319-5d7e59f1c3f1.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=89f8f92100672fd82fd3a9a77d4c2b7b" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/a74d826af26067e040438a56.png" alt="シード19の焼きなましの最良配置とTrumpの最適配置。大きく傾いた正方形は左が4枚、右が5枚" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/52c7d187-42e7-4a7f-8319-5d7e59f1c3f1.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="99:1-99:271">左では四隅をほぼ水平な正方形が占めています。右では右上の角が空き、右辺に沿って3枚が縦に並んでいます。シード19で焼きなましだけを行った場合、最適値との辺長の差は約0.01880（0.485%）でした。</p>
+</details>
+<h1 data-sourcepos="103:1-103:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="105:1-105:287">今回、「Squares in Squares」の $n=11$ のケースを焼きなまし法で解いてみました。試行回数が少ないということもあり最適解を得ることはできませんでしたが、最適パッキングに肉薄する結果を得ることができました。</p>
+<p data-sourcepos="107:1-107:445">焼きなまし法は優れたサンプリング手法の一つですが、ランダム性ゆえ、これを $n=100$ などのケースで利用しても望ましい結果を得るまでに膨大な計算が必要になりそうです。kaggleのコンペティションでは $n \leqq 1000$ の範囲で最良パッキングを競う構成になっており、上位を目指すにはさらに数段階の工夫が必要になりそうです。</p>
+<h1 data-sourcepos="109:1-109:14">
+<span id="参考資料" class="fragment"></span><a href="#%E5%8F%82%E8%80%83%E8%B3%87%E6%96%99"><i class="fa fa-link"></i></a>参考資料</h1>
+<h2 data-sourcepos="111:1-111:30">
+<span id="計算に使ったコード" class="fragment"></span><a href="#%E8%A8%88%E7%AE%97%E3%81%AB%E4%BD%BF%E3%81%A3%E3%81%9F%E3%82%B3%E3%83%BC%E3%83%89"><i class="fa fa-link"></i></a>計算に使ったコード</h2>
+<p data-sourcepos="113:1-113:207"><code>python anneal_example.py</code>で焼きなましを、<code>python compress_example.py</code>で焼きなましとその後の圧縮を実行できます。どちらもPythonの標準ライブラリだけで動きます。</p>
+<details><summary>焼きなまし法（anneal_example.py）</summary>
+<div class="code-frame" data-lang="python" data-sourcepos="117:1-188:3"><div class="highlight"><pre><code><span class="kn">import</span> <span class="nn">math</span>
+<span class="kn">import</span> <span class="nn">random</span>
+
+
+<span class="k">def</span> <span class="nf">overlaps</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">angle</span> <span class="o">=</span> <span class="n">a</span>
+    <span class="n">u</span><span class="p">,</span> <span class="n">v</span><span class="p">,</span> <span class="n">other</span> <span class="o">=</span> <span class="n">b</span>
+    <span class="n">dx</span><span class="p">,</span> <span class="n">dy</span> <span class="o">=</span> <span class="n">x</span> <span class="o">-</span> <span class="n">u</span><span class="p">,</span> <span class="n">y</span> <span class="o">-</span> <span class="n">v</span>
+    <span class="n">diff</span> <span class="o">=</span> <span class="n">angle</span> <span class="o">-</span> <span class="n">other</span>
+    <span class="c1"># 辺に垂直な4軸のうち、1軸でも投影区間が離れるか接すれば重ならない。
+</span>    <span class="n">limit</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span><span class="n">diff</span><span class="p">))</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span><span class="n">diff</span><span class="p">)))</span> <span class="o">/</span> <span class="mi">2</span>
+    <span class="k">for</span> <span class="n">theta</span> <span class="ow">in</span> <span class="p">(</span><span class="n">angle</span><span class="p">,</span> <span class="n">other</span><span class="p">):</span>
+        <span class="n">c</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">math</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span><span class="n">theta</span><span class="p">),</span> <span class="n">math</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span><span class="n">theta</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">max</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">c</span> <span class="o">*</span> <span class="n">dx</span> <span class="o">+</span> <span class="n">s</span> <span class="o">*</span> <span class="n">dy</span><span class="p">),</span> <span class="nb">abs</span><span class="p">(</span><span class="o">-</span><span class="n">s</span> <span class="o">*</span> <span class="n">dx</span> <span class="o">+</span> <span class="n">c</span> <span class="o">*</span> <span class="n">dy</span><span class="p">))</span> <span class="o">&gt;=</span> <span class="n">limit</span> <span class="o">-</span> <span class="mf">1e-12</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">False</span>
+    <span class="k">return</span> <span class="bp">True</span>
+
+
+<span class="k">def</span> <span class="nf">side</span><span class="p">(</span><span class="n">tiles</span><span class="p">):</span>
+    <span class="n">xs</span><span class="p">,</span> <span class="n">ys</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">:</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span><span class="n">theta</span><span class="p">))</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span><span class="n">theta</span><span class="p">)))</span> <span class="o">/</span> <span class="mi">2</span>
+        <span class="n">xs</span><span class="p">.</span><span class="nf">extend</span><span class="p">((</span><span class="n">x</span> <span class="o">-</span> <span class="n">r</span><span class="p">,</span> <span class="n">x</span> <span class="o">+</span> <span class="n">r</span><span class="p">))</span>
+        <span class="n">ys</span><span class="p">.</span><span class="nf">extend</span><span class="p">((</span><span class="n">y</span> <span class="o">-</span> <span class="n">r</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="n">r</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span> <span class="o">-</span> <span class="nb">min</span><span class="p">(</span><span class="n">xs</span><span class="p">),</span> <span class="nb">max</span><span class="p">(</span><span class="n">ys</span><span class="p">)</span> <span class="o">-</span> <span class="nb">min</span><span class="p">(</span><span class="n">ys</span><span class="p">))</span>
+
+
+<span class="k">def</span> <span class="nf">anneal</span><span class="p">(</span><span class="n">seed</span><span class="p">):</span>
+    <span class="n">rng</span> <span class="o">=</span> <span class="n">random</span><span class="p">.</span><span class="nc">Random</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+    <span class="n">tiles</span> <span class="o">=</span> <span class="p">[(</span><span class="mf">1.45</span> <span class="o">*</span> <span class="n">x</span><span class="p">,</span> <span class="mf">1.45</span> <span class="o">*</span> <span class="n">y</span><span class="p">,</span> <span class="n">rng</span><span class="p">.</span><span class="nf">uniform</span><span class="p">(</span><span class="o">-</span><span class="n">math</span><span class="p">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">4</span><span class="p">,</span> <span class="n">math</span><span class="p">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">4</span><span class="p">))</span>
+             <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span> <span class="o">!=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)]</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">current</span> <span class="o">=</span> <span class="n">best</span> <span class="o">=</span> <span class="n">side</span><span class="p">(</span><span class="n">tiles</span><span class="p">)</span>
+    <span class="n">best_tiles</span> <span class="o">=</span> <span class="n">tiles</span><span class="p">.</span><span class="nf">copy</span><span class="p">()</span>
+    <span class="n">best_step</span> <span class="o">=</span> <span class="n">uphill</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">first_below_four</span> <span class="o">=</span> <span class="bp">None</span>
+
+    <span class="k">for</span> <span class="n">step</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">100_001</span><span class="p">):</span>
+        <span class="n">progress</span> <span class="o">=</span> <span class="p">(</span><span class="n">step</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">99_999</span>
+        <span class="n">temperature</span> <span class="o">=</span> <span class="mf">0.08</span> <span class="o">*</span> <span class="p">(</span><span class="mf">0.0003</span> <span class="o">/</span> <span class="mf">0.08</span><span class="p">)</span> <span class="o">**</span> <span class="n">progress</span>
+        <span class="n">width</span> <span class="o">=</span> <span class="mf">0.25</span> <span class="o">*</span> <span class="p">(</span><span class="mf">0.01</span> <span class="o">/</span> <span class="mf">0.25</span><span class="p">)</span> <span class="o">**</span> <span class="n">progress</span>
+        <span class="n">i</span> <span class="o">=</span> <span class="n">rng</span><span class="p">.</span><span class="nf">randrange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tiles</span><span class="p">))</span>
+        <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span> <span class="o">=</span> <span class="n">tiles</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">rng</span><span class="p">.</span><span class="nf">random</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mf">0.5</span><span class="p">:</span>
+            <span class="n">new</span> <span class="o">=</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">rng</span><span class="p">.</span><span class="nf">uniform</span><span class="p">(</span><span class="o">-</span><span class="n">width</span><span class="p">,</span> <span class="n">width</span><span class="p">),</span> <span class="n">y</span> <span class="o">+</span> <span class="n">rng</span><span class="p">.</span><span class="nf">uniform</span><span class="p">(</span><span class="o">-</span><span class="n">width</span><span class="p">,</span> <span class="n">width</span><span class="p">),</span> <span class="n">theta</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">new</span> <span class="o">=</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span> <span class="o">+</span> <span class="n">rng</span><span class="p">.</span><span class="nf">uniform</span><span class="p">(</span><span class="o">-</span><span class="n">width</span><span class="p">,</span> <span class="n">width</span><span class="p">))</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">overlaps</span><span class="p">(</span><span class="n">new</span><span class="p">,</span> <span class="n">tile</span><span class="p">)</span> <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">tile</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">tiles</span><span class="p">)</span> <span class="k">if</span> <span class="n">j</span> <span class="o">!=</span> <span class="n">i</span><span class="p">):</span>
+            <span class="k">continue</span>
+
+        <span class="n">proposal</span> <span class="o">=</span> <span class="n">tiles</span><span class="p">.</span><span class="nf">copy</span><span class="p">()</span>
+        <span class="n">proposal</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">new</span>
+        <span class="n">length</span> <span class="o">=</span> <span class="n">side</span><span class="p">(</span><span class="n">proposal</span><span class="p">)</span>
+        <span class="n">delta</span> <span class="o">=</span> <span class="n">length</span> <span class="o">-</span> <span class="n">current</span>
+        <span class="k">if</span> <span class="n">delta</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">rng</span><span class="p">.</span><span class="nf">random</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">math</span><span class="p">.</span><span class="nf">exp</span><span class="p">(</span><span class="o">-</span><span class="n">delta</span> <span class="o">/</span> <span class="n">temperature</span><span class="p">):</span>
+            <span class="n">tiles</span><span class="p">,</span> <span class="n">current</span> <span class="o">=</span> <span class="n">proposal</span><span class="p">,</span> <span class="n">length</span>
+            <span class="n">uphill</span> <span class="o">+=</span> <span class="nb">int</span><span class="p">(</span><span class="n">delta</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">current</span> <span class="o">&lt;</span> <span class="mi">4</span> <span class="ow">and</span> <span class="n">first_below_four</span> <span class="ow">is</span> <span class="bp">None</span><span class="p">:</span>
+                <span class="n">first_below_four</span> <span class="o">=</span> <span class="n">step</span>
+            <span class="k">if</span> <span class="n">current</span> <span class="o">&lt;</span> <span class="n">best</span><span class="p">:</span>
+                <span class="n">best</span><span class="p">,</span> <span class="n">best_tiles</span><span class="p">,</span> <span class="n">best_step</span> <span class="o">=</span> <span class="n">current</span><span class="p">,</span> <span class="n">tiles</span><span class="p">.</span><span class="nf">copy</span><span class="p">(),</span> <span class="n">step</span>
+
+    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">best</span><span class="o">=</span><span class="n">best</span><span class="p">,</span> <span class="n">final</span><span class="o">=</span><span class="n">current</span><span class="p">,</span> <span class="n">best_tiles</span><span class="o">=</span><span class="n">best_tiles</span><span class="p">,</span>
+                <span class="n">best_step</span><span class="o">=</span><span class="n">best_step</span><span class="p">,</span> <span class="n">first_below_four</span><span class="o">=</span><span class="n">first_below_four</span><span class="p">,</span> <span class="n">uphill</span><span class="o">=</span><span class="n">uphill</span><span class="p">)</span>
+
+
+<span class="k">if</span> <span class="n">__name__</span> <span class="o">==</span> <span class="sh">"</span><span class="s">__main__</span><span class="sh">"</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">19</span><span class="p">,</span> <span class="mi">92</span><span class="p">):</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">anneal</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+        <span class="k">print</span><span class="p">(</span><span class="sa">f</span><span class="sh">"</span><span class="s">シード</span><span class="si">{</span><span class="n">seed</span><span class="si">}</span><span class="s">: 開始 </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="sh">'</span><span class="s">start</span><span class="sh">'</span><span class="p">]</span><span class="si">:</span><span class="p">.</span><span class="mi">6</span><span class="n">f</span><span class="si">}</span><span class="s">、最良 </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="sh">'</span><span class="s">best</span><span class="sh">'</span><span class="p">]</span><span class="si">:</span><span class="p">.</span><span class="mi">6</span><span class="n">f</span><span class="si">}</span><span class="sh">"</span>
+              <span class="sa">f</span><span class="sh">"</span><span class="s">（</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="sh">'</span><span class="s">best_step</span><span class="sh">'</span><span class="p">]</span><span class="si">:</span><span class="p">,</span><span class="si">}</span><span class="s">回目）、終了 </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="sh">'</span><span class="s">final</span><span class="sh">'</span><span class="p">]</span><span class="si">:</span><span class="p">.</span><span class="mi">6</span><span class="n">f</span><span class="si">}</span><span class="sh">"</span><span class="p">)</span>
+</code></pre></div></div>
+</details>
+<details><summary>焼きなましの最良配置から剛体を圧縮する（compress_example.py）</summary>
+<div class="code-frame" data-lang="python" data-sourcepos="194:1-294:3"><div class="highlight"><pre><code><span class="sh">"""</span><span class="s">一辺1の正方形の配置を、外圧と減衰を使って圧縮する。</span><span class="sh">"""</span>
+<span class="kn">import</span> <span class="nn">math</span>
+
+
+<span class="k">def</span> <span class="nf">sign</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">-</span> <span class="p">(</span><span class="n">x</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span>
+
+
+<span class="k">def</span> <span class="nf">bounds</span><span class="p">(</span><span class="n">tiles</span><span class="p">):</span>
+    <span class="n">radii</span> <span class="o">=</span> <span class="p">[(</span><span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span><span class="n">a</span><span class="p">))</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span><span class="n">a</span><span class="p">)))</span> <span class="o">/</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">]</span>
+    <span class="k">return</span> <span class="p">[(</span><span class="nb">min</span><span class="p">(</span><span class="n">t</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">-</span> <span class="n">r</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tiles</span><span class="p">,</span> <span class="n">radii</span><span class="p">)),</span>
+             <span class="nb">max</span><span class="p">(</span><span class="n">t</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">+</span> <span class="n">r</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tiles</span><span class="p">,</span> <span class="n">radii</span><span class="p">)))</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)]</span>
+
+
+<span class="k">def</span> <span class="nf">pressure</span><span class="p">(</span><span class="n">t</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">t</span> <span class="o">&lt;</span> <span class="mf">0.25</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">0.001</span>
+    <span class="k">if</span> <span class="n">t</span> <span class="o">&lt;</span> <span class="mf">0.70</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">0.001</span> <span class="o">+</span> <span class="mf">0.005</span> <span class="o">*</span> <span class="p">((</span><span class="n">t</span> <span class="o">-</span> <span class="mf">0.25</span><span class="p">)</span> <span class="o">/</span> <span class="mf">0.45</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">t</span> <span class="o">&lt;</span> <span class="mf">0.90</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">0.006</span> <span class="o">*</span> <span class="n">math</span><span class="p">.</span><span class="nf">exp</span><span class="p">(</span><span class="o">-</span><span class="n">math</span><span class="p">.</span><span class="nf">log</span><span class="p">(</span><span class="mi">300</span><span class="p">)</span> <span class="o">*</span> <span class="p">((</span><span class="n">t</span> <span class="o">-</span> <span class="mf">0.70</span><span class="p">)</span> <span class="o">/</span> <span class="mf">0.20</span><span class="p">))</span>
+    <span class="k">return</span> <span class="mf">0.00002</span>
+
+
+<span class="k">def</span> <span class="nf">forces</span><span class="p">(</span><span class="n">tiles</span><span class="p">,</span> <span class="n">box</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+    <span class="n">axes</span> <span class="o">=</span> <span class="p">[(</span><span class="n">math</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">math</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span><span class="n">a</span><span class="p">))</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">]</span>
+    <span class="n">force</span> <span class="o">=</span> <span class="p">[[</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">]</span>
+    <span class="n">wall_force</span><span class="p">,</span> <span class="n">scale</span> <span class="o">=</span> <span class="o">-</span><span class="mi">2</span> <span class="o">*</span> <span class="n">p</span> <span class="o">*</span> <span class="n">box</span><span class="p">,</span> <span class="mf">1.</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">tiles</span><span class="p">):</span>
+        <span class="n">ci</span><span class="p">,</span> <span class="n">si</span> <span class="o">=</span> <span class="n">axes</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">ci</span><span class="p">)</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">si</span><span class="p">))</span> <span class="o">/</span> <span class="mi">2</span>
+        <span class="c1"># 壁からはみ出た長さに応じて、並進力とトルクを加える。
+</span>        <span class="n">wx</span><span class="p">,</span> <span class="n">wy</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span> <span class="nb">abs</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">+</span> <span class="n">r</span> <span class="o">-</span> <span class="n">box</span> <span class="o">/</span> <span class="mi">2</span><span class="p">),</span> <span class="nb">max</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span> <span class="nb">abs</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="o">+</span> <span class="n">r</span> <span class="o">-</span> <span class="n">box</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+        <span class="n">force</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">-=</span> <span class="n">sign</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">*</span> <span class="n">wx</span>
+        <span class="n">force</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">-=</span> <span class="n">sign</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="o">*</span> <span class="n">wy</span>
+        <span class="n">force</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">-=</span> <span class="p">((</span><span class="o">-</span><span class="n">sign</span><span class="p">(</span><span class="n">ci</span><span class="p">)</span><span class="o">*</span><span class="n">si</span> <span class="o">+</span> <span class="n">sign</span><span class="p">(</span><span class="n">si</span><span class="p">)</span><span class="o">*</span><span class="n">ci</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">wx</span> <span class="o">+</span> <span class="n">wy</span><span class="p">)</span>
+        <span class="n">wall_force</span> <span class="o">+=</span> <span class="p">(</span><span class="n">wx</span> <span class="o">+</span> <span class="n">wy</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span>
+        <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">i</span><span class="p">):</span>
+            <span class="n">dx</span><span class="p">,</span> <span class="n">dy</span> <span class="o">=</span> <span class="n">tiles</span><span class="p">[</span><span class="n">j</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">x</span><span class="p">,</span> <span class="n">tiles</span><span class="p">[</span><span class="n">j</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">y</span>
+            <span class="k">if</span> <span class="nb">max</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">dx</span><span class="p">),</span> <span class="nb">abs</span><span class="p">(</span><span class="n">dy</span><span class="p">))</span> <span class="o">&gt;</span> <span class="mf">1.415</span><span class="p">:</span>  <span class="c1"># 座標差が√2を超えれば重ならない
+</span>                <span class="k">continue</span>
+            <span class="n">cj</span><span class="p">,</span> <span class="n">sj</span> <span class="o">=</span> <span class="n">axes</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
+            <span class="n">c</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">ci</span><span class="o">*</span><span class="n">cj</span> <span class="o">+</span> <span class="n">si</span><span class="o">*</span><span class="n">sj</span><span class="p">,</span> <span class="n">si</span><span class="o">*</span><span class="n">cj</span> <span class="o">-</span> <span class="n">ci</span><span class="o">*</span><span class="n">sj</span>
+            <span class="n">radius</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">s</span><span class="p">))</span> <span class="o">/</span> <span class="mi">2</span>
+            <span class="n">normals</span> <span class="o">=</span> <span class="p">[(</span><span class="n">ci</span><span class="p">,</span> <span class="n">si</span><span class="p">),</span> <span class="p">(</span><span class="o">-</span><span class="n">si</span><span class="p">,</span> <span class="n">ci</span><span class="p">),</span> <span class="p">(</span><span class="n">cj</span><span class="p">,</span> <span class="n">sj</span><span class="p">),</span> <span class="p">(</span><span class="o">-</span><span class="n">sj</span><span class="p">,</span> <span class="n">cj</span><span class="p">)]</span>
+            <span class="n">proj</span> <span class="o">=</span> <span class="p">[</span><span class="n">dx</span><span class="o">*</span><span class="n">nx</span> <span class="o">+</span> <span class="n">dy</span><span class="o">*</span><span class="n">ny</span> <span class="k">for</span> <span class="n">nx</span><span class="p">,</span> <span class="n">ny</span> <span class="ow">in</span> <span class="n">normals</span><span class="p">]</span>
+            <span class="n">k</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="nb">abs</span><span class="p">(</span><span class="n">proj</span><span class="p">[</span><span class="n">k</span><span class="p">]))</span>
+            <span class="n">overlap</span> <span class="o">=</span> <span class="n">radius</span> <span class="o">-</span> <span class="nb">abs</span><span class="p">(</span><span class="n">proj</span><span class="p">[</span><span class="n">k</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">overlap</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">scale</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">scale</span><span class="p">,</span> <span class="n">radius</span> <span class="o">/</span> <span class="nb">abs</span><span class="p">(</span><span class="n">proj</span><span class="p">[</span><span class="n">k</span><span class="p">]))</span>
+            <span class="n">nx</span><span class="p">,</span> <span class="n">ny</span> <span class="o">=</span> <span class="n">normals</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+            <span class="n">strength</span> <span class="o">=</span> <span class="n">overlap</span> <span class="o">*</span> <span class="n">sign</span><span class="p">(</span><span class="n">proj</span><span class="p">[</span><span class="n">k</span><span class="p">])</span>
+            <span class="k">for</span> <span class="n">d</span><span class="p">,</span> <span class="n">component</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">((</span><span class="n">strength</span> <span class="o">*</span> <span class="n">nx</span><span class="p">,</span> <span class="n">strength</span> <span class="o">*</span> <span class="n">ny</span><span class="p">)):</span>
+                <span class="n">force</span><span class="p">[</span><span class="n">j</span><span class="p">][</span><span class="n">d</span><span class="p">]</span> <span class="o">+=</span> <span class="n">component</span>
+                <span class="n">force</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="n">d</span><span class="p">]</span> <span class="o">-=</span> <span class="n">component</span>
+            <span class="n">torque</span> <span class="o">=</span> <span class="n">overlap</span> <span class="o">*</span> <span class="p">((</span><span class="o">-</span><span class="n">sign</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">*</span><span class="n">s</span> <span class="o">+</span> <span class="n">sign</span><span class="p">(</span><span class="n">s</span><span class="p">)</span><span class="o">*</span><span class="n">c</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+            <span class="n">force</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">-=</span> <span class="n">torque</span>
+            <span class="n">force</span><span class="p">[</span><span class="n">j</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">+=</span> <span class="n">torque</span>
+            <span class="n">owner</span> <span class="o">=</span> <span class="n">i</span> <span class="k">if</span> <span class="n">k</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="n">j</span>
+            <span class="n">force</span><span class="p">[</span><span class="n">owner</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">+=</span> <span class="n">strength</span> <span class="o">*</span> <span class="p">(</span><span class="o">-</span><span class="n">dx</span><span class="o">*</span><span class="n">ny</span> <span class="o">+</span> <span class="n">dy</span><span class="o">*</span><span class="n">nx</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">force</span><span class="p">,</span> <span class="n">wall_force</span><span class="p">,</span> <span class="n">scale</span>
+
+
+<span class="k">def</span> <span class="nf">compress</span><span class="p">(</span><span class="n">tiles</span><span class="p">):</span>
+    <span class="sh">"""</span><span class="s">重なりのない (x, y, 角度ラジアン) の列から最短辺長とその配置を返す。</span><span class="sh">"""</span>
+    <span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">),</span> <span class="p">(</span><span class="n">bottom</span><span class="p">,</span> <span class="n">top</span><span class="p">)</span> <span class="o">=</span> <span class="n">bounds</span><span class="p">(</span><span class="n">tiles</span><span class="p">)</span>
+    <span class="n">box</span> <span class="o">=</span> <span class="n">best</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">right</span> <span class="o">-</span> <span class="n">left</span><span class="p">,</span> <span class="n">top</span> <span class="o">-</span> <span class="n">bottom</span><span class="p">)</span>
+    <span class="n">q</span> <span class="o">=</span> <span class="p">[[</span><span class="n">x</span> <span class="o">-</span> <span class="p">(</span><span class="n">left</span> <span class="o">+</span> <span class="n">right</span><span class="p">)</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="n">y</span> <span class="o">-</span> <span class="p">(</span><span class="n">bottom</span> <span class="o">+</span> <span class="n">top</span><span class="p">)</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="n">a</span><span class="p">]</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">]</span>
+    <span class="n">best_pose</span> <span class="o">=</span> <span class="p">[</span><span class="n">tile</span><span class="p">.</span><span class="nf">copy</span><span class="p">()</span> <span class="k">for</span> <span class="n">tile</span> <span class="ow">in</span> <span class="n">q</span><span class="p">]</span>
+    <span class="n">velocity</span> <span class="o">=</span> <span class="p">[[</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">q</span><span class="p">]</span>
+    <span class="n">dt</span><span class="p">,</span> <span class="n">box_velocity</span><span class="p">,</span> <span class="n">steps</span> <span class="o">=</span> <span class="mf">0.035</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mi">40_000</span>
+    <span class="n">drag</span> <span class="o">=</span> <span class="n">math</span><span class="p">.</span><span class="nf">exp</span><span class="p">(</span><span class="o">-</span><span class="mf">0.9</span> <span class="o">*</span> <span class="n">dt</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">step</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">steps</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="n">force</span><span class="p">,</span> <span class="n">wall_force</span><span class="p">,</span> <span class="n">scale</span> <span class="o">=</span> <span class="n">forces</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">box</span><span class="p">,</span> <span class="n">pressure</span><span class="p">(</span><span class="n">step</span> <span class="o">/</span> <span class="n">steps</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">step</span> <span class="o">%</span> <span class="mi">25</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># 採点用のコピーだけで中心間距離を広げ、食い込みを解消する。
+</span>            <span class="n">scale</span> <span class="o">*=</span> <span class="mi">1</span> <span class="o">+</span> <span class="mf">2e-10</span>
+            <span class="n">candidate</span> <span class="o">=</span> <span class="p">[[</span><span class="n">scale</span><span class="o">*</span><span class="n">x</span><span class="p">,</span> <span class="n">scale</span><span class="o">*</span><span class="n">y</span><span class="p">,</span> <span class="n">a</span><span class="p">]</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">q</span><span class="p">]</span>
+            <span class="n">length</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">hi</span> <span class="o">-</span> <span class="n">lo</span> <span class="k">for</span> <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="ow">in</span> <span class="n">bounds</span><span class="p">(</span><span class="n">candidate</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">length</span> <span class="o">&lt;</span> <span class="n">best</span><span class="p">:</span>
+                <span class="n">best</span><span class="p">,</span> <span class="n">best_pose</span> <span class="o">=</span> <span class="n">length</span><span class="p">,</span> <span class="n">candidate</span>
+        <span class="k">if</span> <span class="n">step</span> <span class="o">==</span> <span class="n">steps</span><span class="p">:</span>
+            <span class="k">break</span>
+        <span class="k">for</span> <span class="n">tile</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">f</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">velocity</span><span class="p">,</span> <span class="n">force</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">d</span><span class="p">,</span> <span class="n">inv_mass</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">6</span><span class="p">)):</span>  <span class="c1"># 回転は慣性モーメント1/6
+</span>                <span class="n">vel</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">=</span> <span class="n">drag</span> <span class="o">*</span> <span class="p">(</span><span class="n">vel</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">inv_mass</span> <span class="o">*</span> <span class="n">dt</span><span class="p">)</span> <span class="o">*</span> <span class="n">f</span><span class="p">[</span><span class="n">d</span><span class="p">])</span>
+                <span class="n">tile</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">+=</span> <span class="n">dt</span> <span class="o">*</span> <span class="n">vel</span><span class="p">[</span><span class="n">d</span><span class="p">]</span>
+        <span class="n">box_velocity</span> <span class="o">=</span> <span class="n">drag</span> <span class="o">*</span> <span class="p">(</span><span class="n">box_velocity</span> <span class="o">+</span> <span class="n">dt</span> <span class="o">*</span> <span class="n">wall_force</span><span class="p">)</span>
+        <span class="n">box</span> <span class="o">+=</span> <span class="n">dt</span> <span class="o">*</span> <span class="n">box_velocity</span>
+    <span class="k">return</span> <span class="n">best</span><span class="p">,</span> <span class="n">best_pose</span>
+
+<span class="k">if</span> <span class="n">__name__</span> <span class="o">==</span> <span class="sh">"</span><span class="s">__main__</span><span class="sh">"</span><span class="p">:</span>
+    <span class="kn">from</span> <span class="nn">anneal_example</span> <span class="kn">import</span> <span class="n">anneal</span>
+
+    <span class="k">for</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">19</span><span class="p">,</span> <span class="mi">92</span><span class="p">):</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">anneal</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+        <span class="n">length</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">compress</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="sh">"</span><span class="s">best_tiles</span><span class="sh">"</span><span class="p">])</span>
+        <span class="k">print</span><span class="p">(</span><span class="sa">f</span><span class="sh">"</span><span class="s">シード</span><span class="si">{</span><span class="n">seed</span><span class="si">}</span><span class="s">: 焼きなまし </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="sh">'</span><span class="s">best</span><span class="sh">'</span><span class="p">]</span><span class="si">:</span><span class="p">.</span><span class="mi">6</span><span class="n">f</span><span class="si">}</span><span class="s">、圧縮後 </span><span class="si">{</span><span class="n">length</span><span class="si">:</span><span class="p">.</span><span class="mi">6</span><span class="n">f</span><span class="si">}</span><span class="sh">"</span><span class="p">)</span>
+</code></pre></div></div>
+</details>
+<h2 data-sourcepos="299:1-299:15">
+<span id="計算設定" class="fragment"></span><a href="#%E8%A8%88%E7%AE%97%E8%A8%AD%E5%AE%9A"><i class="fa fa-link"></i></a>計算設定</h2>
+<p data-sourcepos="301:1-301:112">本文に記載したとおり、ここでは4通りの方法を試しています。設定は以下の通り。</p>
+<table data-sourcepos="303:1-308:198">
+<thead>
+<tr data-sourcepos="303:1-303:64">
+<th data-sourcepos="303:2-303:9">方法</th>
+<th data-sourcepos="303:11-303:37">1試行あたりの計算</th>
+<th data-sourcepos="303:39-303:50">温度 $T$</th>
+<th data-sourcepos="303:52-303:63">外圧 $P$</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="305:1-305:104">
+<td data-sourcepos="305:2-305:24">焼きなましのみ</td>
+<td data-sourcepos="305:26-305:72">1枚の移動または回転を10万回提案</td>
+<td data-sourcepos="305:74-305:94">$0.08$ → $0.0003$</td>
+<td data-sourcepos="305:96-305:103">なし</td>
+</tr>
+<tr data-sourcepos="306:1-306:117">
+<td data-sourcepos="306:2-306:27">格子から直接圧縮</td>
+<td data-sourcepos="306:29-306:47">10万ステップ</td>
+<td data-sourcepos="306:49-306:79">$0.012$ → $2.4 × 10^{-11}$</td>
+<td data-sourcepos="306:81-306:116">$0.002$ → $0.025$ → $0.000025$</td>
+</tr>
+<tr data-sourcepos="307:1-307:174">
+<td data-sourcepos="307:2-307:34">加熱・圧縮・急冷を3回</td>
+<td data-sourcepos="307:36-307:90">33,000ステップ×3回＋最後に1,000ステップ</td>
+<td data-sourcepos="307:92-307:123">各周期で$0.13$から急冷</td>
+<td data-sourcepos="307:125-307:173">各周期で$0.006$ → $0.18$ → 約$0.00001$</td>
+</tr>
+<tr data-sourcepos="308:1-308:198">
+<td data-sourcepos="308:2-308:30">焼きなまし後に圧縮</td>
+<td data-sourcepos="308:32-308:96">10万回の提案後、最良配置から4万ステップ圧縮</td>
+<td data-sourcepos="308:98-308:149">焼きなましは1行目と同じ。圧縮中は0</td>
+<td data-sourcepos="308:151-308:197">圧縮中は$0.001$ → $0.006$ → $0.00002$</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="310:1-310:212">初期構造には冒頭で図示した4列3段の格子を使い、単位正方形の中心間隔を1.45に広げてから、各正方形の向きを−45°から45°の範囲で無作為に決めています。</p>
+<h2 data-sourcepos="312:1-312:12">
+<span id="反発項" class="fragment"></span><a href="#%E5%8F%8D%E7%99%BA%E9%A0%85"><i class="fa fa-link"></i></a>反発項</h2>
+<p data-sourcepos="314:1-314:54">反発項は以下のように定義しています。</p>
+<table data-sourcepos="316:1-320:118">
+<thead>
+<tr data-sourcepos="316:1-316:49">
+<th data-sourcepos="316:2-316:9">作用</th>
+<th data-sourcepos="316:11-316:33">実装で用いた式</th>
+<th data-sourcepos="316:35-316:48">力の向き</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="318:1-318:100">
+<td data-sourcepos="318:2-318:27">正方形同士の反発</td>
+<td data-sourcepos="318:29-318:66">$F_{\mathrm{rep}}=k\delta,\quad k=1$</td>
+<td data-sourcepos="318:68-318:99">重なりを解消する方向</td>
+</tr>
+<tr data-sourcepos="319:1-319:158">
+<td data-sourcepos="319:2-319:21">壁からの反発</td>
+<td data-sourcepos="319:23-319:80">$F_{\mathrm{wall}}=k_{\mathrm w}w,\quad k_{\mathrm w}=1$</td>
+<td data-sourcepos="319:82-319:157">壁からのはみ出し量 $w$ に応じて、壁に垂直かつ内向き</td>
+</tr>
+<tr data-sourcepos="320:1-320:118">
+<td data-sourcepos="320:2-320:27">外枠に加える圧力</td>
+<td data-sourcepos="320:29-320:76">$U_P=Pb^2,\quad -\partial U_P/\partial b=-2Pb$</td>
+<td data-sourcepos="320:78-320:117">外枠の一辺 $b$ を縮める方向</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="322:1-322:231">今回の剛体圧縮では、2枚の正方形が食い込んだ深さ $\delta$ に比例する反発力を使いました。接触エネルギー $U_{ij}$ と、各正方形に働く反発力の大きさは次のとおりです。</p>
+<p data-sourcepos="324:1-324:72">$$U_{ij}=\frac12 k\delta^2,\qquad F_{\mathrm{rep}}=k\delta,\qquad k=1.$$</p>
+<p data-sourcepos="326:1-326:466">$\delta$ は、2枚の向きを固定したまま、一方を平行移動して重なりを解消するのに必要な最短距離です。辺や頂点で触れるだけなら $\delta=0$ です。例えば、傾きのない単位正方形を同じ水平線上に置き、中心間距離を $0.98$ にすると、食い込みは $0.02$ です。左の正方形には左向き、右の正方形には右向きに、それぞれ大きさ $0.02$ の力が働きます。</p>
+
+</div>
+{% endraw %}

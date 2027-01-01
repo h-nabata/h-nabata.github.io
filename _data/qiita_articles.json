@@ -1,6 +1,253 @@
 [
   {
     "layout": "qiita-mirror",
+    "title": "【ローカルLLM】エージェント2体の相互監査で回答精度の向上を狙う（Qwen4 × Muse Glimmer）",
+    "qiita_id": "dd0407ca603dc8c3b6d5",
+    "qiita_url": "https://qiita.com/h-nabata/items/dd0407ca603dc8c3b6d5",
+    "qiita_created": "2026-12-30T23:59:29+09:00",
+    "qiita_updated": "2026-12-31T13:05:53+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "MuseGlimmer",
+      "AIエージェント",
+      "マルチエージェント",
+      "Qwen"
+    ],
+    "permalink": "/qiita/dd0407ca603dc8c3b6d5.html",
+    "url": "/qiita/dd0407ca603dc8c3b6d5.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】エージェント2体を窓口役と分析役に分けて運用する（Qwen4 × Muse Glimmer）",
+    "qiita_id": "c5bef6ad362d3eff431b",
+    "qiita_url": "https://qiita.com/h-nabata/items/c5bef6ad362d3eff431b",
+    "qiita_created": "2026-12-29T23:59:47+09:00",
+    "qiita_updated": "2026-12-30T01:33:10+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "生成AI",
+      "Qwen4",
+      "AIエージェント",
+      "MuseGlimmer"
+    ],
+    "permalink": "/qiita/c5bef6ad362d3eff431b.html",
+    "url": "/qiita/c5bef6ad362d3eff431b.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】NemoChonkにDeepSeekの記憶を移植する―「NemoSand」の推論性能検証（NemoChonk-Nano-95B-A7B-Preview、Arc Pro B70×2）",
+    "qiita_id": "c681ffd1d1b657ffe6fc",
+    "qiita_url": "https://qiita.com/h-nabata/items/c681ffd1d1b657ffe6fc",
+    "qiita_created": "2026-12-28T22:08:25+09:00",
+    "qiita_updated": "2026-12-28T22:08:25+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "NemoChonk",
+      "ローカルLLM",
+      "Mistral",
+      "IntelArc",
+      "ベンチマーク"
+    ],
+    "permalink": "/qiita/c681ffd1d1b657ffe6fc.html",
+    "url": "/qiita/c681ffd1d1b657ffe6fc.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】Mistral 5 Nano Preview＋NemoSandの動作検証（B-Line、Arc Pro B70）",
+    "qiita_id": "030e61934c1c89c5b83f",
+    "qiita_url": "https://qiita.com/h-nabata/items/030e61934c1c89c5b83f",
+    "qiita_created": "2026-12-25T01:08:41+09:00",
+    "qiita_updated": "2026-12-25T01:08:41+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "intel",
+      "GPU",
+      "MistralAI",
+      "ベンチマーク"
+    ],
+    "permalink": "/qiita/030e61934c1c89c5b83f.html",
+    "url": "/qiita/030e61934c1c89c5b83f.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "パン作りとローカルLLMは似ている",
+    "qiita_id": "c2b53a531b424e8e095a",
+    "qiita_url": "https://qiita.com/h-nabata/items/c2b53a531b424e8e095a",
+    "qiita_created": "2026-12-21T00:32:06+09:00",
+    "qiita_updated": "2026-12-30T00:07:07+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "LLM",
+      "GPU",
+      "ポエム",
+      "ネタ"
+    ],
+    "permalink": "/qiita/c2b53a531b424e8e095a.html",
+    "url": "/qiita/c2b53a531b424e8e095a.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】Intel系GPUでQwen4を600 tok/s超の生成速度で動かす（B-Line＋DFlash2、Intel Arc Pro B70×2）",
+    "qiita_id": "c83ea2a973df647f3844",
+    "qiita_url": "https://qiita.com/h-nabata/items/c83ea2a973df647f3844",
+    "qiita_created": "2026-12-20T16:45:30+09:00",
+    "qiita_updated": "2026-12-20T16:45:30+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "DFlash2",
+      "ローカルLLM",
+      "Qwen4",
+      "IntelArc",
+      "GPU"
+    ],
+    "permalink": "/qiita/c83ea2a973df647f3844.html",
+    "url": "/qiita/c83ea2a973df647f3844.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】Qwen4-35B-A3Bで推論エンジンを比較する（Arc Pro B70×2枚）",
+    "qiita_id": "906ac25b0dfc8c048ae5",
+    "qiita_url": "https://qiita.com/h-nabata/items/906ac25b0dfc8c048ae5",
+    "qiita_created": "2026-12-17T01:12:32+09:00",
+    "qiita_updated": "2026-12-17T01:12:32+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "Qwen4-35B-A3B",
+      "Qwen4",
+      "llama.cpp",
+      "GPU"
+    ],
+    "permalink": "/qiita/906ac25b0dfc8c048ae5.html",
+    "url": "/qiita/906ac25b0dfc8c048ae5.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】Qwen4-35B-A3BとQwen3.8-27Bの推論性能比較（Intel系GPU）",
+    "qiita_id": "93c50948d729733a7942",
+    "qiita_url": "https://qiita.com/h-nabata/items/93c50948d729733a7942",
+    "qiita_created": "2026-12-11T01:48:21+09:00",
+    "qiita_updated": "2026-12-11T01:48:21+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "Qwen4",
+      "Qwen4-35B-A3B",
+      "llama.cpp",
+      "GPU"
+    ],
+    "permalink": "/qiita/93c50948d729733a7942.html",
+    "url": "/qiita/93c50948d729733a7942.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】Qwen4-35B-A3Bを2枚のArc Pro B70で動かす（Ubuntu、llama.cpp）",
+    "qiita_id": "5c3800bc7af93a5c52cf",
+    "qiita_url": "https://qiita.com/h-nabata/items/5c3800bc7af93a5c52cf",
+    "qiita_created": "2026-12-05T13:19:48+09:00",
+    "qiita_updated": "2026-12-05T19:56:44+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "Qwen4",
+      "Qwen4-35B-A3B",
+      "llama.cpp",
+      "GPU"
+    ],
+    "permalink": "/qiita/5c3800bc7af93a5c52cf.html",
+    "url": "/qiita/5c3800bc7af93a5c52cf.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "焼きなまし法による正方形のパッキング",
+    "qiita_id": "563f5f5a677901abfb48",
+    "qiita_url": "https://qiita.com/h-nabata/items/563f5f5a677901abfb48",
+    "qiita_created": "2026-11-29T23:55:25+09:00",
+    "qiita_updated": "2026-12-01T01:30:36+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "プログラミング・可視化",
+    "mirror_tags": [
+      "Kaggle",
+      "Python",
+      "数学",
+      "最適化",
+      "数値計算"
+    ],
+    "permalink": "/qiita/563f5f5a677901abfb48.html",
+    "url": "/qiita/563f5f5a677901abfb48.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "デュアルブート機のUbuntuの遠隔操作とOS切り替え（Chrome Remote Desktop＋UEFI BootNext）",
+    "qiita_id": "73bb0e04e811027736b1",
+    "qiita_url": "https://qiita.com/h-nabata/items/73bb0e04e811027736b1",
+    "qiita_created": "2026-11-21T17:26:48+09:00",
+    "qiita_updated": "2026-11-25T00:09:15+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "計算環境・Linux",
+    "mirror_tags": [
+      "Ubuntu",
+      "ChromeRemoteDesktop",
+      "Xfce",
+      "デュアルブート",
+      "UEFI"
+    ],
+    "permalink": "/qiita/73bb0e04e811027736b1.html",
+    "url": "/qiita/73bb0e04e811027736b1.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【機械学習ポテンシャル】NitroモードでUMAの計算を高速化する",
+    "qiita_id": "f671632271712865b817",
+    "qiita_url": "https://qiita.com/h-nabata/items/f671632271712865b817",
+    "qiita_created": "2026-11-15T04:20:12+09:00",
+    "qiita_updated": "2026-11-15T04:20:12+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "計算化学・分子構造",
+    "mirror_tags": [
+      "Python",
+      "fairchem",
+      "計算化学",
+      "GPU",
+      "機械学習ポテンシャル"
+    ],
+    "permalink": "/qiita/f671632271712865b817.html",
+    "url": "/qiita/f671632271712865b817.html"
+  },
+  {
+    "layout": "qiita-mirror",
+    "title": "【ローカルLLM】国産LLM「PLaMo 3 Translate」で英日翻訳と古文の現代語訳を試す（Ubuntu＋Intel Arc Pro B70）",
+    "qiita_id": "528ded59b4583714af0d",
+    "qiita_url": "https://qiita.com/h-nabata/items/528ded59b4583714af0d",
+    "qiita_created": "2026-11-08T23:02:33+09:00",
+    "qiita_updated": "2026-11-08T23:02:33+09:00",
+    "mirror_saved": "2027-01-02T01:04:53+09:00",
+    "mirror_category": "LLM・生成AI",
+    "mirror_tags": [
+      "ローカルLLM",
+      "LLM",
+      "plamo-3-translate",
+      "翻訳",
+      "古文"
+    ],
+    "permalink": "/qiita/528ded59b4583714af0d.html",
+    "url": "/qiita/528ded59b4583714af0d.html"
+  },
+  {
+    "layout": "qiita-mirror",
     "title": "【機械学習ポテンシャル】llmlip.rsの動作をUMAで検証する（WSL2環境）",
     "qiita_id": "11fe382619899ec26b97",
     "qiita_url": "https://qiita.com/h-nabata/items/11fe382619899ec26b97",

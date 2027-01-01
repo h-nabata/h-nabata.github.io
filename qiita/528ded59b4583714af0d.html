@@ -1,0 +1,1109 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】国産LLM「PLaMo 3 Translate」で英日翻訳と古文の現代語訳を試す（Ubuntu＋Intel Arc Pro B70）"
+qiita_id: "528ded59b4583714af0d"
+qiita_url: "https://qiita.com/h-nabata/items/528ded59b4583714af0d"
+qiita_created: "2026-11-08T23:02:33+09:00"
+qiita_updated: "2026-11-08T23:02:33+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "LLM", "plamo-3-translate", "翻訳", "古文"]
+permalink: "/qiita/528ded59b4583714af0d.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:488"><a href="https://www.preferred.jp/en" rel="nofollow noopener" target="_blank">Preferred Networks（PFN）</a>は2026年11月5日、翻訳特化モデル<a href="https://www.preferred.jp/ja/blog/tech/plamo-3-translate-weight-release" rel="nofollow noopener" target="_blank">PLaMo 3 Translateの重みを公開</a>した。公開モデルは0.8B、2B、8B、31Bの4種類で、BF16、量子化モデル、GGUFなど複数の形式がある。モデルは日本語と英語を中心に<strong>53言語間の翻訳</strong>に対応し、参考文脈、用語集、文体などの指定が可能である。</p>
+<p data-sourcepos="5:1-5:58"><a href="https://huggingface.co/collections/pfnet/plamo-3-translate" class="mirror-link-card">https://huggingface.co/collections/pfnet/plamo-3-translate</a>
+</p>
+<ul data-sourcepos="7:1-10:0">
+<li data-sourcepos="7:1-7:44">動画をリアルタイムで翻訳する</li>
+<li data-sourcepos="8:1-8:44">小型モデルをスマホでも動かす</li>
+<li data-sourcepos="9:1-10:0">日本語が苦手な他のモデルの和文インターフェースとして使う</li>
+</ul>
+<p data-sourcepos="11:1-11:75">…などの活用シーンが想定されているとのことである。</p>
+<p data-sourcepos="13:1-13:374">ところで、ここで言う「対応言語」はPLaMoのアプリにおける翻訳先言語の指定に関するものであり、古典日本語から現代日本語への変換が公式に保証されているわけではない。そこで今回はモデルの既存の翻訳能力を利用した探索的な実験として、少しこのモデルで遊んでみる。</p>
+<hr data-sourcepos="15:1-16:0">
+<p data-sourcepos="17:1-17:37">本稿では次の2点を調べる：</p>
+<ul data-sourcepos="19:1-21:0">
+<li data-sourcepos="19:1-19:140">Intel GPU上のllama.cppとVulkanを使った環境で、英語の科学技術文書や複雑な条件文を日本語へ翻訳できるか</li>
+<li data-sourcepos="20:1-21:0">
+<strong>古文→現代日本語</strong>の変換で、同一言語への直接変換と、<strong>古文→英語→現代日本語</strong>というピボット翻訳にどのような差が生じるか</li>
+</ul>
+<p data-sourcepos="22:1-22:306">1点目は動作テストで、2点目が眼目である。本稿では最も性能が高いとされる31Bのモデル（ただし4bit量子化されたGGUF）で検証する。CUDA環境ではないので速度は追及しない。翻訳はDeepL、GPT-6.1 Sol、Sonnet 5.5、DeepSeekとも比較した。</p>
+<h1 data-sourcepos="24:1-24:14">
+<span id="実行環境" class="fragment"></span><a href="#%E5%AE%9F%E8%A1%8C%E7%92%B0%E5%A2%83"><i class="fa fa-link"></i></a>実行環境</h1>
+<p data-sourcepos="26:1-26:33">実行環境は以下の通り。</p>
+<ul data-sourcepos="27:1-32:0">
+<li data-sourcepos="27:1-27:19">OS：Ubuntu 26.04</li>
+<li data-sourcepos="28:1-28:66">GPU：Intel Arc Pro B70（32GB×2、検証では1枚を使用）</li>
+<li data-sourcepos="29:1-29:19">メモリ：128GB</li>
+<li data-sourcepos="30:1-30:63">モデル：PLaMo 3 Translate 31B（GGUF、Q4_K_M量子化）</li>
+<li data-sourcepos="31:1-32:0">推論環境：llama.cpp（Vulkanバックエンド）</li>
+</ul>
+<h1 data-sourcepos="33:1-33:9">
+<span id="準備" class="fragment"></span><a href="#%E6%BA%96%E5%82%99"><i class="fa fa-link"></i></a>準備</h1>
+<h2 data-sourcepos="35:1-35:42">
+<span id="llamacppをvulkan対応で構築する" class="fragment"></span><a href="#llamacpp%E3%82%92vulkan%E5%AF%BE%E5%BF%9C%E3%81%A7%E6%A7%8B%E7%AF%89%E3%81%99%E3%82%8B"><i class="fa fa-link"></i></a>llama.cppをVulkan対応で構築する</h2>
+<p data-sourcepos="37:1-37:188">llama.cppの<a href="https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md" rel="nofollow noopener" target="_blank">公式Vulkanビルド手順</a>に則り、Ubuntuで<code>libvulkan-dev</code>、<code>glslc</code>、<code>spirv-headers</code>を導入する。</p>
+<blockquote data-sourcepos="39:1-39:277">
+<p data-sourcepos="39:3-39:277">もし筆者と同じUbuntu＋Intel Arc Pro B70の環境で実施予定の方がいれば、<a href="https://github.com/h-nabata/LLM/tree/main/Qiita/PLaMo/plamo-3-translate-31b_test" rel="nofollow noopener" target="_blank">導入用のスクリプト一式</a>をGitHubにアップロードしたので参考にされたい。</p>
+</blockquote>
+<div class="code-frame" data-lang="bash" data-sourcepos="41:1-54:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt update
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> git cmake ninja-build build-essential <span class="se">\</span>
+    libvulkan-dev vulkan-tools glslc spirv-headers
+
+<span class="c"># 以下は既存の検証用リポジトリを用いる例</span>
+<span class="nb">cd</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/llm/plamo_translate_eval"</span>
+cmake <span class="nt">-S</span> vendor/llama.cpp <span class="nt">-B</span> vendor/llama.cpp/build-plamo-vulkan <span class="se">\</span>
+    <span class="nt">-DGGML_VULKAN</span><span class="o">=</span>ON <span class="nt">-DCMAKE_BUILD_TYPE</span><span class="o">=</span>Release
+cmake <span class="nt">--build</span> vendor/llama.cpp/build-plamo-vulkan <span class="se">\</span>
+    <span class="nt">-j</span> 12 <span class="nt">--target</span> llama-server
+
+./vendor/llama.cpp/build-plamo-vulkan/bin/llama-server <span class="nt">--list-devices</span>
+</code></pre></div></div>
+<h2 data-sourcepos="56:1-56:45">
+<span id="モデルの準備とサーバーの起動" class="fragment"></span><a href="#%E3%83%A2%E3%83%87%E3%83%AB%E3%81%AE%E6%BA%96%E5%82%99%E3%81%A8%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E3%81%AE%E8%B5%B7%E5%8B%95"><i class="fa fa-link"></i></a>モデルの準備とサーバーの起動</h2>
+<p data-sourcepos="58:1-58:216">今回の評価対象は<a href="https://huggingface.co/pfnet/plamo-3-translate-31b-GGUF" rel="nofollow noopener" target="_blank">PLaMo 3 Translate 31B GGUF</a>の<code>Q4_K_M</code>形式とした。動作に必要な環境自体は特殊ではないので適宜用意する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="60:1-71:3"><div class="highlight"><pre><code><span class="c"># 保存先をホームディレクトリ配下に統一する例</span>
+<span class="nb">source</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/llm/plamo_translate_eval/.venv/bin/activate"</span>
+
+<span class="c"># 31BのQ4_K_MをHugging Faceから取得する場合</span>
+hf download pfnet/plamo-3-translate-31b-GGUF <span class="se">\</span>
+  plamo-3-translate-31b-Q4_K_M.gguf <span class="se">\</span>
+  <span class="nt">--local-dir</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/models/plamo-3-translate-31b-GGUF"</span>
+
+<span class="c"># 既に取得済みの場合はダウンロードせず確認するだけでよい</span>
+<span class="nb">ls</span> <span class="nt">-lh</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/models/plamo-3-translate-31b-GGUF/"</span><span class="k">*</span>.gguf
+</code></pre></div></div>
+<div class="code-frame" data-lang="bash" data-sourcepos="74:1-81:3"><div class="highlight"><pre><code><span class="c"># ターミナルA</span>
+<span class="nb">cd</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/llm/plamo_translate_eval"</span>
+bash scripts/start_server.sh 31b Vulkan1 8000
+
+<span class="c"># ターミナルB：起動確認</span>
+curl <span class="nt">-sS</span> http://127.0.0.1:8000/health
+</code></pre></div></div>
+<blockquote data-sourcepos="83:1-83:251">
+<p data-sourcepos="83:3-83:251"><code>Vulkan1</code>は今回のllama.cppの一覧で1枚目のIntel GPUに割り当てられたID。起動スクリプトが<code>--jinja</code>やテンプレートファイルを指定する構成については、同梱の実行用スクリプトを参照のこと。</p>
+</blockquote>
+<h2 data-sourcepos="85:1-85:53">
+<span id="pfml3翻訳条件を明示したプロンプト" class="fragment"></span><a href="#pfml3%E7%BF%BB%E8%A8%B3%E6%9D%A1%E4%BB%B6%E3%82%92%E6%98%8E%E7%A4%BA%E3%81%97%E3%81%9F%E3%83%97%E3%83%AD%E3%83%B3%E3%83%97%E3%83%88"><i class="fa fa-link"></i></a>PFML3：翻訳条件を明示したプロンプト</h2>
+<p data-sourcepos="87:1-87:302">PLaMo 3 Translateは翻訳専用の<strong>PFML3形式</strong>を利用する。特別なトークンで入力、出力言語、文脈、用語集などを指定し、Completions APIへそのまま送信できる。例えば英語を常体の日本語へ訳す場合は、以下の文字列を連結して送る。</p>
+<div class="code-frame" data-lang="python" data-sourcepos="89:1-96:3">
+<div class="code-lang"><span class="bold">PFML3形式のプロンプト</span></div>
+<div class="highlight"><pre><code><span class="n">prompt</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="sh">"</span><span class="s">&lt;|plamo:tag|&gt;dataset&lt;|plamo:msg|&gt;translation</span><span class="sh">"</span>
+    <span class="sh">"</span><span class="s">&lt;|plamo:tag|&gt;input&lt;|plamo:msg|&gt;The sensor did not respond.</span><span class="sh">"</span>
+    <span class="sh">"</span><span class="s">&lt;|plamo:tag|&gt;output&lt;|plamo:key|&gt;lang&lt;|plamo:val|&gt;ja</span><span class="sh">"</span>
+    <span class="sh">"</span><span class="s">&lt;|plamo:key|&gt;form&lt;|plamo:val|&gt;plain&lt;|plamo:msg|&gt;</span><span class="sh">"</span>
+<span class="p">)</span>
+</code></pre></div>
+</div>
+<blockquote data-sourcepos="98:1-98:194">
+<p data-sourcepos="98:3-98:194"><code>context</code>と<code>glossary</code>は原文と混在させず、PFML3の専用フィールドに与える。古文を英語へ訳す場合は、<code>input</code>に<code>lang=ja</code>、<code>output</code>に<code>lang=en</code>を指定する。</p>
+</blockquote>
+<div class="code-frame" data-lang="python" data-sourcepos="100:1-117:3">
+<div class="code-lang"><span class="bold">プロンプト送信用コード</span></div>
+<div class="highlight"><pre><code><span class="kn">import</span> <span class="nn">json</span>
+<span class="kn">from</span> <span class="nn">urllib.request</span> <span class="kn">import</span> <span class="n">Request</span><span class="p">,</span> <span class="n">urlopen</span>
+<span class="n">payload</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="sh">"</span><span class="s">model</span><span class="sh">"</span><span class="p">:</span> <span class="sh">"</span><span class="s">plamo-3-translate</span><span class="sh">"</span><span class="p">,</span>  <span class="c1"># サーバー起動時のaliasに合わせる
+</span>    <span class="sh">"</span><span class="s">prompt</span><span class="sh">"</span><span class="p">:</span> <span class="n">prompt</span><span class="p">,</span>
+    <span class="sh">"</span><span class="s">temperature</span><span class="sh">"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
+    <span class="sh">"</span><span class="s">max_tokens</span><span class="sh">"</span><span class="p">:</span> <span class="mi">768</span><span class="p">,</span>
+    <span class="sh">"</span><span class="s">stop</span><span class="sh">"</span><span class="p">:</span> <span class="p">[</span><span class="sh">"</span><span class="s">&lt;|plamo:tag|&gt;</span><span class="sh">"</span><span class="p">,</span> <span class="sh">"</span><span class="s">&lt;|plamo:bos|&gt;</span><span class="sh">"</span><span class="p">],</span>
+    <span class="sh">"</span><span class="s">stream</span><span class="sh">"</span><span class="p">:</span> <span class="bp">False</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="n">request</span> <span class="o">=</span> <span class="n">Request</span><span class="p">(</span><span class="sh">"</span><span class="s">http://127.0.0.1:8000/v1/completions</span><span class="sh">"</span><span class="p">,</span>
+                  <span class="n">data</span><span class="o">=</span><span class="n">json</span><span class="p">.</span><span class="nf">dumps</span><span class="p">(</span><span class="n">payload</span><span class="p">).</span><span class="nf">encode</span><span class="p">(</span><span class="sh">"</span><span class="s">utf-8</span><span class="sh">"</span><span class="p">),</span>
+                  <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="sh">"</span><span class="s">Content-Type</span><span class="sh">"</span><span class="p">:</span> <span class="sh">"</span><span class="s">application/json</span><span class="sh">"</span><span class="p">})</span>
+<span class="k">with</span> <span class="n">urlopen</span><span class="p">(</span><span class="n">request</span><span class="p">)</span> <span class="k">as</span> <span class="n">response</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">json</span><span class="p">.</span><span class="nf">load</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
+<span class="k">print</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="sh">"</span><span class="s">choices</span><span class="sh">"</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="sh">"</span><span class="s">text</span><span class="sh">"</span><span class="p">])</span>
+</code></pre></div>
+</div>
+<h2 data-sourcepos="119:1-119:30">
+<span id="評価方法と翻訳経路" class="fragment"></span><a href="#%E8%A9%95%E4%BE%A1%E6%96%B9%E6%B3%95%E3%81%A8%E7%BF%BB%E8%A8%B3%E7%B5%8C%E8%B7%AF"><i class="fa fa-link"></i></a>評価方法と翻訳経路</h2>
+<p data-sourcepos="121:1-121:329">英日翻訳には新規作成した6題を使用した。題材は触媒反応、同形異義語、センサー制御、反実仮想、論文査読、詩的表現とした。単なる文の自然さだけでなく、<strong>数値、否定の作用範囲、因果関係、慎重な断定</strong>を正しく保持するかを評価する。</p>
+<p data-sourcepos="123:1-123:160">古文の課題は『枕草子』『徒然草』『方丈記』『源氏物語』『竹取物語』『おくのほそ道』の冒頭等から6題を選んだ。</p>
+<p data-sourcepos="125:1-125:261">古文では、最初に日本語への直接翻訳を2条件で試し、続いて4条件の追加実験を行った。<strong>英語を経由するのはB・C・Dだけ</strong>である。直接翻訳では、古文を入力し、出力言語に日本語を指定した。</p>
+<p data-sourcepos="127:1-127:133"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fa532505d-ed58-4fef-a72f-8fb8ccf96a5b.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=f8370f66d91edc5479c2a90950bbf97b" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/ccb9608f5b342571f462b1da.png" alt="fig02_four_routes.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/a532505d-ed58-4fef-a72f-8fb8ccf96a5b.png" loading="lazy" decoding="async"></a></p>
+<table data-sourcepos="129:1-136:94">
+<thead>
+<tr data-sourcepos="129:1-129:74">
+<th style="text-align: left" data-sourcepos="129:2-129:9">実験</th>
+<th style="text-align: left" data-sourcepos="129:11-129:18">条件</th>
+<th style="text-align: left" data-sourcepos="129:20-129:33">翻訳経路</th>
+<th style="text-align: left" data-sourcepos="129:35-129:48">補助情報</th>
+<th style="text-align: right" data-sourcepos="129:50-129:73">API呼び出し／6題</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="131:1-131:67">
+<td style="text-align: left" data-sourcepos="131:2-131:9">初回</td>
+<td style="text-align: left" data-sourcepos="131:11-131:20">baseline</td>
+<td style="text-align: left" data-sourcepos="131:22-131:53">古文→日本語（直接）</td>
+<td style="text-align: left" data-sourcepos="131:55-131:62">なし</td>
+<td style="text-align: right" data-sourcepos="131:64-131:66">6</td>
+</tr>
+<tr data-sourcepos="132:1-132:79">
+<td style="text-align: left" data-sourcepos="132:2-132:9">初回</td>
+<td style="text-align: left" data-sourcepos="132:11-132:20">assisted</td>
+<td style="text-align: left" data-sourcepos="132:22-132:53">古文→日本語（直接）</td>
+<td style="text-align: left" data-sourcepos="132:55-132:74">文脈・用語集</td>
+<td style="text-align: right" data-sourcepos="132:76-132:78">6</td>
+</tr>
+<tr data-sourcepos="133:1-133:72">
+<td style="text-align: left" data-sourcepos="133:2-133:9">追加</td>
+<td style="text-align: left" data-sourcepos="133:11-133:13">A</td>
+<td style="text-align: left" data-sourcepos="133:15-133:58">古文→日本語（直接、再実行）</td>
+<td style="text-align: left" data-sourcepos="133:60-133:67">なし</td>
+<td style="text-align: right" data-sourcepos="133:69-133:71">6</td>
+</tr>
+<tr data-sourcepos="134:1-134:58">
+<td style="text-align: left" data-sourcepos="134:2-134:9">追加</td>
+<td style="text-align: left" data-sourcepos="134:11-134:13">B</td>
+<td style="text-align: left" data-sourcepos="134:15-134:43">古文→英語→日本語</td>
+<td style="text-align: left" data-sourcepos="134:45-134:52">なし</td>
+<td style="text-align: right" data-sourcepos="134:54-134:57">12</td>
+</tr>
+<tr data-sourcepos="135:1-135:79">
+<td style="text-align: left" data-sourcepos="135:2-135:9">追加</td>
+<td style="text-align: left" data-sourcepos="135:11-135:13">C</td>
+<td style="text-align: left" data-sourcepos="135:15-135:43">古文→英語→日本語</td>
+<td style="text-align: left" data-sourcepos="135:45-135:73">英訳時だけ参考文脈</td>
+<td style="text-align: right" data-sourcepos="135:75-135:78">12</td>
+</tr>
+<tr data-sourcepos="136:1-136:94">
+<td style="text-align: left" data-sourcepos="136:2-136:9">追加</td>
+<td style="text-align: left" data-sourcepos="136:11-136:13">D</td>
+<td style="text-align: left" data-sourcepos="136:15-136:43">古文→英語→日本語</td>
+<td style="text-align: left" data-sourcepos="136:45-136:88">英訳時だけ古語・英語の用語集</td>
+<td style="text-align: right" data-sourcepos="136:90-136:93">12</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="138:1-138:349">
+<p data-sourcepos="138:3-138:349"><strong>古文から現代日本語への変換は、PLaMo 3 Translateが公式に対応を明示している翻訳方向ではない。</strong> 直接翻訳（baseline、assisted、A）では入力言語の指定を省略し、出力を日本語に指定した。B～Dの参考文脈や用語集は、古文から英語へ訳すときだけ与えている。</p>
+</blockquote>
+<p data-sourcepos="140:1-140:98">【参考】<a href="https://huggingface.co/pfnet/plamo-3-translate-8b-GGUF" rel="nofollow noopener" target="_blank">PFNのGGUFモデルカード</a></p>
+<h1 data-sourcepos="142:1-142:14">
+<span id="検証結果" class="fragment"></span><a href="#%E6%A4%9C%E8%A8%BC%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>検証結果</h1>
+<p data-sourcepos="144:1-144:84">Intel Arc Pro B70（32 GB）でのデコード速度は概ね10 tok/sであった。</p>
+<p data-sourcepos="146:1-146:299">最初の実験では、英日翻訳6題と古文の直接翻訳6題を、それぞれ補助情報なし（baseline）と補助情報あり（assisted）で実行した。以下はその所要時間と生成速度である。追加実験A～Dの所要時間は古文の訳文比較の後に示す。</p>
+<table data-sourcepos="148:1-153:58">
+<thead>
+<tr data-sourcepos="148:1-148:77">
+<th style="text-align: left" data-sourcepos="148:2-148:9">分類</th>
+<th style="text-align: left" data-sourcepos="148:11-148:18">条件</th>
+<th style="text-align: right" data-sourcepos="148:20-148:49">HTTP所要時間の中央値</th>
+<th style="text-align: right" data-sourcepos="148:51-148:76">生成速度の中央値</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="150:1-150:48">
+<td style="text-align: left" data-sourcepos="150:2-150:9">英日</td>
+<td style="text-align: left" data-sourcepos="150:11-150:20">baseline</td>
+<td style="text-align: right" data-sourcepos="150:22-150:31">13.39秒</td>
+<td style="text-align: right" data-sourcepos="150:33-150:47">10.44 token/s</td>
+</tr>
+<tr data-sourcepos="151:1-151:48">
+<td style="text-align: left" data-sourcepos="151:2-151:9">英日</td>
+<td style="text-align: left" data-sourcepos="151:11-151:20">assisted</td>
+<td style="text-align: right" data-sourcepos="151:22-151:31">13.59秒</td>
+<td style="text-align: right" data-sourcepos="151:33-151:47">10.44 token/s</td>
+</tr>
+<tr data-sourcepos="152:1-152:58">
+<td style="text-align: left" data-sourcepos="152:2-152:21">古文→日本語</td>
+<td style="text-align: left" data-sourcepos="152:23-152:32">baseline</td>
+<td style="text-align: right" data-sourcepos="152:34-152:42">5.08秒</td>
+<td style="text-align: right" data-sourcepos="152:44-152:57">9.66 token/s</td>
+</tr>
+<tr data-sourcepos="153:1-153:58">
+<td style="text-align: left" data-sourcepos="153:2-153:21">古文→日本語</td>
+<td style="text-align: left" data-sourcepos="153:23-153:32">assisted</td>
+<td style="text-align: right" data-sourcepos="153:34-153:42">4.80秒</td>
+<td style="text-align: right" data-sourcepos="153:44-153:57">9.68 token/s</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="155:1-155:158">まず、英日翻訳の例を3題紹介する。古文については、6作品それぞれで直接翻訳と英語経由の訳文をすべて掲載する。</p>
+<h2 data-sourcepos="157:1-157:36">
+<span id="科学的な表現英日" class="fragment"></span><a href="#%E7%A7%91%E5%AD%A6%E7%9A%84%E3%81%AA%E8%A1%A8%E7%8F%BE%E8%8B%B1%E6%97%A5"><i class="fa fa-link"></i></a>科学的な表現（英→日）</h2>
+<p data-sourcepos="159:1-160:887">【原文】<br>
+<font color="DarkGreen">Two catalysts were tested for the same hypothetical oxidation reaction. Catalyst A had a calculated activation barrier of 84 kJ/mol, while catalyst B had a barrier of 91 kJ/mol. It would be tempting to conclude that A must always produce more product. That conclusion does not follow. At high coverage, a strongly adsorbed intermediate can occupy active sites and slow the overall reaction. Moreover, the lowest barrier on a proposed pathway need not control the observed rate if an earlier step is much slower. The calculations also neglect solvent effects, which may change the relative stability of the intermediates. The researchers therefore reported the two barriers as model predictions, not as experimentally measured rate constants. They recommended comparing the full reaction networks under a common set of conditions before choosing a catalyst.</font></p>
+<p data-sourcepos="162:1-163:1222">【和訳：PLaMo 3】<br>
+<font color="Teal">同一の仮想的な酸化反応について、2種類の触媒を用いて試験を行った。触媒Aの算出された活性化障壁は84 kJ/molであったのに対し、触媒Bの障壁は91 kJ/molであった。この結果から、Aの方が常により多くの生成物を与えると結論付けたくなるかもしれない。しかし、そのような結論は導き出せない。被覆率が高い場合、強く吸着した中間体が活性サイトを占有し、全体の反応速度を低下させることがある。さらに、提案された反応経路において最も低い障壁であっても、それより前の段階が著しく遅い場合には、観測される反応速度を決定づけるとは限らない。また、計算では溶媒効果が考慮されておらず、これにより中間体の相対的な安定性が変化する可能性がある。したがって、研究者らはこれら2つの障壁を、実験的に測定された速度定数ではなく、モデルによる予測値として報告した。彼らは、触媒を選択する前に、共通の条件下で反応ネットワーク全体を比較することを推奨した。</font></p>
+<p data-sourcepos="165:1-166:1207">【和訳：DeepL】<br>
+<font color="Navy">ある架空の酸化反応について、2種類の触媒を試験した。触媒Aの計算上の活性化障壁は84 kJ/molであったのに対し、触媒Bの障壁は91 kJ/molであった。Aの方が常に多くの生成物を生成するに違いない、と結論づけたくなるかもしれない。しかし、その結論は成り立たない。被覆率が高い場合、強く吸着した中間体が活性サイトを占有し、反応全体を遅らせる可能性がある。さらに、提案された反応経路の中で最も低い活性化障壁であっても、それより前の段階がはるかに遅い場合、観測される反応速度を支配するとは限らない。また、この計算では溶媒の影響が考慮されておらず、溶媒の影響によって中間体の相対的な安定性が変化する可能性がある。そのため、研究者らはこれら2つの活性化障壁を、実験的に測定された反応速度定数ではなく、モデルによる予測値として報告した。そして、触媒を選択する前に、共通の条件下で反応ネットワーク全体を比較することを推奨した。</font></p>
+<p data-sourcepos="168:1-169:366">【和訳：GPT-6.1 Sol】<br>
+<font color="DarkViolet">同じ仮想的な酸化反応を対象に、2種類の触媒を評価した。計算で得られた活性化障壁は、触媒Aで84 kJ/mol、触媒Bで91 kJ/molだった。この差を見ると、Aのほうが常に多くの生成物を与えると考えたくなるが、障壁の比較だけではそう結論づけられない。</font></p>
+<p data-sourcepos="171:1-171:554"><font color="DarkViolet">表面被覆率が高い条件では、強く吸着した中間体が活性点を占有し、反応全体を遅らせることがある。また、提案された反応経路上で、活性化障壁が最も低い段階よりも前に進行する段階がはるかに遅ければ、障壁が最も低い段階が観測される反応速度を支配するとは限らない。さらに、この計算では溶媒効果を考慮しておらず、溶媒によって中間体の相対安定性が変わる可能性がある。</font></p>
+<p data-sourcepos="173:1-173:306"><font color="DarkViolet">そこで研究者らは、2つの障壁を実験で測定した速度定数とは区別し、モデルによる予測値として報告した。触媒を選ぶ前に、同じ条件のもとで各触媒の反応ネットワーク全体を比較することを推奨した。</font></p>
+<p data-sourcepos="175:1-176:1120">【和訳：Sonnet 5.5】<br>
+<font color="DarkRed">同じ仮想的な酸化反応について、2種類の触媒が検討された。触媒Aの計算上の活性化障壁は84 kJ/mol、触媒Bは91 kJ/molであった。そこから、Aのほうが常により多くの生成物をもたらすはずだと結論づけたくなるかもしれない。しかし、その結論は成り立たない。被覆率が高い条件では、強く吸着した中間体が活性点を占有し、反応全体を遅くすることがある。さらに、想定された反応経路上で最も低い障壁が、それ以前の段階がはるかに遅い場合には、観測される速度を支配するとは限らない。また、この計算には溶媒効果が含まれておらず、それによって中間体の相対的な安定性が変わる可能性もある。そのため研究者らは、2つの障壁を実験で測定された速度定数ではなく、モデルによる予測値として報告した。彼らは、触媒を選ぶ前に、共通の条件のもとで反応ネットワーク全体を比較することを推奨した。</font></p>
+<p data-sourcepos="178:1-179:1099">【和訳：DeepSeek】<br>
+<font color="Blue">同じ仮想的な酸化反応について、2つの触媒が試験された。触媒Aの計算された活性化障壁は84 kJ/molであったのに対し、触媒Bの障壁は91 kJ/molであった。Aが常により多くの生成物を生じるに違いないと結論したくなるかもしれない。しかしその結論は導かれない。高い被覆率では、強く吸着した中間体が活性サイトを占めて反応全体を遅くすることがある。さらに、提案された経路における最も低い障壁も、それより前の段階がはるかに遅ければ、観測される速度を支配するとは限らない。また計算では溶媒効果が無視されており、これが中間体の相対的安定性を変える可能性がある。したがって研究者らは、2つの障壁を実験的に測定された速度定数としてではなく、モデルによる予測として報告した。彼らは触媒を選択する前に、共通の条件の下で反応ネットワーク全体を比較することを勧めた。</font></p>
+<table data-sourcepos="181:1-187:382">
+<thead>
+<tr data-sourcepos="181:1-181:46">
+<th data-sourcepos="181:2-181:15">サービス</th>
+<th data-sourcepos="181:17-181:27">良い点</th>
+<th data-sourcepos="181:29-181:45">気になる点</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="183:1-183:495">
+<td data-sourcepos="183:2-183:10">PLaMo 3</td>
+<td data-sourcepos="183:12-183:287">「そのような結論は導き出せない」は、Aのほうが常に多くの生成物を与えるという結論を、提示された根拠からは導けないという原文の趣旨に合う。活性点の占有から反応速度の低下に至る説明も明瞭。</td>
+<td data-sourcepos="183:289-183:494">溶媒効果の文の「これにより」は、直前の「考慮されておらず」を受けるようにも読める。「触媒を用いて試験を行った」からは実験を連想しやすい。</td>
+</tr>
+<tr data-sourcepos="184:1-184:319">
+<td data-sourcepos="184:2-184:8">DeepL</td>
+<td data-sourcepos="184:10-184:134">「溶媒の影響によって」と明示しており、何が中間体の相対安定性を変え得るのかが明確。</td>
+<td data-sourcepos="184:136-184:318">「その結論は成り立たない」は、Aが常に優れるという主張自体を否定したようにも響く。「多くの生成物を生成する」は語が重なる。</td>
+</tr>
+<tr data-sourcepos="185:1-185:504">
+<td data-sourcepos="185:2-185:14">GPT-6.1 Sol</td>
+<td data-sourcepos="185:16-185:251">「障壁の比較だけではそう結論づけられない」と根拠の範囲を明示した。「溶媒によって」も明確で、最後の「各触媒の反応ネットワーク全体」で比較対象が分かりやすい。</td>
+<td data-sourcepos="185:253-185:503">「活性化障壁が最も低い段階」が一文で繰り返され、速度を論じる箇所がやや読みにくい。「実験で測定した速度定数とは区別し」は、実測値も得られていたように読める余地がある。</td>
+</tr>
+<tr data-sourcepos="186:1-186:378">
+<td data-sourcepos="186:2-186:13">Sonnet 5.5</td>
+<td data-sourcepos="186:15-186:185">「2種類の触媒が検討された」は、実験を行ったと読み手に思わせにくい。「活性点を占有し、反応全体を遅くする」も簡潔。</td>
+<td data-sourcepos="186:187-186:377">「最も低い障壁が、それ以前の段階が……」は「が」が続き、文の骨格を追いにくい。溶媒効果の文も「それによって」の指す内容が曖昧。</td>
+</tr>
+<tr data-sourcepos="187:1-187:382">
+<td data-sourcepos="187:2-187:11">DeepSeek</td>
+<td data-sourcepos="187:13-187:173">「その結論は導かれない」は原文に忠実。「それより前の段階がはるかに遅ければ」と条件を示す箇所も読みやすい。</td>
+<td data-sourcepos="187:175-187:381">「これが中間体の相対的安定性を変える」は、「溶媒効果」か「溶媒効果を無視したこと」かが曖昧。「触媒Aの計算された活性化障壁」もやや直訳的。</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="189:1-190:127">
+<p data-sourcepos="189:3-190:127"><em>That conclusion does not follow</em> は、「Aが常に優れるかどうか」と「提示された障壁の値から、Aが常に優れると結論できるか」という解釈を分ける一文である。PLaMo 3の「導き出せない」でもこの区別は伝わるが、GPT-6.1 Solの「障壁の比較だけでは」は、推論の根拠を日本語で補ってより明確にした訳と言える。<br>
+GPT-6.1 Solの訳文は読みやすいが、原文の論理関係を補って説明しており、やや意訳的である。</p>
+</blockquote>
+<h2 data-sourcepos="192:1-192:36">
+<span id="論理的な表現英日" class="fragment"></span><a href="#%E8%AB%96%E7%90%86%E7%9A%84%E3%81%AA%E8%A1%A8%E7%8F%BE%E8%8B%B1%E6%97%A5"><i class="fa fa-link"></i></a>論理的な表現（英→日）</h2>
+<p data-sourcepos="194:1-195:776">【原文】<br>
+<font color="DarkGreen">The review panel did not reject the proposal outright. It agreed that the underlying question was worth investigating, but found the evidence too limited to support the authors’ strongest claim. In particular, the reported improvement was smaller than the uncertainty estimated from repeated measurements. The panel requested an independent replication and a clear statement of which parameters had been selected after inspecting the results. Until those analyses are available, the claim should be described as preliminary rather than disproven. The panel also emphasized that a negative replication would not, by itself, prove the entire research program misguided; it would instead narrow the range of explanations consistent with the data.</font></p>
+<p data-sourcepos="197:1-198:1007">【和訳：PLaMo 3】<br>
+<font color="Teal">審査パネルは、本提案を全面的に却下したわけではない。根本的な問いに調査する価値があることには同意したが、著者らの最も有力な主張を裏付けるには証拠が不十分であると判断した。具体的には、報告された改善幅が、繰り返し測定から推定された不確かさよりも小さかった。パネルは、独立した追試の実施と、結果を精査した上でどのパラメータが選定されたかについての明確な説明を求めた。これらの分析結果が得られるまで、当該の主張は「反証された」のではなく「予備的なもの」と記述すべきである。またパネルは、否定的な追試結果が得られたとしても、それだけで研究プログラム全体が誤っていたことが証明されるわけではなく、むしろデータと整合する説明の範囲が絞り込まれることになると強調した。</font></p>
+<p data-sourcepos="200:1-201:1091">【和訳：DeepL】<br>
+<font color="Navy">審査委員会は、この提案を即座に却下したわけではない。委員会は、その根底にある問題について調査する価値がある点には同意したが、著者らの最も強力な主張を裏付けるには証拠が不十分であると判断した。特に、報告された改善効果は、反復測定から推定された不確実性よりも小さいものであった。審査委員会は、結果を精査した上で、独立した再現実験の実施と、どのパラメータが選択されたかについての明確な説明を求めました。それらの分析結果が得られるまでは、この主張は「反証された」ではなく「予備的なもの」として記述されるべきです。また、審査委員会は、再現実験で否定的な結果が出たとしても、それだけでは研究プログラム全体が誤っていることを証明するものではなく、むしろデータと整合する説明の可能性の範囲を狭めるに過ぎないことを強調しました。</font></p>
+<p data-sourcepos="203:1-204:422">【和訳：GPT-6.1 Sol】<br>
+<font color="DarkViolet">審査委員会は、提案を全面的に退けることはなかった。提案の根底にある問いには調べる価値があると認めたものの、著者らの最も踏み込んだ主張を裏づけるには、提示された証拠が不十分だと判断した。とくに、報告された改善幅は、反復測定から推定された不確かさよりも小さかった。</font></p>
+<p data-sourcepos="206:1-206:647"><font color="DarkViolet">委員会は、独立した再現試験を行うことと、結果を確認した後にどのパラメータを選んだのかを明示することを求めた。これらの検証結果が得られるまでは、その主張は反証されたとみなすのではなく、暫定的なものとして扱うべきである。委員会はまた、再現試験で元の結果が再現されなかった場合、その結果によってデータと整合する説明の範囲は狭まるものの、それだけで研究計画全体の方向性が誤っていたと結論づけることはできないと強調した。</font></p>
+<p data-sourcepos="208:1-209:995">【和訳：Sonnet 5.5】<br>
+<font color="DarkRed">審査委員会は、この提案を全面的に退けたわけではない。根底にある問いは調べる価値があると認めた一方で、著者らの最も強い主張を裏づけるには証拠が限られすぎていると判断した。とりわけ、報告された改善幅は、繰り返し測定から推定される不確かさよりも小さかった。委員会は、独立した追試と、結果を確認した後に選択されたパラメータがどれであったかを明確に示すことを求めた。これらの分析が提示されるまでは、その主張は「反証された」ものではなく「暫定的」なものとして記述されるべきである。委員会はまた、追試で否定的な結果が出たとしても、それだけで研究プログラム全体が誤りだったと証明されるわけではなく、むしろデータと整合する説明の範囲が狭まるにすぎないと強調した。</font></p>
+<p data-sourcepos="211:1-212:896">【和訳：DeepSeek】<br>
+<font color="Blue">査読委員会はその提案を全面拒否したわけではなかった。根本的な問い自体は検討に値すると認めたが、証拠が著者の最も強い主張を支えるには不十分だとした。特に、報告された改善幅は、繰り返し測定から推定された不確実性よりも小さかった。委員会は独立した再現実験と、結果を確認した後にどのパラメータが選択されたかの明確な記述を求めた。それらの分析が得られるまでは、その主張は反証されたというより予備的なものと表現すべきだとした。委員会はまた、再現実験で否定的な結果が出てもそれだけで研究計画全体が誤りだったと証明されるわけではなく、むしろデータと整合する説明の範囲を狭めることになると強調した。</font></p>
+<table data-sourcepos="214:1-220:382">
+<thead>
+<tr data-sourcepos="214:1-214:46">
+<th data-sourcepos="214:2-214:15">サービス</th>
+<th data-sourcepos="214:17-214:27">良い点</th>
+<th data-sourcepos="214:29-214:45">気になる点</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="216:1-216:365">
+<td data-sourcepos="216:2-216:10">PLaMo 3</td>
+<td data-sourcepos="216:12-216:187">「不確かさ」「独立した追試」が適切。パラメータを選んだ時点も明確で、末尾の「説明の範囲が絞り込まれる」も原文に忠実。</td>
+<td data-sourcepos="216:189-216:364">「最も有力な主張」は、最も根拠の強い主張という意味にも読める。「根本的な問いに調査する価値がある」はややぎこちない。</td>
+</tr>
+<tr data-sourcepos="217:1-217:442">
+<td data-sourcepos="217:2-217:8">DeepL</td>
+<td data-sourcepos="217:10-217:128">証拠の不足と、改善幅が反復測定から推定した不確かさを下回るという大筋は伝わる。</td>
+<td data-sourcepos="217:130-217:441">「結果を精査した上で」が委員会の「求めました」にかかり、<strong>どのパラメータを結果の確認後に選んだか</strong>という情報が落ちている。「即座に」は、却下の程度を表す <em>outright</em> を時間の意味に変えている。常体と敬体も混在する。</td>
+</tr>
+<tr data-sourcepos="218:1-218:423">
+<td data-sourcepos="218:2-218:14">GPT-6.1 Sol</td>
+<td data-sourcepos="218:16-218:224">「最も踏み込んだ主張」「暫定的なものとして扱う」が自然。<em>misguided</em> を「研究計画全体の方向性が誤っていた」と訳し、判断の対象も明確にしている。</td>
+<td data-sourcepos="218:226-218:422">「再現試験で元の結果が再現されなかった」は語が重複する。「追試で元の結果を支持するデータが得られなかった場合」とすると読みやすい。</td>
+</tr>
+<tr data-sourcepos="219:1-219:335">
+<td data-sourcepos="219:2-219:13">Sonnet 5.5</td>
+<td data-sourcepos="219:15-219:199">「独立した追試」と「結果を確認した後に選択されたパラメータ」が明確。「暫定的」も、この段階での主張の扱いをよく表している。</td>
+<td data-sourcepos="219:201-219:334">「狭まるにすぎない」は、説明の範囲が狭まるという追試の意義を、原文よりも小さく響かせる。</td>
+</tr>
+<tr data-sourcepos="220:1-220:382">
+<td data-sourcepos="220:2-220:11">DeepSeek</td>
+<td data-sourcepos="220:13-220:119">事後に選んだパラメータの明示と、追試の結果から言える範囲を保っている。</td>
+<td data-sourcepos="220:121-220:381">「査読委員会」は、原文の <em>review panel</em> よりも場面を限定する。「反証されたというより」は程度の違いにも読めるため、現時点での扱いを示す「暫定的な主張として扱うべき」のほうが明確。</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="222:1-222:287">
+<p data-sourcepos="222:3-222:287">PLaMo 3のみ「審査パネル」と訳出した（個人的には「委員会」の方が好みである）。翻訳精度は高い。DeepLの訳文は常体と敬体が混在しており出来が良くない。文章が長かったためか、GPT-6.1 Solは2段落にしていた。</p>
+</blockquote>
+<h2 data-sourcepos="224:1-224:39">
+<span id="比喩を含む表現英日" class="fragment"></span><a href="#%E6%AF%94%E5%96%A9%E3%82%92%E5%90%AB%E3%82%80%E8%A1%A8%E7%8F%BE%E8%8B%B1%E6%97%A5"><i class="fa fa-link"></i></a>比喩を含む表現（英→日）</h2>
+<p data-sourcepos="226:1-226:108">改行コードの取り扱いを見るために、プロンプトにはわざと "\n" を残している。</p>
+<p data-sourcepos="228:1-229:289">【原文】<br>
+<font color="DarkGreen">At dawn the railway kept its promises,\nthough none of its passengers knew to whom.\nA timetable hung beside the empty gate,\nprecise about hours, silent about arrivals.\nThe city woke one window at a time;\na single light stayed on for someone who had left.</font></p>
+<p data-sourcepos="231:1-232:432">【和訳：PLaMo 3】<br>
+<font color="Teal">夜明け、鉄道は約束を果たしていた。\n乗客の誰も、それが誰への約束かは知らなかったが。\n誰もいない改札の脇に時刻表が掛かっていた。\n時刻は正確で、到着については沈黙していた。\n街は窓ひとつ、またひとつと目覚めていった。\n去った誰かのために、ただひとつの灯りが点いたままだった。</font></p>
+<p data-sourcepos="234:1-235:522">【和訳：DeepL】<br>
+<font color="Navy">夜明けとともに、鉄道は約束を果たした。\nしかし、その乗客の誰一人として、その約束が誰に向けたものなのかは知らなかった。\n人影のない改札口の横には時刻表が掲げられていた。\n時刻は正確に記されていたが、到着については何も語っていなかった。\n街は、窓一つずつ目を覚ましていった。\n去っていった誰かのために、一筋の明かりだけが灯り続けていた。</font></p>
+<p data-sourcepos="237:1-243:97">【和訳：GPT-6.1 Sol】<br>
+<font color="DarkViolet">夜明け、鉄道は約束を守った。<br>
+けれど、誰にした約束なのか、乗客は誰ひとり知らなかった。<br>
+人けのない改札の脇に、時刻表が掛かっていた。<br>
+時刻は正確に示し、到着については何も語らなかった。<br>
+街は窓ひとつ、またひとつと目を覚ました。<br>
+すでに去った誰かのために、灯りがひとつだけともり続けていた。</font></p>
+<p data-sourcepos="245:1-251:103">【和訳：Sonnet 5.5】<br>
+<font color="DarkRed">夜明け、鉄道は約束を守っていた。<br>
+けれど乗客の誰も、その相手を知らなかった。<br>
+人けのない改札のそばに時刻表が掛かっている。<br>
+時刻には正確で、到着については何も語らない。<br>
+街は窓ひとつずつ目を覚ましていく。<br>
+去ってしまった誰かのために、ひとつだけ明かりが点いたままだった。</font></p>
+<p data-sourcepos="253:1-259:100">【和訳：DeepSeek】<br>
+<font color="Blue">夜明けに、鉄道はその約束を守った、<br>
+もっとも、乗客の誰一人として、それが誰に対する約束なのか知らなかったが。<br>
+無人改札の脇には時刻表が掛かっており、<br>
+時刻については正確だったが、到着については何も語らなかった。<br>
+街は一窓ずつ目を覚ました。<br>
+一つの明かりだけが、去っていった誰かのために点いたままだった。</font></p>
+<table data-sourcepos="261:1-267:398">
+<thead>
+<tr data-sourcepos="261:1-261:46">
+<th data-sourcepos="261:2-261:15">サービス</th>
+<th data-sourcepos="261:17-261:27">良い点</th>
+<th data-sourcepos="261:29-261:45">気になる点</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="263:1-263:408">
+<td data-sourcepos="263:2-263:10">PLaMo 3</td>
+<td data-sourcepos="263:12-263:202">「到着については沈黙していた」は時刻表の擬人化を保ち、結びの「点いたままだった」も、前から消えずにいる灯りを簡潔に描いている。</td>
+<td data-sourcepos="263:204-263:407">２行目を「知らなかったが。」で閉じると、日本語では言いさしの響きが出る。原文の <em>though</em> は、１行目に対する譲歩として２行目で完結している。</td>
+</tr>
+<tr data-sourcepos="264:1-264:393">
+<td data-sourcepos="264:2-264:8">DeepL</td>
+<td data-sourcepos="264:10-264:170">「人影のない改札口」は自然で、目に見える情景が浮かぶ。時刻表の「何も語っていなかった」も原文に合っている。</td>
+<td data-sourcepos="264:172-264:392">「一筋の明かり」は、光が細く伸びる形まで想像させる。原文の <em>a single light</em> が示すのは、灯りがひとつだということ。「街は、窓一つずつ」もややぎこちない。</td>
+</tr>
+<tr data-sourcepos="265:1-265:363">
+<td data-sourcepos="265:2-265:14">GPT-6.1 Sol</td>
+<td data-sourcepos="265:16-265:194">「約束を守った」と「誰にした約束なのか」が素直につながる。「窓ひとつ、またひとつ」と「灯りがひとつだけ」の対応も自然。</td>
+<td data-sourcepos="265:196-265:362">「時刻は正確に示し」は、「時刻を正確に示し」とすると、時刻表が何を示し、何について語らないのかが一読で分かる。</td>
+</tr>
+<tr data-sourcepos="266:1-266:421">
+<td data-sourcepos="266:2-266:13">Sonnet 5.5</td>
+<td data-sourcepos="266:15-266:180">「その相手を知らなかった」は短く、原文の <em>to whom</em> の簡潔さに近い。「ひとつだけ明かりが点いたままだった」も自然。</td>
+<td data-sourcepos="266:182-266:420">中盤の「掛かっている」「語らない」「目を覚ましていく」で視点が現在に移り、最後に過去形へ戻る。情景を目の前に出す効果はあるが、原文は全体を過去形で語っている。</td>
+</tr>
+<tr data-sourcepos="267:1-267:398">
+<td data-sourcepos="267:2-267:11">DeepSeek</td>
+<td data-sourcepos="267:13-267:164">「一つの明かりだけが」「点いたままだった」は、灯りの数と、それまで点いていた状態の両方を保っている。</td>
+<td data-sourcepos="267:166-267:397">「無人改札」は設備や運用を連想させるため、その時の人気のなさを描く <em>empty gate</em> には「人影のない改札」のほうが合う。「一窓ずつ」も意味は通るが、語り口が硬い。</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="269:1-269:221">
+<p data-sourcepos="269:3-269:221">PLaMo 3とDeepLのみ改行コードを残して訳出し、他のサービスでは実際の改行に直されていた。これは単にチャットサービスか否かという違いによるものと思われる。</p>
+</blockquote>
+<blockquote data-sourcepos="271:1-271:302">
+<p data-sourcepos="271:3-271:302">PLaMo 3の翻訳はなかなか良い。Sonnetの訳文は前半が過去形、後半が現在形で奥行きが感じられる（何となく、内部でリライトしていそうな印象を受ける）。DeepSeekも悪くはないのだが、「無人改札」という訳はセンスがない。</p>
+</blockquote>
+<h2 data-sourcepos="274:1-274:63">
+<span id="古文の現代語訳直接翻訳と英語経由の比較" class="fragment"></span><a href="#%E5%8F%A4%E6%96%87%E3%81%AE%E7%8F%BE%E4%BB%A3%E8%AA%9E%E8%A8%B3%E7%9B%B4%E6%8E%A5%E7%BF%BB%E8%A8%B3%E3%81%A8%E8%8B%B1%E8%AA%9E%E7%B5%8C%E7%94%B1%E3%81%AE%E6%AF%94%E8%BC%83"><i class="fa fa-link"></i></a>古文の現代語訳：直接翻訳と英語経由の比較</h2>
+<p data-sourcepos="276:1-276:300">先に示した6条件について、作品ごとに原文と生成された訳文を並べる。<strong>直接翻訳は初回baseline・初回assisted・追加Aの3種類、英語経由はB・C・Dの3種類</strong>である。訳文はすべてPLaMo 3 Translate 31Bの実測出力をそのまま掲載した。</p>
+<p data-sourcepos="278:1-278:219">初回baselineと追加Aは同じプロンプト、同じ生成条件で実行したが、別々の測定結果である。『徒然草』では実際に出力が異なったため、二つを統合せず掲載する。</p>
+<p data-sourcepos="280:1-280:260">B～Dについては、最後に得られた日本語訳のほか、途中で生成した英文も折りたたみ欄に掲載した。英語への翻訳時点で起きた誤りと、再び日本語に訳すときに起きた変化を分けて確認できる。</p>
+<h3 data-sourcepos="282:1-282:19">
+<span id="枕草子" class="fragment"></span><a href="#%E6%9E%95%E8%8D%89%E5%AD%90"><i class="fa fa-link"></i></a>『枕草子』</h3>
+<p data-sourcepos="284:1-284:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="286:1-286:209">
+<p data-sourcepos="286:3-286:209">春はあけぼの。やうやう白くなりゆく山ぎは少し明りて紫だちたる雲の細くたなびきたる。夏は夜。月の頃はさらなり。闇もなほ螢の多く飛び違ひたる。</p>
+</blockquote>
+<p data-sourcepos="288:1-288:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="290:1-290:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="292:1-292:209">
+<p data-sourcepos="292:3-292:209">春はあけぼの。やうやう白くなりゆく山ぎは少し明りて紫だちたる雲の細くたなびきたる。夏は夜。月の頃はさらなり。闇もなほ螢の多く飛び違ひたる。</p>
+</blockquote>
+<p data-sourcepos="294:1-294:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="296:1-296:275">
+<p data-sourcepos="296:3-296:275">春は夜明けごろ。だんだんと白くなっていく山と空の境目が少し明るくなり、紫色がかった雲が細くたなびいている。夏は夜。月のころは言うまでもない。暗闇の中でも、なお蛍が多く飛び交っている。</p>
+</blockquote>
+<p data-sourcepos="298:1-298:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="300:1-300:209">
+<p data-sourcepos="300:3-300:209">春はあけぼの。やうやう白くなりゆく山ぎは少し明りて紫だちたる雲の細くたなびきたる。夏は夜。月の頃はさらなり。闇もなほ螢の多く飛び違ひたる。</p>
+</blockquote>
+<p data-sourcepos="302:1-302:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="304:1-304:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="306:1-306:206">
+<p data-sourcepos="306:3-306:206">春は明け方。次第に白んでゆく山の縁に、紫がかった雲が細く流れてゆく。夏は夜。月のある時期はいうまでもなく、闇の中でも多くの蛍が飛び交う。</p>
+</blockquote>
+<p data-sourcepos="308:1-308:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="310:1-310:221">
+<p data-sourcepos="310:3-310:221">春は明け方。次第に白んでいく山の縁に、紫がかった雲が細く流れていく。夏は夜。月が出ているときは言うまでもない。闇の中でも、たくさんの蛍が飛び交う。</p>
+</blockquote>
+<p data-sourcepos="312:1-312:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="314:1-314:227">
+<p data-sourcepos="314:3-314:227">春は明け方。次第に山と空の境が白み、紫がかった薄い雲がそこを流れてゆく。夏は夜。月が出ているときは言うまでもない。闇の中でも、たくさんの蛍が飛び交う。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="319:1-319:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="321:1-321:250">
+<p data-sourcepos="321:3-321:250">In spring, the dawn. Along the mountain rim, as it gradually grows white, thin streaks of purplish clouds drift by. In summer, the night. During the moonlit periods, it goes without saying; even in the darkness, many fireflies fly past one another.</p>
+</blockquote>
+<p data-sourcepos="323:1-323:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="325:1-325:239">
+<p data-sourcepos="325:3-325:239">In spring, the dawn. Along the mountain rim, as it gradually grows white, thin strands of purplish clouds drift by. In summer, the night. When the moon is out, it goes without saying; even in the darkness, many fireflies flit to and fro.</p>
+</blockquote>
+<p data-sourcepos="327:1-327:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="329:1-329:257">
+<p data-sourcepos="329:3-329:257">In spring, the dawn. Gradually, the boundary between the mountains and the sky grows pale, and thin, purplish clouds drift across it. In summer, the night. When the moon is out, it goes without saying. Even in the darkness, many fireflies flit to and fro.</p>
+</blockquote>
+</details>
+<p data-sourcepos="333:1-333:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="335:1-335:301">『枕草子』は、初回baselineと追加Aで原文がそのまま出力された。初回assistedとB～Dでは現代語化が進んだ。BとCでは「山ぎは」を「山の縁」と訳した。Dでは「山と空の境」となり、用語集で指定した意味が訳文に反映された。</p>
+<h3 data-sourcepos="337:1-337:19">
+<span id="徒然草" class="fragment"></span><a href="#%E5%BE%92%E7%84%B6%E8%8D%89"><i class="fa fa-link"></i></a>『徒然草』</h3>
+<p data-sourcepos="339:1-339:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="341:1-341:197">
+<p data-sourcepos="341:3-341:197">つれづれなるまゝに、日ぐらし硯にむかひて、心にうつりゆくよしなしごとを、そこはかとなく書きつくれば、あやしうこそものぐるほしけれ。</p>
+</blockquote>
+<p data-sourcepos="343:1-343:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="345:1-345:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="347:1-347:179">
+<p data-sourcepos="347:3-347:179">手持ち無沙汰に、一日中硯に向かい、心に浮かぶとりとめもないことを、とりとめもなく書き綴っていると、妙に物狂おしくなる。</p>
+</blockquote>
+<p data-sourcepos="349:1-349:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="351:1-351:194">
+<p data-sourcepos="351:3-351:194">つれづれなるままに、一日中硯に向かい、心に浮かびゆくとりとめもないことを、特にこれと定めず書き連ねていると、妙に物狂おしくなる。</p>
+</blockquote>
+<p data-sourcepos="353:1-353:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="355:1-355:197">
+<p data-sourcepos="355:3-355:197">つれづれなるままに、日暮らし硯にむかひて、心にうつりゆくよしなしごとを、そこはかとなく書きつくれば、あやしうこそものぐるほしけれ。</p>
+</blockquote>
+<p data-sourcepos="357:1-357:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="359:1-359:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="361:1-361:197">
+<p data-sourcepos="361:3-361:197">閑暇が過ぎるなか、硯を前にして、心に浮かぶとりとめもない思いを際限なく書き留めて日々を過ごしている。なんとも妙に気が滅入るものだ。</p>
+</blockquote>
+<p data-sourcepos="363:1-363:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="365:1-365:194">
+<p data-sourcepos="365:3-365:194">閑暇な時間が過ぎゆくなか、私は硯を前に、心に浮かんだとりとめもない思いを書き留めて日々を過ごしている。なんとも奇妙な狂気である。</p>
+</blockquote>
+<p data-sourcepos="367:1-367:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="369:1-369:257">
+<p data-sourcepos="369:3-369:257">特にすることもなかったので、一日中硯に向かい、心に浮かんだとりとめもない考えを、何の計画もなく書き留めていた。不思議なことに、まるで正気を失いかけているような心地がする。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="374:1-374:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="376:1-376:180">
+<p data-sourcepos="376:3-376:180">As the idle moments pass, I spend my days before my inkstone, indeterminately scribbling down the trivial thoughts that drift through my mind—how strangely maddening it all is.</p>
+</blockquote>
+<p data-sourcepos="378:1-378:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="380:1-380:161">
+<p data-sourcepos="380:3-380:161">As the idle hours drift by, I spend my days before my inkstone, writing down the trivial thoughts that drift through my mind—it is a strange sort of madness.</p>
+</blockquote>
+<p data-sourcepos="382:1-382:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="384:1-384:224">
+<p data-sourcepos="384:3-384:224">As I had nothing in particular to do, I spent all day long facing my inkstone, writing down the idle thoughts that drifted through my mind without any particular plan—how strange, I feel almost as if I am losing my mind.</p>
+</blockquote>
+</details>
+<p data-sourcepos="388:1-388:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="390:1-390:390">初回baselineは「手持ち無沙汰に、一日中」と現代語で訳したが、同じプロンプトを再実行したAでは古い表記が多く残った。B～Dでは現代語の文になり、Dは「特にすることもなかったので」と書き始めた。初回baselineとAの違いは、同じ入力でも実行ごとに訳文が変わり得ることを示している。</p>
+<h3 data-sourcepos="392:1-392:19">
+<span id="方丈記" class="fragment"></span><a href="#%E6%96%B9%E4%B8%88%E8%A8%98"><i class="fa fa-link"></i></a>『方丈記』</h3>
+<p data-sourcepos="394:1-394:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="396:1-396:239">
+<p data-sourcepos="396:3-396:239">ゆく河の流れは絶えずして、しかももとの水にあらず。よどみにうかぶうたかたはかつ消えかつ結びて、久しくとどまりたるためしなし。世中にある人と栖と又かくのごとし。</p>
+</blockquote>
+<p data-sourcepos="398:1-398:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="400:1-400:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="402:1-402:245">
+<p data-sourcepos="402:3-402:245">ゆく河の流れは絶えずして、しかももとの水にあらず。よどみにうかぶうたかたはかつ消えかつ結びて、久しくとどまりたるためしなし。世中にある人と栖ともまたかくのごとし。</p>
+</blockquote>
+<p data-sourcepos="404:1-404:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="406:1-406:236">
+<p data-sourcepos="406:3-406:236">流れる川の水は絶えず、しかももとの水ではない。淀みに浮かぶ水の泡は消える一方でまた生じて、長く留まったためしはない。世にある人と住まいもまたこのようである。</p>
+</blockquote>
+<p data-sourcepos="408:1-408:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="410:1-410:245">
+<p data-sourcepos="410:3-410:245">ゆく河の流れは絶えずして、しかももとの水にあらず。よどみにうかぶうたかたはかつ消えかつ結びて、久しくとどまりたるためしなし。世中にある人と栖ともまたかくのごとし。</p>
+</blockquote>
+<p data-sourcepos="412:1-412:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="414:1-414:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="416:1-416:212">
+<p data-sourcepos="416:3-416:212">川の流れは絶えないが、水はいつまでも同じではない。渦に漂う泡は消えては新たに生じ、長く留まることはない。この世の人と住まいもまた同様である。</p>
+</blockquote>
+<p data-sourcepos="418:1-418:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="420:1-420:206">
+<p data-sourcepos="420:3-420:206">川の流れは絶えないが、水はいつまでも同じではない。渦に浮かぶ泡は消えては現れ、長く留まることはない。この世の人や住まいもまた同様である。</p>
+</blockquote>
+<p data-sourcepos="422:1-422:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="424:1-424:239">
+<p data-sourcepos="424:3-424:239">川の流れは絶えないが、水はいつまでも同じではない。渦に漂う水面の泡は消えては現れ、いつまでも留まることはない。この世の人や住まいもまた、そのようなものである。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="429:1-429:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="431:1-431:215">
+<p data-sourcepos="431:3-431:215">The flow of the river is ceaseless, yet the water is never the same. The bubbles floating in the eddies vanish and form anew, never lingering for long. Thus it is with the people and their dwellings in this world.</p>
+</blockquote>
+<p data-sourcepos="433:1-433:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="435:1-435:209">
+<p data-sourcepos="435:3-435:209">The flow of the river is ceaseless, yet the water is never the same. The bubbles floating in the eddies vanish and reform, never lingering for long. Thus too are the people and their dwellings in this world.</p>
+</blockquote>
+<p data-sourcepos="437:1-437:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="439:1-439:231">
+<p data-sourcepos="439:3-439:231">The flow of the river is ceaseless, yet the water is never the same. The bubbles on the water, floating in the eddies, vanish and form again, never lingering for long. Thus it is with the people and their dwellings in this world.</p>
+</blockquote>
+</details>
+<p data-sourcepos="443:1-443:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="445:1-445:304">初回baselineと追加Aは原文に近い文章だった。初回assistedでは「淀みに浮かぶ水の泡」と訳したが、B～Dでは「渦に漂う泡」などとなった。「よどみ」と「渦」は異なるため、読みやすい訳文でも原文の意味が変わる場合がある。</p>
+<h3 data-sourcepos="447:1-447:22">
+<span id="源氏物語" class="fragment"></span><a href="#%E6%BA%90%E6%B0%8F%E7%89%A9%E8%AA%9E"><i class="fa fa-link"></i></a>『源氏物語』</h3>
+<p data-sourcepos="449:1-449:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="451:1-451:305">
+<p data-sourcepos="451:3-451:305">いづれの御時にか、女御、更衣あまたさぶらひたまひけるなかに、いとやむごとなき際にはあらぬが、すぐれて時めきたまふありけり。はじめより我はと思ひ上がりたまへる御方がた、めざましきものにおとしめ嫉みたまふ。</p>
+</blockquote>
+<p data-sourcepos="453:1-453:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="455:1-455:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="457:1-457:332">
+<p data-sourcepos="457:3-457:332">いつの御代であったか、女御、更衣が数多くお仕えしていたなかで、格別に高貴な身分ではなかったが、ひときわ寵愛を受けていた方がいた。はじめから「自分こそが」と自負しておられた方々は、彼女を目障りな存在として卑しめ、妬まれた。</p>
+</blockquote>
+<p data-sourcepos="459:1-459:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="461:1-461:347">
+<p data-sourcepos="461:3-461:347">いつの御代であったか、多くの高位の妃や女御が仕えておられたなかで、格別に身分が高いわけではないが、ひときわ帝の寵愛を受けておられた方がいた。はじめから自分こそが、と自負しておられた方々は、彼女を目障りな存在として卑しめ、妬まれた。</p>
+</blockquote>
+<p data-sourcepos="463:1-463:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="465:1-465:332">
+<p data-sourcepos="465:3-465:332">いつの御代であったか、女御、更衣が数多くお仕えしていたなかで、格別に高貴な身分ではなかったが、ひときわ寵愛を受けていた方がいた。はじめから「自分こそが」と自負しておられた方々は、彼女を目障りな存在として卑しめ、妬まれた。</p>
+</blockquote>
+<p data-sourcepos="467:1-467:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="469:1-469:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="471:1-471:272">
+<p data-sourcepos="471:3-471:272">ある御世に、多くの妃や女官たちの中に、格別に身分が高いわけではないが、格別の寵愛を受けていた者が一人いた。当初から自らを上位に置いていた者たちは、彼女を軽蔑し、恨めしく思っていた。</p>
+</blockquote>
+<p data-sourcepos="473:1-473:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="475:1-475:275">
+<p data-sourcepos="475:3-475:275">ある御世に、多くの妃や女官たちの中に、格別に身分が高いわけではないが、並外れた寵愛を受けていた者が一人いた。当初から自らを上位に置いていた者たちは、彼女を軽蔑し、恨めしく思っていた。</p>
+</blockquote>
+<p data-sourcepos="477:1-477:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="479:1-479:320">
+<p data-sourcepos="479:3-479:320">ある御代のこと、多くの高位の妃や下位の妃たちの中に、さほど優れた出自ではないものの、格別に帝の寵愛を受ける者が一人いた。もとより自らを上位に置いていた者たちは、彼女を不遜であるとして軽蔑の眼差しを向け、嫉妬した。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="484:1-484:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="486:1-486:246">
+<p data-sourcepos="486:3-486:246">In some reign, among many consorts and ladies-in-waiting, there was one who, though not of particularly exalted rank, enjoyed exceptional favor. Those who had held themselves superior from the outset looked upon her with disdain and resentment.</p>
+</blockquote>
+<p data-sourcepos="488:1-488:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="490:1-490:249">
+<p data-sourcepos="490:3-490:249">In some reign, among many consorts and ladies-in-waiting, there was one who, though not of particularly exalted rank, enjoyed extraordinary favor. Those who had held themselves superior from the outset looked upon her with contempt and resentment.</p>
+</blockquote>
+<p data-sourcepos="492:1-492:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="494:1-494:338">
+<p data-sourcepos="494:3-494:338">In some reign, among many high-ranking imperial consorts and lower-ranking imperial consorts, there was one who, though not of particularly distinguished birth, enjoyed exceptional imperial favor. Those who had held themselves superior from the outset looked upon her with contempt, viewing her as presumptuous, and grew jealous of her.</p>
+</blockquote>
+</details>
+<p data-sourcepos="498:1-498:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="500:1-500:268">BとCでは「女御、更衣」の身分の差が「妃や女官たち」という訳で不明瞭になった。Dでは第1段階に女御と更衣の英語訳を別々に指定したため、「高位の妃や下位の妃」という違いが最終訳に現れた。</p>
+<h3 data-sourcepos="502:1-502:22">
+<span id="竹取物語" class="fragment"></span><a href="#%E7%AB%B9%E5%8F%96%E7%89%A9%E8%AA%9E"><i class="fa fa-link"></i></a>『竹取物語』</h3>
+<p data-sourcepos="504:1-504:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="506:1-506:371">
+<p data-sourcepos="506:3-506:371">今は昔竹取の翁といふものありけり。野山にまじりて、竹をとりつゝ、萬の事につかひけり。名をば讃岐造麿となんいひける。その竹の中に、本光る竹ひとすぢありけり。怪しがりて寄りて見るに、筒の中ひかりたり。それを見れば、三寸ばかりなる人いと美しうて居たり。</p>
+</blockquote>
+<p data-sourcepos="508:1-508:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="510:1-510:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="512:1-512:380">
+<p data-sourcepos="512:3-512:380">今は昔、竹取の翁という者がいた。野山を巡り、竹を採りながら、さまざまなことに用いていた。名を讃岐造麿といった。その竹の中に、根元から光る竹が一本あった。不思議に思って近づいて見ると、筒の中が光っていた。中を覗くと、三寸ほどの、いと美しい人が座っていた。</p>
+</blockquote>
+<p data-sourcepos="514:1-514:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="516:1-516:386">
+<p data-sourcepos="516:3-516:386">今は昔、竹取の翁という者がいた。野山を巡り、竹を採りながら、さまざまな仕事に就いていた。名を讃岐造麿といった。その竹の中に、根元から光る竹が一本あった。不思議に思って近づいて見ると、筒の中が光っていた。それを見ると、三寸ほどの人が、いと愛らしく座っていた。</p>
+</blockquote>
+<p data-sourcepos="518:1-518:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="520:1-520:380">
+<p data-sourcepos="520:3-520:380">今は昔、竹取の翁という者がいた。野山を巡り、竹を採りながら、さまざまなことに用いていた。名を讃岐造麿といった。その竹の中に、根元から光る竹が一本あった。不思議に思って近づいて見ると、筒の中が光っていた。中を覗くと、三寸ほどの、いと美しい人が座っていた。</p>
+</blockquote>
+<p data-sourcepos="522:1-522:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="524:1-524:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="526:1-526:413">
+<p data-sourcepos="526:3-526:413">むかしむかし、竹取の翁という人がいた。野山に住んで、竹をとっては、いろいろなことに使っていた。名を讃岐の造といった。竹の中に、光っている一本の竹があった。不思議に思って近づいて見ると、竹の中が光っている。中をのぞくと、三寸ばかりの小さな人が、座っていて、たいそう美しかった。</p>
+</blockquote>
+<p data-sourcepos="528:1-528:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="530:1-530:377">
+<p data-sourcepos="530:3-530:377">昔、竹取の翁という人がいた。野山に住んで、竹を取っていろいろなことに使っていた。名を讃岐の造といった。竹の中に、光っている竹が一本あった。不思議に思って近づいて見ると、竹の中が光っていた。中をのぞくと、高さ三寸ばかりの、たいそう美しい姿のものがいた。</p>
+</blockquote>
+<p data-sourcepos="532:1-532:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="534:1-534:461">
+<p data-sourcepos="534:3-534:461">昔、竹取の翁という人がいた。野山を歩き回って、いろいろなものに使う竹を取って暮らしていた。名を讃岐造（さぬきのみやつこ）（個人名）といった。竹の中に、光っている一本の竹があった。不思議に思って近づいて見ると、竹の中が光っていた。中をのぞくと、三寸、約九センチほどの小さな人が、座っていて、とても美しかった。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="539:1-539:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="541:1-541:437">
+<p data-sourcepos="541:3-541:437">Once upon a time, there was a man called the Bamboo Cutter. Living among the fields and mountains, he gathered bamboo and used it for all manner of things. His name was Sanuki no Miyatsuko. Among the bamboo, there stood a single stalk that glowed. Intrigued, he drew near to look and saw that the inside of the stalk was shining. Looking within, he found a tiny person, about three sun in size, sitting there, most beautiful to behold.</p>
+</blockquote>
+<p data-sourcepos="543:1-543:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="545:1-545:404">
+<p data-sourcepos="545:3-545:404">Long ago, there lived an old man known as the Bamboo Cutter. He lived among the fields and mountains, gathering bamboo to use for all sorts of things. His name was Sanuki no Miyatsuko. Among the bamboo, there stood a single stalk that glowed. Intrigued, he drew near to look and saw that the inside of the stalk was radiant. Looking within, he found a most beautiful figure, about three suns in height.</p>
+</blockquote>
+<p data-sourcepos="547:1-547:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="549:1-549:477">
+<p data-sourcepos="549:3-549:477">Long ago, there lived a man known as the Bamboo Cutter. He spent his days wandering the fields and mountains, gathering bamboo to use for all sorts of things. His name was Sanuki no Miyatsuko (a personal name). Among the bamboo, there stood a single stalk that glowed. Intrigued, he drew near to look and saw that the inside of the stalk was shining. Looking within, he found a tiny person, about three sun, or about nine centimeters, sitting there, most beautiful to behold.</p>
+</blockquote>
+</details>
+<p data-sourcepos="553:1-553:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="555:1-555:607">初回baselineと追加Aは「野山を巡り」と訳したが、BとCでは「野山に住んで」となり、原文にない居住地の情報が加わった。Dでは「野山を歩き回って」に変わった。ただし、Dの用語集に「野山にまじりて」は含まれていないため、この変化を用語集の効果とは断定できない。初回assistedの「さまざまな仕事に就いていた」も、竹をさまざまな用途に使うという意味を取り違えている。またCの中間英文では、長さの単位「三寸」が<code>three suns</code>と表記された。</p>
+<h3 data-sourcepos="557:1-557:28">
+<span id="おくのほそ道" class="fragment"></span><a href="#%E3%81%8A%E3%81%8F%E3%81%AE%E3%81%BB%E3%81%9D%E9%81%93"><i class="fa fa-link"></i></a>『おくのほそ道』</h3>
+<p data-sourcepos="559:1-559:10"><strong>原文</strong></p>
+<blockquote data-sourcepos="561:1-561:227">
+<p data-sourcepos="561:3-561:227">月日は百代の過客にして、行きかふ年も又旅人也。舟の上に生涯をうかべ、馬の口とらへて老をむかふる物は、日々旅にして旅を栖とす。古人も多く旅に死せるあり。</p>
+</blockquote>
+<p data-sourcepos="563:1-563:40"><strong>直接翻訳（古文→日本語）</strong></p>
+<p data-sourcepos="565:1-565:51"><strong>初回baseline（直接・補助情報なし）</strong></p>
+<blockquote data-sourcepos="567:1-567:233">
+<p data-sourcepos="567:3-567:233">月日は百代の過客にして、行き交う年もまた旅人なり。舟の上に生涯を浮かべ、馬の口を取って老いを迎える者は、日々旅にして旅を栖とす。古人も多く旅に死せるあり。</p>
+</blockquote>
+<p data-sourcepos="569:1-569:51"><strong>初回assisted（直接・補助情報あり）</strong></p>
+<blockquote data-sourcepos="571:1-571:281">
+<p data-sourcepos="571:3-571:281">月日は百代の旅人であり、過ぎゆく年もまた旅人である。舟の上に生涯を浮かべ、馬の手綱を握って老いを迎える者は、日々を旅とし、旅を住まいとする。昔の人にも、旅の途中で亡くなった者が多くいる。</p>
+</blockquote>
+<p data-sourcepos="573:1-573:56"><strong>追加A（直接・補助情報なしで再実行）</strong></p>
+<blockquote data-sourcepos="575:1-575:233">
+<p data-sourcepos="575:3-575:233">月日は百代の過客にして、行き交う年もまた旅人なり。舟の上に生涯を浮かべ、馬の口を取って老いを迎える者は、日々旅にして旅を栖とす。古人も多く旅に死せるあり。</p>
+</blockquote>
+<p data-sourcepos="577:1-577:55"><strong>ピボット翻訳（古文→英語→日本語）</strong></p>
+<p data-sourcepos="579:1-579:59"><strong>B（英語経由・補助情報なし）の日本語訳</strong></p>
+<blockquote data-sourcepos="581:1-581:221">
+<p data-sourcepos="581:3-581:221">月日も百代の客なり、ゆく年も又旅人なり。舟の上に生涯を浮かべ、馬の口とらして老いを迎うる者は、旅に日を暮らし、旅を栖とす。古人も多くは旅に死せり。</p>
+</blockquote>
+<p data-sourcepos="583:1-583:65"><strong>C（英語経由・英訳時に参考文脈）の日本語訳</strong></p>
+<blockquote data-sourcepos="585:1-585:308">
+<p data-sourcepos="585:3-585:308">月日も百代の客であり、過ぎ去る年もまた旅人である。舟に浮かんで一生を送る者や、馬の手綱を握って老いを迎える者は、一日一日を旅として生き、旅を住まいとする。古の人々もまた、多くは道すがらにその生涯を終えた。</p>
+</blockquote>
+<p data-sourcepos="587:1-587:62"><strong>D（英語経由・英訳時に用語集）の日本語訳</strong></p>
+<blockquote data-sourcepos="589:1-589:311">
+<p data-sourcepos="589:3-589:311">日や月は世代を超えた旅人であり、過ぎ去る年もまた放浪者である。舟に人生を浮かべ、あるいは馬の手綱を握って老いに向き合う者は、旅を住まいとして日々を生きる。昔の人々もまた、旅の途中で命を落とした者が多かった。</p>
+</blockquote>
+<details>
+<summary>B～Dの中間英文（古文→英語）を表示</summary>
+<p data-sourcepos="594:1-594:41"><strong>B：補助情報なし・中間英文</strong></p>
+<blockquote data-sourcepos="596:1-596:326">
+<p data-sourcepos="596:3-596:326">Days and months are transient guests of a hundred generations, and the years that come and go are also travellers. Those who spend their lives afloat upon a boat, or hold the reins of a horse as they face old age, live their days in journeying and make of travel their home. Many of the ancients, too, died in their travels.</p>
+</blockquote>
+<p data-sourcepos="598:1-598:35"><strong>C：参考文脈・中間英文</strong></p>
+<blockquote data-sourcepos="600:1-600:333">
+<p data-sourcepos="600:3-600:333">Days and months are transient guests of a hundred generations, and the years that come and go are likewise wanderers. Those who spend their lives afloat upon a boat, or hold the reins of a horse as they face old age, live each day as a journey and make travel their home. Many of the ancients, too, met their end while on the road.</p>
+</blockquote>
+<p data-sourcepos="602:1-602:38"><strong>D：古語用語集・中間英文</strong></p>
+<blockquote data-sourcepos="604:1-604:293">
+<p data-sourcepos="604:3-604:293">Days and months are travelers across generations, and the years that come and go are also wanderers. Those who float their lives upon a boat, or hold the reins of a horse to face old age, live their days in journeying, making travel their home. Many people of old also died in their travels.</p>
+</blockquote>
+</details>
+<p data-sourcepos="608:1-608:19"><strong>訳文の比較</strong></p>
+<p data-sourcepos="610:1-610:317">Bは英語を経由しているにもかかわらず「百代の客なり」「栖とす」「死せり」といった古風な表現に戻った。CとDでは現代語の表現に変わり、初回assistedでも現代語化が進んだ。ピボット翻訳なら必ず文体が現代的になるわけではない。</p>
+<h3 data-sourcepos="612:1-612:34">
+<span id="原文丸写しと現代語訳" class="fragment"></span><a href="#%E5%8E%9F%E6%96%87%E4%B8%B8%E5%86%99%E3%81%97%E3%81%A8%E7%8F%BE%E4%BB%A3%E8%AA%9E%E8%A8%B3"><i class="fa fa-link"></i></a>原文丸写しと現代語訳</h3>
+<p data-sourcepos="614:1-614:373">条件Aでは『枕草子』『方丈記』が原文または原文に近い形のまま出力された。『徒然草』も古い表記を多く残した。一方、B～Dでは6題すべてで原文から表現が変わった。ただし、『おくのほそ道』のBは再び古文調になり、『方丈記』のB～Dでは「よどみ」が「渦」と訳された。</p>
+<p data-sourcepos="616:1-616:146"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fe2ea6177-9510-48ae-a0e8-41cd33fa1e72.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=07537af6c6e213a7d018fba4e2621aef" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/34e584f9b4213136e5e1f2b4.png" alt="fig12_pivot_surface_similarity.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/e2ea6177-9510-48ae-a0e8-41cd33fa1e72.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="618:1-618:204"><em>図：古文の原文と最終日本語訳の文字列類似度。1.00は完全一致。原文の丸写しや表記の変化を調べる指標であり、翻訳の正確性を示すものではない。</em></p>
+<p data-sourcepos="620:1-620:334">初回<code>assisted</code>でも、『枕草子』『方丈記』などに現代語化が見られた。つまり、<strong>「直接翻訳」と「英語経由」の違いだけでなく、補助情報を与えたかどうかも結果に影響する</strong>。これらは別の条件なので、初回<code>assisted</code>を追加実験のDと同一視しない。</p>
+<h3 data-sourcepos="622:1-622:63">
+<span id="翻訳所要時間とトークン数追加実験ad" class="fragment"></span><a href="#%E7%BF%BB%E8%A8%B3%E6%89%80%E8%A6%81%E6%99%82%E9%96%93%E3%81%A8%E3%83%88%E3%83%BC%E3%82%AF%E3%83%B3%E6%95%B0%E8%BF%BD%E5%8A%A0%E5%AE%9F%E9%A8%93ad"><i class="fa fa-link"></i></a>翻訳所要時間とトークン数（追加実験A～D）</h3>
+<table data-sourcepos="624:1-629:45">
+<thead>
+<tr data-sourcepos="624:1-624:103">
+<th style="text-align: left" data-sourcepos="624:2-624:9">条件</th>
+<th style="text-align: right" data-sourcepos="624:11-624:27">完了／対象</th>
+<th style="text-align: right" data-sourcepos="624:29-624:51">API呼び出し回数</th>
+<th style="text-align: right" data-sourcepos="624:53-624:84">所要時間中央値（秒）</th>
+<th style="text-align: right" data-sourcepos="624:86-624:102">平均（秒）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="626:1-626:36">
+<td style="text-align: left" data-sourcepos="626:2-626:11">A 直接</td>
+<td style="text-align: right" data-sourcepos="626:13-626:17">6/6</td>
+<td style="text-align: right" data-sourcepos="626:19-626:21">6</td>
+<td style="text-align: right" data-sourcepos="626:23-626:28">4.63</td>
+<td style="text-align: right" data-sourcepos="626:30-626:35">4.79</td>
+</tr>
+<tr data-sourcepos="627:1-627:44">
+<td style="text-align: left" data-sourcepos="627:2-627:17">B 英語経由</td>
+<td style="text-align: right" data-sourcepos="627:19-627:23">6/6</td>
+<td style="text-align: right" data-sourcepos="627:25-627:28">12</td>
+<td style="text-align: right" data-sourcepos="627:30-627:35">9.33</td>
+<td style="text-align: right" data-sourcepos="627:37-627:43">10.27</td>
+</tr>
+<tr data-sourcepos="628:1-628:40">
+<td style="text-align: left" data-sourcepos="628:2-628:14">C ＋文脈</td>
+<td style="text-align: right" data-sourcepos="628:16-628:20">6/6</td>
+<td style="text-align: right" data-sourcepos="628:22-628:25">12</td>
+<td style="text-align: right" data-sourcepos="628:27-628:32">9.25</td>
+<td style="text-align: right" data-sourcepos="628:34-628:39">9.89</td>
+</tr>
+<tr data-sourcepos="629:1-629:45">
+<td style="text-align: left" data-sourcepos="629:2-629:17">D ＋用語集</td>
+<td style="text-align: right" data-sourcepos="629:19-629:23">6/6</td>
+<td style="text-align: right" data-sourcepos="629:25-629:28">12</td>
+<td style="text-align: right" data-sourcepos="629:30-629:36">10.22</td>
+<td style="text-align: right" data-sourcepos="629:38-629:44">11.09</td>
+</tr>
+</tbody>
+</table>
+<table data-sourcepos="631:1-636:45">
+<thead>
+<tr data-sourcepos="631:1-631:91">
+<th style="text-align: left" data-sourcepos="631:2-631:9">条件</th>
+<th style="text-align: right" data-sourcepos="631:11-631:39">平均入力トークン数</th>
+<th style="text-align: right" data-sourcepos="631:41-631:69">平均出力トークン数</th>
+<th style="text-align: right" data-sourcepos="631:71-631:90">平均所要時間</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="633:1-633:36">
+<td style="text-align: left" data-sourcepos="633:2-633:11">A 直接</td>
+<td style="text-align: right" data-sourcepos="633:13-633:18">73.3</td>
+<td style="text-align: right" data-sourcepos="633:20-633:25">50.5</td>
+<td style="text-align: right" data-sourcepos="633:27-633:35">4.79秒</td>
+</tr>
+<tr data-sourcepos="634:1-634:45">
+<td style="text-align: left" data-sourcepos="634:2-634:17">B 英語経由</td>
+<td style="text-align: right" data-sourcepos="634:19-634:25">150.2</td>
+<td style="text-align: right" data-sourcepos="634:27-634:33">100.0</td>
+<td style="text-align: right" data-sourcepos="634:35-634:44">10.27秒</td>
+</tr>
+<tr data-sourcepos="635:1-635:40">
+<td style="text-align: left" data-sourcepos="635:2-635:14">C ＋文脈</td>
+<td style="text-align: right" data-sourcepos="635:16-635:22">173.0</td>
+<td style="text-align: right" data-sourcepos="635:24-635:29">96.2</td>
+<td style="text-align: right" data-sourcepos="635:31-635:39">9.89秒</td>
+</tr>
+<tr data-sourcepos="636:1-636:45">
+<td style="text-align: left" data-sourcepos="636:2-636:17">D ＋用語集</td>
+<td style="text-align: right" data-sourcepos="636:19-636:25">192.8</td>
+<td style="text-align: right" data-sourcepos="636:27-636:33">109.2</td>
+<td style="text-align: right" data-sourcepos="636:35-636:44">11.09秒</td>
+</tr>
+</tbody>
+</table>
+<table data-sourcepos="638:1-645:53">
+<thead>
+<tr data-sourcepos="638:1-638:62">
+<th style="text-align: left" data-sourcepos="638:2-638:9">課題</th>
+<th style="text-align: right" data-sourcepos="638:11-638:22">A（秒）</th>
+<th style="text-align: right" data-sourcepos="638:24-638:35">B（秒）</th>
+<th style="text-align: right" data-sourcepos="638:37-638:48">C（秒）</th>
+<th style="text-align: right" data-sourcepos="638:50-638:61">D（秒）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="640:1-640:41">
+<td style="text-align: left" data-sourcepos="640:2-640:12">枕草子</td>
+<td style="text-align: right" data-sourcepos="640:14-640:19">4.69</td>
+<td style="text-align: right" data-sourcepos="640:21-640:26">9.00</td>
+<td style="text-align: right" data-sourcepos="640:28-640:33">8.83</td>
+<td style="text-align: right" data-sourcepos="640:35-640:40">9.29</td>
+</tr>
+<tr data-sourcepos="641:1-641:41">
+<td style="text-align: left" data-sourcepos="641:2-641:12">徒然草</td>
+<td style="text-align: right" data-sourcepos="641:14-641:19">3.63</td>
+<td style="text-align: right" data-sourcepos="641:21-641:26">7.78</td>
+<td style="text-align: right" data-sourcepos="641:28-641:33">6.60</td>
+<td style="text-align: right" data-sourcepos="641:35-641:40">8.09</td>
+</tr>
+<tr data-sourcepos="642:1-642:41">
+<td style="text-align: left" data-sourcepos="642:2-642:12">方丈記</td>
+<td style="text-align: right" data-sourcepos="642:14-642:19">4.46</td>
+<td style="text-align: right" data-sourcepos="642:21-642:26">7.78</td>
+<td style="text-align: right" data-sourcepos="642:28-642:33">7.43</td>
+<td style="text-align: right" data-sourcepos="642:35-642:40">8.16</td>
+</tr>
+<tr data-sourcepos="643:1-643:45">
+<td style="text-align: left" data-sourcepos="643:2-643:15">源氏物語</td>
+<td style="text-align: right" data-sourcepos="643:17-643:22">5.28</td>
+<td style="text-align: right" data-sourcepos="643:24-643:29">9.66</td>
+<td style="text-align: right" data-sourcepos="643:31-643:36">9.68</td>
+<td style="text-align: right" data-sourcepos="643:38-643:44">12.15</td>
+</tr>
+<tr data-sourcepos="644:1-644:47">
+<td style="text-align: left" data-sourcepos="644:2-644:15">竹取物語</td>
+<td style="text-align: right" data-sourcepos="644:17-644:22">6.12</td>
+<td style="text-align: right" data-sourcepos="644:24-644:30">15.92</td>
+<td style="text-align: right" data-sourcepos="644:32-644:38">14.66</td>
+<td style="text-align: right" data-sourcepos="644:40-644:46">17.69</td>
+</tr>
+<tr data-sourcepos="645:1-645:53">
+<td style="text-align: left" data-sourcepos="645:2-645:21">おくのほそ道</td>
+<td style="text-align: right" data-sourcepos="645:23-645:28">4.57</td>
+<td style="text-align: right" data-sourcepos="645:30-645:36">11.49</td>
+<td style="text-align: right" data-sourcepos="645:38-645:44">12.15</td>
+<td style="text-align: right" data-sourcepos="645:46-645:52">11.14</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="647:1-647:295">B～DではAPIを2回呼ぶため、処理時間が直接翻訳のおよそ2倍になった。生成トークン数の増加も処理時間に影響している。所要時間はリクエスト開始から応答完了までのHTTP経過時間で、生成速度（tokens/s）とは区別する。</p>
+<blockquote data-sourcepos="649:1-649:165">
+<p data-sourcepos="649:3-649:165">CUDA環境であればさらに速い可能性がある。Vulkanバックエンド自体の最適化によっても、生成速度が改善する余地がある。</p>
+</blockquote>
+<h3 data-sourcepos="651:1-651:40">
+<span id="今回の比較で分かったこと" class="fragment"></span><a href="#%E4%BB%8A%E5%9B%9E%E3%81%AE%E6%AF%94%E8%BC%83%E3%81%A7%E5%88%86%E3%81%8B%E3%81%A3%E3%81%9F%E3%81%93%E3%81%A8"><i class="fa fa-link"></i></a>今回の比較で分かったこと</h3>
+<p data-sourcepos="653:1-653:430">英語を経由すると、古文の原文をそのまま出力する傾向が減り、現代日本語への言い換えが進んだ。参考文脈や用語集が役立った箇所もある。一方で、『竹取物語』の「野山に住んで」や『方丈記』の「よどみ→渦」のような誤訳が発生した。『竹取物語』のCでは、中間英文に<code>three suns</code>という誤った単位表現も現れた。</p>
+<p data-sourcepos="655:1-655:427"><strong>最終的な日本語訳だけでは、英訳の段階で起きた誤りを見落とすことがある。</strong> また、原文との文字列類似度が低いことは、現代語らしく書き換えられたことを示す手掛かりにすぎず、意味が正しく伝わったことを証明しない。今回は各条件1回・6作品の比較であり、翻訳の正確性を点数化する評価は行っていない。</p>
+<h1 data-sourcepos="657:1-657:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="659:1-659:307">Ubuntu環境でIntel Arc Pro B70を使用し、PLaMo 3 Translate 31Bの動作テストを兼ねて、英日翻訳と古文の現代語訳を検証した。実際にllama.cppのVulkanバックエンドを利用して、GPU上で翻訳を実行できた。デコード速度はおよそ10 tok/sであった。</p>
+<p data-sourcepos="661:1-661:212">英語の和訳では、科学技術文書や否定を含む文章、詩的表現を題材に、PLaMo 3 Translateと他の翻訳サービスの出力を比較した。英文和訳に関しては、31Bを試した</p>
+<p data-sourcepos="663:1-663:638">古文の直接翻訳では、『枕草子』や『方丈記』などで原文をほぼそのまま出力する例があった。そこで、<strong>古文をいったん英語に翻訳し、その英文を現代日本語に再翻訳するピボット翻訳</strong>を試した。結果として、英語を経由すると原文丸写しが減り、現代語化が進むことが分かった。さらに、用語集を与えた条件Dでは、一部の訳語の改善を確認した。一方、『竹取物語』の「野山に住む」や『方丈記』の「よどみ→渦」のように、原文と異なる意味になる例も確認された。</p>
+<p data-sourcepos="665:1-665:309">今回の実験では、英語を経由することで古文の現代語化が進む例と、用語集によって一部の訳語が改善する例を確認した。一方、英訳の段階で誤訳が生じたり、現代日本語に訳し直す際に原文の意味が変わったりする例もあった。</p>
+<p data-sourcepos="667:1-667:242">今回は英語を中間言語に選んだが、PLaMo 3 Translateはほかにも多くの言語に対応している。英語以外の言語を経由すると現代語訳がどう変わるのか、比較してみても面白そうである。</p>
+<blockquote data-sourcepos="669:1-669:311">
+<p data-sourcepos="669:3-669:311">ただし、訳文の正確さの評価は十分とは言えない。特に今回テストした題材はかなり有名な文学作品であるため、よりマイナーな作品や時代背景、社会風俗に関する背景知識を要する作品では、訳出の精度が下がる可能性がある。</p>
+</blockquote>
+<h1 data-sourcepos="671:1-671:11">
+<span id="おまけ" class="fragment"></span><a href="#%E3%81%8A%E3%81%BE%E3%81%91"><i class="fa fa-link"></i></a>おまけ</h1>
+<h2 data-sourcepos="673:1-673:45">
+<span id="キャラクター紹介文英日" class="fragment"></span><a href="#%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E7%B4%B9%E4%BB%8B%E6%96%87%E8%8B%B1%E6%97%A5"><i class="fa fa-link"></i></a>キャラクター紹介文（英→日）</h2>
+<p data-sourcepos="675:1-675:51">堅苦しくない文章も訳出させてみた。</p>
+<p data-sourcepos="677:1-682:112">【原文】（<a href="https://hololive.hololivepro.com/en/talents/sorashina-sopia/" rel="nofollow noopener" target="_blank">公式サイト</a>より転載）<br>
+<font color="DarkGreen">“My dreams are like the Big Bang! I take in knowledge like a black hole! I'm going to witness it all with my own eyes!”<br>
+A self-proclaimed genius astronaut with an undying love for science.<br>
+The resident inspiration-type member of ASOBI★MAWARI-TAI!<br>
+Fueled by a boundless intellectual curiosity that insists, "The world is unbelievably interesting!", she plots to recruit plenty of friends for joint research adventures.<br>
+Start talking science, and she'll suddenly pop up from somewhere, staring at you with a glint in her eye.</font></p>
+<p data-sourcepos="684:1-690:7">【和訳：PLaMo 3】<br>
+<font color="Teal">「私の夢はビッグバンみたい！ブラックホールみたいに知識を取り込むの！全部この目で目撃してやるんだから！」<br>
+科学をこよなく愛する自称天才宇宙飛行士。<br>
+ASOBI★MAWARI-TAIのひらめき系担当！<br>
+「世界は信じられないくらい面白い！」という底なしの知的好奇心を原動力に、共同研究の冒険仲間をたくさん集めようと企んでいる。<br>
+科学の話を始めると、どこからともなくひょっこり現れて、目を輝かせてこちらを見つめてくる。<br>
+</font></p>
+<p data-sourcepos="692:1-697:127">【和訳：DeepL】<br>
+<font color="Navy">「僕の夢はビッグバンのよう！知識をブラックホールのように吸い込む！そのすべてをこの目で確かめてみせる！」<br>
+科学への尽きることのない情熱を持つ、自称天才宇宙飛行士。<br>
+ASOBI★MAWARI-TAIの、チームを鼓舞する存在！<br>
+「世界って信じられないほど面白い！」という限りない知的好奇心に駆られ、共同研究の冒険に多くの仲間を誘い込もうと画策している。<br>
+科学の話を始めると、どこからともなく突然現れ、目を輝かせてあなたを見つめてくる。</font></p>
+<p data-sourcepos="699:1-704:169">【和訳：GPT-6.1 Sol】<br>
+<font color="DarkViolet">「私の夢はビッグバンみたい！　知識はブラックホールみたいに吸い込む！　ぜんぶこの目で見届けるんだ！」<br>
+科学を愛してやまない自称天才宇宙飛行士。<br>
+ASOBI★MAWARI-TAIのひらめき担当！<br>
+「世界って、信じられないくらい面白い！」と、知的好奇心は尽きることを知らない。研究仲間をたくさん集めて、みんなで研究の大冒険に乗り出そうと画策中。<br>
+科学の話を始めると、どこからともなくひょっこり現れて、目をきらりと光らせながら、こちらをじっと見つめてくる。</font></p>
+<p data-sourcepos="706:1-712:7">【和訳：Sonnet 5.5】<br>
+<font color="DarkRed">「わたしの夢はビッグバンみたい！　知識はブラックホールみたいに吸い込んじゃう！　この目で全部見届けるんだから！」<br>
+自称・天才宇宙飛行士で、科学への愛は不滅。<br>
+ASOBI★MAWARI-TAIのひらめき担当メンバー！<br>
+「世界はとんでもなく面白い！」という底なしの知的好奇心に突き動かされ、共同研究の冒険に出る仲間をたくさん集めようと企んでいる。<br>
+科学の話を始めようものなら、どこからともなくひょっこり現れて、目をキラリと光らせながらじっとこちらを見つめてくる。<br>
+</font></p>
+<p data-sourcepos="714:1-719:130">【和訳：DeepSeek】<br>
+<font color="Blue">「私の夢はビッグバンみたいなもの！知識はブラックホールみたいに吸収するんだ！この目で全部見届けてみせる！」<br>
+科学への尽きることのない愛を持つ、自称天才宇宙飛行士。<br>
+ASOBI★MAWARI-TAIの自称・ inspiration系メンバー！<br>
+「世界は信じられないほど面白い！」と主張する無限の知的好奇心に突き動かされ、共同研究の冒険のためにたくさんの仲間を集めようと企んでいる。<br>
+科学の話を始めると、どこからともなく突然現れて、目を輝かせながらあなたを見つめる。</font></p>
+<blockquote data-sourcepos="721:1-722:176">
+<p data-sourcepos="721:3-722:176">"She"や"her"とあるので多くのモデルで主語が「私」もしくは「わたし」になっているが、DeepLのみ「僕」だったのでDeepLはボクっ娘を想定していたのだろうか...？<br>
+色々な文章の翻訳に接していて感じるが、やはり英語の一人称空間は狭すぎるように思う（ちなみに彼女は実際には名前呼び）。</p>
+</blockquote>
+<h1 data-sourcepos="725:1-725:14">
+<span id="参考資料" class="fragment"></span><a href="#%E5%8F%82%E8%80%83%E8%B3%87%E6%96%99"><i class="fa fa-link"></i></a>参考資料</h1>
+<h2 data-sourcepos="727:1-727:54">
+<span id="ピボット翻訳で使用した古語の用語集" class="fragment"></span><a href="#%E3%83%94%E3%83%9C%E3%83%83%E3%83%88%E7%BF%BB%E8%A8%B3%E3%81%A7%E4%BD%BF%E7%94%A8%E3%81%97%E3%81%9F%E5%8F%A4%E8%AA%9E%E3%81%AE%E7%94%A8%E8%AA%9E%E9%9B%86"><i class="fa fa-link"></i></a>ピボット翻訳で使用した古語の用語集</h2>
+<p data-sourcepos="729:1-729:219">条件Dでは、古文を英語に翻訳する際に、古語と英語の訳語を組にした用語集（glossary）を与えた。用語集は作品ごとに作成し、6作品で合計25組の対訳を使用した。</p>
+<p data-sourcepos="731:1-731:123">用語集は<strong>古文→英語の第1段階にのみ適用</strong>し、英語→日本語の第2段階には与えていない。</p>
+<h3 data-sourcepos="733:1-733:19">
+<span id="枕草子-1" class="fragment"></span><a href="#%E6%9E%95%E8%8D%89%E5%AD%90-1"><i class="fa fa-link"></i></a>『枕草子』</h3>
+<table data-sourcepos="735:1-741:17">
+<thead>
+<tr data-sourcepos="735:1-735:34">
+<th data-sourcepos="735:2-735:9">古語</th>
+<th data-sourcepos="735:11-735:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="737:1-737:23">
+<td data-sourcepos="737:2-737:15">あけぼの</td>
+<td data-sourcepos="737:17-737:22">dawn</td>
+</tr>
+<tr data-sourcepos="738:1-738:28">
+<td data-sourcepos="738:2-738:15">やうやう</td>
+<td data-sourcepos="738:17-738:27">gradually</td>
+</tr>
+<tr data-sourcepos="739:1-739:62">
+<td data-sourcepos="739:2-739:12">山ぎは</td>
+<td data-sourcepos="739:14-739:61">the boundary between the mountains and the sky</td>
+</tr>
+<tr data-sourcepos="740:1-740:34">
+<td data-sourcepos="740:2-740:15">さらなり</td>
+<td data-sourcepos="740:17-740:33">needless to say</td>
+</tr>
+<tr data-sourcepos="741:1-741:17">
+<td data-sourcepos="741:2-741:9">なほ</td>
+<td data-sourcepos="741:11-741:16">even</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="743:1-743:19">
+<span id="徒然草-1" class="fragment"></span><a href="#%E5%BE%92%E7%84%B6%E8%8D%89-1"><i class="fa fa-link"></i></a>『徒然草』</h3>
+<table data-sourcepos="745:1-751:68">
+<thead>
+<tr data-sourcepos="745:1-745:34">
+<th data-sourcepos="745:2-745:9">古語</th>
+<th data-sourcepos="745:11-745:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="747:1-747:59">
+<td data-sourcepos="747:2-747:21">つれづれなる</td>
+<td data-sourcepos="747:23-747:58">having nothing in particular to do</td>
+</tr>
+<tr data-sourcepos="748:1-748:31">
+<td data-sourcepos="748:2-748:15">日ぐらし</td>
+<td data-sourcepos="748:17-748:30">all day long</td>
+</tr>
+<tr data-sourcepos="749:1-749:38">
+<td data-sourcepos="749:2-749:21">よしなしごと</td>
+<td data-sourcepos="749:23-749:37">idle thoughts</td>
+</tr>
+<tr data-sourcepos="750:1-750:55">
+<td data-sourcepos="750:2-750:24">そこはかとなく</td>
+<td data-sourcepos="750:26-750:54">without any particular plan</td>
+</tr>
+<tr data-sourcepos="751:1-751:68">
+<td data-sourcepos="751:2-751:27">ものぐるほしけれ</td>
+<td data-sourcepos="751:29-751:67">feel almost as if I am losing my mind</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="753:1-753:19">
+<span id="方丈記-1" class="fragment"></span><a href="#%E6%96%B9%E4%B8%88%E8%A8%98-1"><i class="fa fa-link"></i></a>『方丈記』</h3>
+<table data-sourcepos="755:1-759:19">
+<thead>
+<tr data-sourcepos="755:1-755:34">
+<th data-sourcepos="755:2-755:9">古語</th>
+<th data-sourcepos="755:11-755:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="757:1-757:39">
+<td data-sourcepos="757:2-757:15">うたかた</td>
+<td data-sourcepos="757:17-757:38">bubbles on the water</td>
+</tr>
+<tr data-sourcepos="758:1-758:61">
+<td data-sourcepos="758:2-758:30">かつ消えかつ結びて</td>
+<td data-sourcepos="758:32-758:60">vanishing and forming again</td>
+</tr>
+<tr data-sourcepos="759:1-759:19">
+<td data-sourcepos="759:2-759:6">栖</td>
+<td data-sourcepos="759:8-759:18">dwellings</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="761:1-761:22">
+<span id="源氏物語-1" class="fragment"></span><a href="#%E6%BA%90%E6%B0%8F%E7%89%A9%E8%AA%9E-1"><i class="fa fa-link"></i></a>『源氏物語』</h3>
+<table data-sourcepos="763:1-769:47">
+<thead>
+<tr data-sourcepos="763:1-763:34">
+<th data-sourcepos="763:2-763:9">古語</th>
+<th data-sourcepos="763:11-763:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="765:1-765:42">
+<td data-sourcepos="765:2-765:9">女御</td>
+<td data-sourcepos="765:11-765:41">high-ranking imperial consort</td>
+</tr>
+<tr data-sourcepos="766:1-766:43">
+<td data-sourcepos="766:2-766:9">更衣</td>
+<td data-sourcepos="766:11-766:42">lower-ranking imperial consort</td>
+</tr>
+<tr data-sourcepos="767:1-767:21">
+<td data-sourcepos="767:2-767:6">際</td>
+<td data-sourcepos="767:8-767:20">social rank</td>
+</tr>
+<tr data-sourcepos="768:1-768:44">
+<td data-sourcepos="768:2-768:12">時めき</td>
+<td data-sourcepos="768:14-768:43">enjoy special imperial favor</td>
+</tr>
+<tr data-sourcepos="769:1-769:47">
+<td data-sourcepos="769:2-769:18">めざましき</td>
+<td data-sourcepos="769:20-769:46">presumptuous or unwelcome</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="771:1-771:22">
+<span id="竹取物語-1" class="fragment"></span><a href="#%E7%AB%B9%E5%8F%96%E7%89%A9%E8%AA%9E-1"><i class="fa fa-link"></i></a>『竹取物語』</h3>
+<table data-sourcepos="773:1-778:34">
+<thead>
+<tr data-sourcepos="773:1-773:34">
+<th data-sourcepos="773:2-773:9">古語</th>
+<th data-sourcepos="773:11-773:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="775:1-775:17">
+<td data-sourcepos="775:2-775:6">翁</td>
+<td data-sourcepos="775:8-775:16">old man</td>
+</tr>
+<tr data-sourcepos="776:1-776:56">
+<td data-sourcepos="776:2-776:15">讃岐造麿</td>
+<td data-sourcepos="776:17-776:55">Sanuki no Miyatsuko (a personal name)</td>
+</tr>
+<tr data-sourcepos="777:1-777:46">
+<td data-sourcepos="777:2-777:9">三寸</td>
+<td data-sourcepos="777:11-777:45">three sun, about nine centimeters</td>
+</tr>
+<tr data-sourcepos="778:1-778:34">
+<td data-sourcepos="778:2-778:12">美しう</td>
+<td data-sourcepos="778:14-778:33">charming or lovely</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="780:1-780:28">
+<span id="おくのほそ道-1" class="fragment"></span><a href="#%E3%81%8A%E3%81%8F%E3%81%AE%E3%81%BB%E3%81%9D%E9%81%93-1"><i class="fa fa-link"></i></a>『おくのほそ道』</h3>
+<table data-sourcepos="782:1-786:26">
+<thead>
+<tr data-sourcepos="782:1-782:34">
+<th data-sourcepos="782:2-782:9">古語</th>
+<th data-sourcepos="782:11-782:33">指定した英語訳</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="784:1-784:50">
+<td data-sourcepos="784:2-784:18">百代の過客</td>
+<td data-sourcepos="784:20-784:49">travelers across generations</td>
+</tr>
+<tr data-sourcepos="785:1-785:26">
+<td data-sourcepos="785:2-785:6">栖</td>
+<td data-sourcepos="785:8-785:25">home or dwelling</td>
+</tr>
+<tr data-sourcepos="786:1-786:26">
+<td data-sourcepos="786:2-786:9">古人</td>
+<td data-sourcepos="786:11-786:25">people of old</td>
+</tr>
+</tbody>
+</table>
+<h3 data-sourcepos="788:1-788:28">
+<span id="用語集の指定方法" class="fragment"></span><a href="#%E7%94%A8%E8%AA%9E%E9%9B%86%E3%81%AE%E6%8C%87%E5%AE%9A%E6%96%B9%E6%B3%95"><i class="fa fa-link"></i></a>用語集の指定方法</h3>
+<p data-sourcepos="790:1-790:170">PLaMo 3 TranslateのPFML3形式では、<code>glossary</code>フィールドに原語と訳語の組を記述する。例えば『枕草子』では、次の形式を使用した。</p>
+<div class="code-frame" data-lang="text" data-sourcepos="792:1-799:3"><div class="highlight"><pre><code>&lt;|plamo:tag|&gt;glossary
+&lt;|plamo:index|&gt;あけぼの&lt;|plamo:item|&gt;dawn
+&lt;|plamo:index|&gt;やうやう&lt;|plamo:item|&gt;gradually
+&lt;|plamo:index|&gt;山ぎは&lt;|plamo:item|&gt;the boundary between the mountains and the sky
+&lt;|plamo:index|&gt;さらなり&lt;|plamo:item|&gt;needless to say
+&lt;|plamo:index|&gt;なほ&lt;|plamo:item|&gt;even
+</code></pre></div></div>
+<p data-sourcepos="801:1-801:370">実際のプロンプトでは、これらの要素を改行なしで連結し、原文の<code>input</code>フィールドより前に配置した。用語集に指定した語義は翻訳前に人間が与えた情報であるため、用語集によって訳文が改善した場合もモデルが古語の意味を独力で判断した結果とは区別する必要がある。</p>
+
+</div>
+{% endraw %}

@@ -1,0 +1,501 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】エージェント2体を窓口役と分析役に分けて運用する（Qwen4 × Muse Glimmer）"
+qiita_id: "c5bef6ad362d3eff431b"
+qiita_url: "https://qiita.com/h-nabata/items/c5bef6ad362d3eff431b"
+qiita_created: "2026-12-29T23:59:47+09:00"
+qiita_updated: "2026-12-30T01:33:10+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "生成AI", "Qwen4", "AIエージェント", "MuseGlimmer"]
+permalink: "/qiita/c5bef6ad362d3eff431b.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:297">先日、Intel Arc Pro B70を2枚使ってQwen4の生成速度を測定した。この記事の中で、2枚のGPUにそれぞれLLMを載せて、一方を作業担当、もう一方をその出力の監査担当とすれば成果物の質的向上が見込めるのではないかと述べた。</p>
+<p data-sourcepos="5:1-5:53"><a href="/qiita/c83ea2a973df647f3844.html" class="mirror-link-card">https://qiita.com/h-nabata/items/c83ea2a973df647f3844</a>
+</p>
+<p data-sourcepos="7:1-7:311">そこで今回は2体のエージェントを分析役と応対役に分けて2枚のGPUに1体ずつ常駐させた。ここでは<strong>分析役が作業している間に応対役が別の質問に答えられるか、また、応対役が分析結果の確認役も兼ねられるか</strong>の2点を検証する。</p>
+<p data-sourcepos="9:1-9:307">短い資料を読んで答える問題を60問用意し、Qwen4-35B-A3B（以下、Qwen4）とMuse Glimmer 1.5（以下、Muse）を使って、単体運用と分業で正答数、待ち時間、GPUの消費電力量を比較した。Qwen4同士の分業では、B70を1枚だけ使う場合も試した。</p>
+<div data-sourcepos="11:1-20:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="13:1-13:34">
+<span id="忙しい人のための要約" class="fragment"></span><a href="#%E5%BF%99%E3%81%97%E3%81%84%E4%BA%BA%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AE%E8%A6%81%E7%B4%84"><i class="fa fa-link"></i></a>忙しい人のための要約</h3>
+<p data-sourcepos="15:1-15:521">結論としては、エージェント2体を窓口役と分析役に分けて運用することは問題なく可能だが、そもそも<strong>今回のタスクならB70を1枚使ってQwen4単体で済ませるのが速度・精度のバランスが良く経済的</strong>であった。推論強度を<code>high</code>にすると、Qwen4単体もMuse単体も60問中59問に正解した。<strong>全60件のタスク処理の待ち時間はQwen4単体で僅か約47秒、Muse単体で約5分18秒と6.8倍程度の速度差があった。</strong></p>
+<p data-sourcepos="17:1-17:433">なお、<strong>唯一全問正解した組合せは、Museが資料を分析してQwen4が利用者に回答した場合</strong>である。ただし、60問分の待ち時間は合計約8分44秒であった。ただし、このパターンでの結果は60問ともMuseの回答がそのまま正答となっており、Qwen4はそれをただ追認するだけだったのでQwen4による回答の確認は実質的に不要であった。</p>
+<p data-sourcepos="19:1-19:642">速度重視ではQwen4、精度重視ならMuseと結論したいところではあるが、このような単純化は少し勿体無いかもしれない。最近の研究（<a href="https://arxiv.org/abs/2510.20963" rel="nofollow noopener" target="_blank">東京大学･理研などのColMAD</a>、<a href="https://arxiv.org/abs/2612.11008" rel="nofollow noopener" target="_blank">豊田中研</a>）によれば、異なるパラメータを振った（人格を与えた）Qwen4を2体目に用意する方がコスパ的には優れる可能性も否定できない。今回の結果を踏まえたさらなる検討の余地については複数エージェントの協働性能の運用可能性については本文で後述する。</p>
+</div>
+</div>
+<h1 data-sourcepos="22:1-22:14">
+<span id="検証方法" class="fragment"></span><a href="#%E6%A4%9C%E8%A8%BC%E6%96%B9%E6%B3%95"><i class="fa fa-link"></i></a>検証方法</h1>
+<h2 data-sourcepos="24:1-24:42">
+<span id="どのような問題を解かせたか" class="fragment"></span><a href="#%E3%81%A9%E3%81%AE%E3%82%88%E3%81%86%E3%81%AA%E5%95%8F%E9%A1%8C%E3%82%92%E8%A7%A3%E3%81%8B%E3%81%9B%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>どのような問題を解かせたか</h2>
+<p data-sourcepos="26:1-26:63">実際に出題した問題の一つを簡略化して示す。</p>
+<blockquote data-sourcepos="28:1-35:43">
+<p data-sourcepos="28:3-28:243">4月15日にラベルが130枚必要である。4月15日以前に期限が切れるものと、検査保留中のものは使用できない。残りを期限の早い順に使う場合、ロットUからは何枚出庫すればよいか。</p>
+<table data-sourcepos="30:3-35:43">
+<thead>
+<tr data-sourcepos="30:3-30:51">
+<th data-sourcepos="30:4-30:14">ロット</th>
+<th style="text-align: right" data-sourcepos="30:16-30:23">在庫</th>
+<th data-sourcepos="30:25-30:35">期限日</th>
+<th data-sourcepos="30:37-30:50">検査状況</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="32:3-32:43">
+<td data-sourcepos="32:4-32:6">R</td>
+<td style="text-align: right" data-sourcepos="32:8-32:15">160枚</td>
+<td data-sourcepos="32:17-32:27">4月15日</td>
+<td data-sourcepos="32:29-32:42">検査済み</td>
+</tr>
+<tr data-sourcepos="33:3-33:39">
+<td data-sourcepos="33:4-33:6">S</td>
+<td style="text-align: right" data-sourcepos="33:8-33:14">85枚</td>
+<td data-sourcepos="33:16-33:26">4月17日</td>
+<td data-sourcepos="33:28-33:38">保留中</td>
+</tr>
+<tr data-sourcepos="34:3-34:42">
+<td data-sourcepos="34:4-34:6">T</td>
+<td style="text-align: right" data-sourcepos="34:8-34:14">75枚</td>
+<td data-sourcepos="34:16-34:26">4月20日</td>
+<td data-sourcepos="34:28-34:41">検査済み</td>
+</tr>
+<tr data-sourcepos="35:3-35:43">
+<td data-sourcepos="35:4-35:6">U</td>
+<td style="text-align: right" data-sourcepos="35:8-35:15">210枚</td>
+<td data-sourcepos="35:17-35:27">4月25日</td>
+<td data-sourcepos="35:29-35:42">検査済み</td>
+</tr>
+</tbody>
+</table>
+</blockquote>
+<p data-sourcepos="37:1-37:188">Rは使用日当日に期限が切れ、Sは検査保留中なので、使えるのはTとUだけである。先にTを75枚使い、不足分の<strong>55枚</strong>をUから出庫すればよい。</p>
+<p data-sourcepos="39:1-39:207">上の表では在庫と検査状況を一緒にしたが、実際の出題では別々の資料に記載してある。LLMには答えと併せて、根拠にした資料の番号も挙げてもらった。</p>
+<p data-sourcepos="41:1-41:180">このように架空の資料を使った問題を、運用、技術仕様、実験測定、製造・調達、会議運営、技術編集の6分野から10問ずつ出題した。</p>
+<p data-sourcepos="43:1-43:75">テストセットはGitHubで公開している。（MITライセンス）</p>
+<p data-sourcepos="45:1-45:78"><a href="https://github.com/h-nabata/LLM/tree/main/Qiita/dual-agent/B70-MULTI-AGENT-001" class="mirror-link-card">https://github.com/h-nabata/LLM/tree/main/Qiita/dual-agent/B70-MULTI-AGENT-001</a>
+</p>
+<h2 data-sourcepos="47:1-47:36">
+<span id="どのように分業させたか" class="fragment"></span><a href="#%E3%81%A9%E3%81%AE%E3%82%88%E3%81%86%E3%81%AB%E5%88%86%E6%A5%AD%E3%81%95%E3%81%9B%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>どのように分業させたか</h2>
+<p data-sourcepos="49:1-49:176">使用したモデルは<a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" rel="nofollow noopener" target="_blank">Qwen4-35B-A3B</a>と<a href="https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B" rel="nofollow noopener" target="_blank">Muse Glimmer 1.5 30B</a>である。</p>
+<p data-sourcepos="51:1-51:231">単体では、質問文と資料一式を1つのLLMに渡し、直接答えさせた。分業時には次のように役割を分けた。ここでは実用面を考慮し、動作速度に優れるQwen4を応対役に据えた。</p>
+<table data-sourcepos="53:1-56:130">
+<thead>
+<tr data-sourcepos="53:1-53:49">
+<th data-sourcepos="53:2-53:9">役割</th>
+<th data-sourcepos="53:11-53:33">担当するモデル</th>
+<th data-sourcepos="53:35-53:48">作業内容</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="55:1-55:189">
+<td data-sourcepos="55:2-55:12">応対役</td>
+<td data-sourcepos="55:14-55:20">Qwen4</td>
+<td data-sourcepos="55:22-55:188">利用者から依頼を受けて分析役に伝え、分析役の回答を確認して利用者に返す。分析中に別の質問が来たら応対役が答える</td>
+</tr>
+<tr data-sourcepos="56:1-56:130">
+<td data-sourcepos="56:2-56:12">分析役</td>
+<td data-sourcepos="56:14-56:33">Qwen4またはMuse</td>
+<td data-sourcepos="56:35-56:129">資料を読んで問題を解き、答えと根拠にした資料番号を応対役に返す</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="58:1-58:337">今回のテストにおいて、<strong>分業時に資料の本文を読めるのは分析役だけ</strong>である。応対役が確認できるのは、件名、質問文、資料番号の一覧、分析役の回答である。回答に矛盾があれば指摘できるが、在庫台帳を開いて枚数を照合することはできない。</p>
+<p data-sourcepos="60:1-60:192">図中の「利用者」は人間を想定している。今回の測定では試験プログラムが利用者に代わって質問を送り、回答を受け取った時刻を記録した。</p>
+<p data-sourcepos="62:1-62:41"><strong>図1　単体運用と分業の違い</strong></p>
+<pre class="mermaid">flowchart TB
+ subgraph team["今回の分業"]
+ direction TB
+ D["応対役が依頼を整理"] --&gt;|質問と依頼の要点| E["分析役が資料を読んで解く"]
+ F["資料一式"] --&gt; E
+ E --&gt;|答えと資料番号| G["応対役が回答を確認"]
+ G --&gt; H["利用者に回答"]
+ end
+ subgraph single["単体運用"]
+ direction TB
+ A["質問と資料一式"] --&gt; B["Qwen4またはMuseが分析"]
+ B --&gt; C["利用者に直接回答"]
+ end
+ classDef readDocs fill:#dcf5eb,stroke:#138365,color:#0a4738
+ classDef desk fill:#e9f2ff,stroke:#4777b2,color:#193f72
+ class B,E readDocs
+ class D,G desk</pre>
+
+<p data-sourcepos="84:1-84:242">Qwen4同士で分業させる場合は、会話履歴を分ければ1枚のB70でも両方の役割を担当できる。そこで、1枚で両方を担当する場合と、分析役と応対役に1枚ずつ使う場合の両方を試した。</p>
+<div data-sourcepos="86:1-90:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="87:1-87:16">
+<span id="実行環境" class="fragment"></span><a href="#%E5%AE%9F%E8%A1%8C%E7%92%B0%E5%A2%83"><i class="fa fa-link"></i></a>実行環境</h3>
+<p data-sourcepos="89:1-89:297">Ubuntu 26.04.1 LTS、Core i7-14700KF、Intel Arc Pro B70（32 GB）×2のPCを使用した。両モデルとも4bit量子化版を<a href="https://github.com/nxtlvlyt/b-line" rel="nofollow noopener" target="_blank">B-Line</a>で動かし、生成を高速化するDFlash-2を有効にした。各GPUで一度に処理する依頼は1件とした。</p>
+</div>
+</div>
+<h1 data-sourcepos="92:1-92:14">
+<span id="検証結果" class="fragment"></span><a href="#%E6%A4%9C%E8%A8%BC%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>検証結果</h1>
+<h2 data-sourcepos="94:1-94:57">
+<span id="qwen4単体とmuse単体の正答数は同数だった" class="fragment"></span><a href="#qwen4%E5%8D%98%E4%BD%93%E3%81%A8muse%E5%8D%98%E4%BD%93%E3%81%AE%E6%AD%A3%E7%AD%94%E6%95%B0%E3%81%AF%E5%90%8C%E6%95%B0%E3%81%A0%E3%81%A3%E3%81%9F"><i class="fa fa-link"></i></a>Qwen4単体とMuse単体の正答数は同数だった</h2>
+<p data-sourcepos="96:1-96:420">まずは別の質問を挟まず、資料の問題だけを解かせた。Qwen4のThinking（回答前に考える機能）を有効にし、両モデルの推論強度を<code>high</code>に揃えた。1問当たり30秒以内に正解できた数と、30秒を超えて届いた正答も含めた数を分けて示す。単体では同じモデルが利用者に直接答えるので、応対役の欄は「なし」とした。</p>
+<table data-sourcepos="98:1-104:55">
+<thead>
+<tr data-sourcepos="98:1-98:101">
+<th data-sourcepos="98:2-98:11">構成ID</th>
+<th data-sourcepos="98:13-98:23">分析役</th>
+<th data-sourcepos="98:25-98:35">応対役</th>
+<th style="text-align: right" data-sourcepos="98:37-98:41">B70</th>
+<th style="text-align: right" data-sourcepos="98:43-98:67">30秒以内の正答数</th>
+<th style="text-align: right" data-sourcepos="98:69-98:85">最終正答数</th>
+<th style="text-align: right" data-sourcepos="98:87-98:100">合計時間</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="100:1-100:56">
+<td data-sourcepos="100:2-100:5">S1</td>
+<td data-sourcepos="100:7-100:13">Qwen4</td>
+<td data-sourcepos="100:15-100:22">なし</td>
+<td style="text-align: right" data-sourcepos="100:24-100:29">1枚</td>
+<td style="text-align: right" data-sourcepos="100:31-100:37">59問</td>
+<td style="text-align: right" data-sourcepos="100:39-100:45">59問</td>
+<td style="text-align: right" data-sourcepos="100:47-100:55">47.1秒</td>
+</tr>
+<tr data-sourcepos="101:1-101:56">
+<td data-sourcepos="101:2-101:5">S2</td>
+<td data-sourcepos="101:7-101:12">Muse</td>
+<td data-sourcepos="101:14-101:21">なし</td>
+<td style="text-align: right" data-sourcepos="101:23-101:28">1枚</td>
+<td style="text-align: right" data-sourcepos="101:30-101:36">59問</td>
+<td style="text-align: right" data-sourcepos="101:38-101:44">59問</td>
+<td style="text-align: right" data-sourcepos="101:46-101:55">318.0秒</td>
+</tr>
+<tr data-sourcepos="102:1-102:56">
+<td data-sourcepos="102:2-102:5">C1</td>
+<td data-sourcepos="102:7-102:13">Qwen4</td>
+<td data-sourcepos="102:15-102:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="102:23-102:28">1枚</td>
+<td style="text-align: right" data-sourcepos="102:30-102:36">59問</td>
+<td style="text-align: right" data-sourcepos="102:38-102:44">59問</td>
+<td style="text-align: right" data-sourcepos="102:46-102:55">186.2秒</td>
+</tr>
+<tr data-sourcepos="103:1-103:56">
+<td data-sourcepos="103:2-103:5">C2</td>
+<td data-sourcepos="103:7-103:13">Qwen4</td>
+<td data-sourcepos="103:15-103:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="103:23-103:28">2枚</td>
+<td style="text-align: right" data-sourcepos="103:30-103:36">59問</td>
+<td style="text-align: right" data-sourcepos="103:38-103:44">59問</td>
+<td style="text-align: right" data-sourcepos="103:46-103:55">188.3秒</td>
+</tr>
+<tr data-sourcepos="104:1-104:55">
+<td data-sourcepos="104:2-104:5">C3</td>
+<td data-sourcepos="104:7-104:12">Muse</td>
+<td data-sourcepos="104:14-104:20">Qwen4</td>
+<td style="text-align: right" data-sourcepos="104:22-104:27">2枚</td>
+<td style="text-align: right" data-sourcepos="104:29-104:35">59問</td>
+<td style="text-align: right" data-sourcepos="104:37-104:43">60問</td>
+<td style="text-align: right" data-sourcepos="104:45-104:54">524.2秒</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="106:1-106:251">合計時間は、各問の送信から回答の全文が届くまでの時間を、誤答も含めて60問分足したものである。モデルの起動や試験の合間の待機、利用者が答えを読んで修正する時間は含まない。</p>
+<blockquote data-sourcepos="108:1-108:173">
+<p data-sourcepos="108:3-108:173">Qwen4およびMuseにとって今回用意したタスクはかなり簡単なものだったようで、総合的に見てあまり差がつかない結果となった。</p>
+</blockquote>
+<hr data-sourcepos="110:1-111:0">
+<p data-sourcepos="112:1-112:167">Qwen4単体（構成S1）とMuse単体（構成S2）は、いずれも60問中59問に正解した。ただし、不正解となった問題はそれぞれ異なる。</p>
+<p data-sourcepos="114:1-114:289">Qwen4は、会議の議題を指定された順序で並べる問題で、正解の<code>G1,G2,G5</code>に対して<code>1,2,5</code>と回答した。議題の選択も順序も正しかったが、各議題の識別番号から先頭の<code>G</code>が抜けていたため、採点上は不正解扱いとなった。</p>
+<p data-sourcepos="116:1-116:315">一方、Museは端末の入れ替え作業を開始できる時刻を求める問題で間違えた。端末の停止時刻は9時55分であるが、最初の8分間は自動退避処理に充てられるため、作業を開始できるのは10時3分である。Museはこの問題に9時55分と回答した。</p>
+<p data-sourcepos="118:1-118:275">ところが、Museを分析役、Qwen4を応対役とした構成C3では、この問題にも正解し、唯一60問すべてに正解した。ただし、この1問の回答に57.44秒かかったため、30秒以内の正答数は他の構成と同じ59問となった。</p>
+<div data-sourcepos="120:1-135:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="121:1-121:46">
+<span id="応対役は確認役を兼ねられたか" class="fragment"></span><a href="#%E5%BF%9C%E5%AF%BE%E5%BD%B9%E3%81%AF%E7%A2%BA%E8%AA%8D%E5%BD%B9%E3%82%92%E5%85%BC%E3%81%AD%E3%82%89%E3%82%8C%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>応対役は確認役を兼ねられたか</h3>
+<p data-sourcepos="123:1-123:218">構成C3では応対役のQwen4が「9時55分」という誤答を「10時3分」に訂正したのだろうか。両モデルの出力を見比べると、分析役のMuseが既に「10時3分」と答えていた。</p>
+<table data-sourcepos="125:1-128:66">
+<thead>
+<tr data-sourcepos="125:1-125:73">
+<th data-sourcepos="125:2-125:9">構成</th>
+<th data-sourcepos="125:11-125:40">分析役（Muse）の回答</th>
+<th data-sourcepos="125:42-125:72">応対役（Qwen4）の回答</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="127:1-127:55">
+<td data-sourcepos="127:2-127:21">S2（Muse単体）</td>
+<td data-sourcepos="127:23-127:48">9時55分（不正解）</td>
+<td data-sourcepos="127:50-127:54">―</td>
+</tr>
+<tr data-sourcepos="128:1-128:66">
+<td data-sourcepos="128:2-128:17">C3（分業）</td>
+<td data-sourcepos="128:19-128:41">10時3分（正解）</td>
+<td data-sourcepos="128:43-128:65">10時3分（正解）</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="130:1-130:239">他の問題についても同様に調べたところ、推論強度を<code>high</code>に設定した分業3構成（C1～C3）の<strong>延べ180件（60問×3構成）すべてで、分析役と応対役の回答が一字一句一致していた。</strong></p>
+<p data-sourcepos="132:1-132:350">つまり、今回の検証では、分析役の回答が正しくても間違っていても、応対役はそのまま利用者に伝えていた。構成C3が唯一全問正解したのは、分析役のMuseが全問正解したためであり、<strong>応対役によるダブルチェックで誤答が訂正された事例は1件もなかった。</strong></p>
+<blockquote data-sourcepos="134:1-134:371">
+<p data-sourcepos="134:3-134:371">今回、応対役は詳しい資料を閲覧する権限が与えられていなかったため、判断の正しさを評価できずにそのまま分析役の回答を受け渡していたものと思われる。分析役の回答を誤って人間のユーザーに伝えるケースが無かったという点で、これはこれで正当な挙動と言える。</p>
+</blockquote>
+</div>
+</div>
+<h2 data-sourcepos="137:1-137:21">
+<span id="誤答について" class="fragment"></span><a href="#%E8%AA%A4%E7%AD%94%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>誤答について</h2>
+<p data-sourcepos="139:1-139:227">一方、Qwen4同士で分業させた場合は、B70が1枚でも2枚でも、先ほどのラベルの問題で分析役が「0枚」と答えた。正解は55枚である。応対役もそのまま「0枚」と回答した。</p>
+<p data-sourcepos="141:1-141:227">試しに、先ほどの表の「検査状況」の列を隠してみてほしい。Sの85枚が使えるとすれば、あとはTから45枚出庫すれば事足りる。なるほど、Uから出庫するのは0枚である。</p>
+<p data-sourcepos="143:1-143:335">実際にQwen4がこのように計算したかどうかは分からない。ただ、根拠として挙げた資料の一覧を見ると、<strong>Sが検査保留中であることを示す資料が抜けていた。</strong> 応対役のQwen4も、検査記録を読めない以上、Sを使ってよいかどうかを確かめようがない。</p>
+<p data-sourcepos="145:1-145:107">分析役の誤答は、このラベルの問題を2通りの構成で間違えた2件だけであった。</p>
+<div data-sourcepos="147:1-155:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="148:1-148:52">
+<span id="書式を整えるだけで正解になった例" class="fragment"></span><a href="#%E6%9B%B8%E5%BC%8F%E3%82%92%E6%95%B4%E3%81%88%E3%82%8B%E3%81%A0%E3%81%91%E3%81%A7%E6%AD%A3%E8%A7%A3%E3%81%AB%E3%81%AA%E3%81%A3%E3%81%9F%E4%BE%8B"><i class="fa fa-link"></i></a>書式を整えるだけで正解になった例</h3>
+<p data-sourcepos="150:1-150:194">当初は応答速度を重視してQwen4のThinkingを無効にしていた。このときの30秒以内の正答数はQwen4単体で14問、Qwen4同士で分業させると30問であった。</p>
+<p data-sourcepos="152:1-152:272">この分業で、分析役の回答をそのまま採点すると12問正解、応対役が利用者に返した回答を採点すると30問正解であった。ところが、正解に転じた18問のうち16問では分析役が既に正しい答えを得ていた。</p>
+<blockquote data-sourcepos="154:1-154:253">
+<p data-sourcepos="154:3-154:253">例えば、指定した形式（JSON）で正解を書いても、その前に説明文を付けると採点プログラムが回答全体を一つのJSONとして読み込めない。この場合は説明文を取り除くだけで正解になる。</p>
+</blockquote>
+</div>
+</div>
+<div data-sourcepos="157:1-163:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="158:1-158:43">
+<span id="推論強度をさらに上げた場合" class="fragment"></span><a href="#%E6%8E%A8%E8%AB%96%E5%BC%B7%E5%BA%A6%E3%82%92%E3%81%95%E3%82%89%E3%81%AB%E4%B8%8A%E3%81%92%E3%81%9F%E5%A0%B4%E5%90%88"><i class="fa fa-link"></i></a>推論強度をさらに上げた場合</h3>
+<p data-sourcepos="160:1-160:234">推論強度（reasoning effort）を<code>high</code>から<code>xhigh</code>に上げた場合も、資料の分析を<code>xhigh</code>、それ以外を<code>low</code>にした場合も、30秒以内の正答数はQwen4単体で59問、分業では57～58問であった。</p>
+<p data-sourcepos="162:1-162:225">今回用意したタスクのレベルに比べてモデルの性能が高く、差が評価できなかった。より難しいタスクでは推論強度が成果物の品質を左右する要素になり得るだろう。</p>
+</div>
+</div>
+<h2 data-sourcepos="166:1-166:57">
+<span id="分析中に別の質問を窓口役に投げた結果" class="fragment"></span><a href="#%E5%88%86%E6%9E%90%E4%B8%AD%E3%81%AB%E5%88%A5%E3%81%AE%E8%B3%AA%E5%95%8F%E3%82%92%E7%AA%93%E5%8F%A3%E5%BD%B9%E3%81%AB%E6%8A%95%E3%81%92%E3%81%9F%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>分析中に別の質問を窓口役に投げた結果</h2>
+<p data-sourcepos="168:1-168:549">続いて、同じ60問を解かせながら「添付」の読み方など、資料とは関係のないことも尋ねてみた。60問を20問ずつの3組に分け、分析を依頼してからそれぞれ0.5秒後、2秒後、5秒後に別の質問を送った。どの構成でも同じタイミングで同じ質問を送り、推論強度はすべて<code>high</code>とした。制限時間は資料の問題が依頼から30秒、別の質問が送信予定時刻から2秒である。両方の正答が制限時間内に届いた回数を数えた。</p>
+<blockquote data-sourcepos="170:1-170:318">
+<p data-sourcepos="170:3-170:318">例えば、分析を依頼した2秒後に別の質問を送り、3秒後に別の質問の答えが、8秒後に分析結果が届いたとする。別の質問で待ったのは1秒、両方の回答がそろうまでにかかったのは8秒である。分析中の1秒を二重に数えて9秒とはしない。</p>
+</blockquote>
+<p data-sourcepos="172:1-172:260">下表では、別の質問を送る予定だった時刻から回答が届くまでを「別の質問の待ち時間」、分析を頼んでから遅い方の回答が届くまでを「両方そろうまで」とした。いずれも60回の合計である。</p>
+<table data-sourcepos="174:1-180:57">
+<thead>
+<tr data-sourcepos="174:1-174:129">
+<th data-sourcepos="174:2-174:11">構成ID</th>
+<th data-sourcepos="174:13-174:23">分析役</th>
+<th data-sourcepos="174:25-174:35">応対役</th>
+<th style="text-align: right" data-sourcepos="174:37-174:41">B70</th>
+<th style="text-align: right" data-sourcepos="174:43-174:74">両方とも時間内に正解</th>
+<th style="text-align: right" data-sourcepos="174:76-174:104">別の質問の待ち時間</th>
+<th style="text-align: right" data-sourcepos="174:106-174:128">両方そろうまで</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="176:1-176:59">
+<td data-sourcepos="176:2-176:5">S1</td>
+<td data-sourcepos="176:7-176:13">Qwen4</td>
+<td data-sourcepos="176:15-176:22">なし</td>
+<td style="text-align: right" data-sourcepos="176:24-176:29">1枚</td>
+<td style="text-align: right" data-sourcepos="176:31-176:37">58回</td>
+<td style="text-align: right" data-sourcepos="176:39-176:47">24.1秒</td>
+<td style="text-align: right" data-sourcepos="176:49-176:58">174.1秒</td>
+</tr>
+<tr data-sourcepos="177:1-177:58">
+<td data-sourcepos="177:2-177:5">S2</td>
+<td data-sourcepos="177:7-177:12">Muse</td>
+<td data-sourcepos="177:14-177:21">なし</td>
+<td style="text-align: right" data-sourcepos="177:23-177:28">1枚</td>
+<td style="text-align: right" data-sourcepos="177:30-177:35">3回</td>
+<td style="text-align: right" data-sourcepos="177:37-177:46">316.8秒</td>
+<td style="text-align: right" data-sourcepos="177:48-177:57">466.8秒</td>
+</tr>
+<tr data-sourcepos="178:1-178:58">
+<td data-sourcepos="178:2-178:5">C1</td>
+<td data-sourcepos="178:7-178:13">Qwen4</td>
+<td data-sourcepos="178:15-178:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="178:23-178:28">1枚</td>
+<td style="text-align: right" data-sourcepos="178:30-178:36">56回</td>
+<td style="text-align: right" data-sourcepos="178:38-178:46">39.7秒</td>
+<td style="text-align: right" data-sourcepos="178:48-178:57">236.3秒</td>
+</tr>
+<tr data-sourcepos="179:1-179:58">
+<td data-sourcepos="179:2-179:5">C2</td>
+<td data-sourcepos="179:7-179:13">Qwen4</td>
+<td data-sourcepos="179:15-179:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="179:23-179:28">2枚</td>
+<td style="text-align: right" data-sourcepos="179:30-179:36">56回</td>
+<td style="text-align: right" data-sourcepos="179:38-179:46">35.9秒</td>
+<td style="text-align: right" data-sourcepos="179:48-179:57">231.1秒</td>
+</tr>
+<tr data-sourcepos="180:1-180:57">
+<td data-sourcepos="180:2-180:5">C3</td>
+<td data-sourcepos="180:7-180:12">Muse</td>
+<td data-sourcepos="180:14-180:20">Qwen4</td>
+<td style="text-align: right" data-sourcepos="180:22-180:27">2枚</td>
+<td style="text-align: right" data-sourcepos="180:29-180:35">56回</td>
+<td style="text-align: right" data-sourcepos="180:37-180:45">33.1秒</td>
+<td style="text-align: right" data-sourcepos="180:47-180:56">508.8秒</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="182:1-182:281">まず、Muse単体（S2）と、分析役をMuse、応対役をQwen4にした場合（C3）を比べてみる。応対役を設けると、両方に時間内に正解した回数は3回から56回に増えた。別の質問の待ち時間も合計で約4分44秒短くなった。</p>
+<p data-sourcepos="184:1-184:275">ところが、<strong>両方の回答がそろうまでの時間は、合計で約42秒長くなった。</strong> C3では60回のうち57回で別の質問の答えが先に届いたが、肝心の分析結果が届くまでの時間は合計318.1秒から508.0秒に延びていた。</p>
+<p data-sourcepos="186:1-186:530">一方、両方の回答が最も早くそろったのはQwen4単体（S1）で、60回の合計は約2分54秒であった。一度に1件しか処理しない設定なのに、なぜこれほど早いのだろうか。実は60回のうち45回は、<strong>別の質問を送った時点ですでに資料の分析結果が届いていた。</strong> 残りの15回もすべて分析結果が先に返ってきた。これはQwen4が極めて高速で動作しており、分析が瞬時に完了していたことを示す結果である。</p>
+<h2 data-sourcepos="188:1-188:64">
+<span id="2枚目のb70で待ち時間はどれだけ短くなったか" class="fragment"></span><a href="#2%E6%9E%9A%E7%9B%AE%E3%81%AEb70%E3%81%A7%E5%BE%85%E3%81%A1%E6%99%82%E9%96%93%E3%81%AF%E3%81%A9%E3%82%8C%E3%81%A0%E3%81%91%E7%9F%AD%E3%81%8F%E3%81%AA%E3%81%A3%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>2枚目のB70で待ち時間はどれだけ短くなったか</h2>
+<p data-sourcepos="190:1-190:277">GPUの枚数による違いを見るため、ここではQwen4同士で分業させたC1とC2を比較する。どちらの構成でも、分析役に依頼を送ってから結果を受け取るまでの間に別の質問が届いたのは、60問のうち10問であった。</p>
+<table data-sourcepos="192:1-196:50">
+<thead>
+<tr data-sourcepos="192:1-192:54">
+<th data-sourcepos="192:2-192:15">比較項目</th>
+<th style="text-align: right" data-sourcepos="192:17-192:34">C1（B70 1枚）</th>
+<th style="text-align: right" data-sourcepos="192:36-192:53">C2（B70 2枚）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="194:1-194:68">
+<td data-sourcepos="194:2-194:45">別の質問への回答時間の中央値</td>
+<td style="text-align: right" data-sourcepos="194:47-194:56">0.620秒</td>
+<td style="text-align: right" data-sourcepos="194:58-194:67">0.251秒</td>
+</tr>
+<tr data-sourcepos="195:1-195:81">
+<td data-sourcepos="195:2-195:66">分析役が結果を返す前に別の質問に答えた回数</td>
+<td style="text-align: right" data-sourcepos="195:68-195:73">0回</td>
+<td style="text-align: right" data-sourcepos="195:75-195:80">7回</td>
+</tr>
+<tr data-sourcepos="196:1-196:50">
+<td data-sourcepos="196:2-196:33">両方とも時間内に正解</td>
+<td style="text-align: right" data-sourcepos="196:35-196:41">10回</td>
+<td style="text-align: right" data-sourcepos="196:43-196:49">10回</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="198:1-198:183">B70を2枚使ったC2では、10問中7問で以下の順に回答が届いた。図は上から下に時間が進み、矢印の間隔は実際の所要時間を表していない。</p>
+<p data-sourcepos="200:1-200:88"><strong>図2　資料の分析が終わる前に別の質問に答えた例（C2・実測）</strong></p>
+<pre class="mermaid">sequenceDiagram
+ participant U as 利用者（自動送信）
+ participant Q as 応対役のQwen4（1枚目）
+ participant A as 分析役のQwen4（2枚目）
+ U-&gt;&gt;Q: 資料の分析を依頼
+ Q-&gt;&gt;A: 分析を依頼
+ activate A
+ rect rgb(224, 245, 236)
+ U-&gt;&gt;Q: 別の質問
+ Q--&gt;&gt;U: 別の質問に回答
+ end
+ A--&gt;&gt;Q: 答えと資料番号
+ deactivate A
+ Q--&gt;&gt;U: 分析結果を報告</pre>
+
+<p data-sourcepos="219:1-219:155">分析中に質問が届いた10問では、別の質問の待ち時間の中央値が0.620秒（C1）から0.251秒（C2）へと約6割短くなった。</p>
+<p data-sourcepos="221:1-221:374">では、全60問を通してみるとどうだろうか。Qwen4同士で役割分担を変えずにB70を1枚（C1）から2枚（C2）に増やすと、両方の回答がそろうまでの時間は合計236.3秒から231.1秒になった。**60問で短縮できたのは約5.2秒（2.2%）**で、両方に時間内に正解した回数はどちらも56回であった。</p>
+<h2 data-sourcepos="223:1-223:51">
+<span id="gpuの消費電力量はどれだけ違ったか" class="fragment"></span><a href="#gpu%E3%81%AE%E6%B6%88%E8%B2%BB%E9%9B%BB%E5%8A%9B%E9%87%8F%E3%81%AF%E3%81%A9%E3%82%8C%E3%81%A0%E3%81%91%E9%81%95%E3%81%A3%E3%81%9F%E3%81%8B"><i class="fa fa-link"></i></a>GPUの消費電力量はどれだけ違ったか</h2>
+<p data-sourcepos="225:1-225:257">推論強度を<code>high</code>にそろえ、資料の問題（60問分）だけを解かせた場合と、毎回別の質問（60問分）を追加した場合の消費電力量を比較した。右端は、この2つの試験を含む全240回の合計である。</p>
+<table data-sourcepos="227:1-233:62">
+<thead>
+<tr data-sourcepos="227:1-227:96">
+<th data-sourcepos="227:2-227:11">構成ID</th>
+<th data-sourcepos="227:13-227:23">分析役</th>
+<th data-sourcepos="227:25-227:35">応対役</th>
+<th style="text-align: right" data-sourcepos="227:37-227:41">B70</th>
+<th style="text-align: right" data-sourcepos="227:43-227:62">資料分析のみ</th>
+<th style="text-align: right" data-sourcepos="227:64-227:83">追加質問あり</th>
+<th style="text-align: right" data-sourcepos="227:85-227:95">全試験</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="229:1-229:61">
+<td data-sourcepos="229:2-229:5">S1</td>
+<td data-sourcepos="229:7-229:13">Qwen4</td>
+<td data-sourcepos="229:15-229:22">なし</td>
+<td style="text-align: right" data-sourcepos="229:24-229:29">1枚</td>
+<td style="text-align: right" data-sourcepos="229:31-229:39">3.55 Wh</td>
+<td style="text-align: right" data-sourcepos="229:41-229:49">7.51 Wh</td>
+<td style="text-align: right" data-sourcepos="229:51-229:60">19.65 Wh</td>
+</tr>
+<tr data-sourcepos="230:1-230:63">
+<td data-sourcepos="230:2-230:5">S2</td>
+<td data-sourcepos="230:7-230:12">Muse</td>
+<td data-sourcepos="230:14-230:21">なし</td>
+<td style="text-align: right" data-sourcepos="230:23-230:28">1枚</td>
+<td style="text-align: right" data-sourcepos="230:30-230:39">27.79 Wh</td>
+<td style="text-align: right" data-sourcepos="230:41-230:50">39.91 Wh</td>
+<td style="text-align: right" data-sourcepos="230:52-230:62">109.21 Wh</td>
+</tr>
+<tr data-sourcepos="231:1-231:62">
+<td data-sourcepos="231:2-231:5">C1</td>
+<td data-sourcepos="231:7-231:13">Qwen4</td>
+<td data-sourcepos="231:15-231:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="231:23-231:28">1枚</td>
+<td style="text-align: right" data-sourcepos="231:30-231:39">13.95 Wh</td>
+<td style="text-align: right" data-sourcepos="231:41-231:50">15.97 Wh</td>
+<td style="text-align: right" data-sourcepos="231:52-231:61">50.19 Wh</td>
+</tr>
+<tr data-sourcepos="232:1-232:62">
+<td data-sourcepos="232:2-232:5">C2</td>
+<td data-sourcepos="232:7-232:13">Qwen4</td>
+<td data-sourcepos="232:15-232:21">Qwen4</td>
+<td style="text-align: right" data-sourcepos="232:23-232:28">2枚</td>
+<td style="text-align: right" data-sourcepos="232:30-232:39">13.60 Wh</td>
+<td style="text-align: right" data-sourcepos="232:41-232:50">15.47 Wh</td>
+<td style="text-align: right" data-sourcepos="232:52-232:61">49.02 Wh</td>
+</tr>
+<tr data-sourcepos="233:1-233:62">
+<td data-sourcepos="233:2-233:5">C3</td>
+<td data-sourcepos="233:7-233:12">Muse</td>
+<td data-sourcepos="233:14-233:20">Qwen4</td>
+<td style="text-align: right" data-sourcepos="233:22-233:27">2枚</td>
+<td style="text-align: right" data-sourcepos="233:29-233:38">43.82 Wh</td>
+<td style="text-align: right" data-sourcepos="233:40-233:49">43.16 Wh</td>
+<td style="text-align: right" data-sourcepos="233:51-233:61">129.66 Wh</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="235:1-235:335"><strong>資料の分析だけでも、別の質問を追加しても、消費電力量が最も少なかったのはQwen4単体（S1）であった。</strong> 資料の分析だけなら、Qwen4単体（S1）とMuse単体（S2）はどちらも60問中59問に正解したが、Muse単体の消費電力量はQwen4単体の約7.8倍であった。</p>
+<p data-sourcepos="237:1-237:198">一方、Qwen4同士で分業させた場合は、B70を1枚（C1）から2枚（C2）に増やしても、全240回の消費電力量は50.19 Whから49.02 Whとほとんど変わらなかった。</p>
+<div data-sourcepos="239:1-245:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="240:1-240:34">
+<span id="消費電力量の測定範囲" class="fragment"></span><a href="#%E6%B6%88%E8%B2%BB%E9%9B%BB%E5%8A%9B%E9%87%8F%E3%81%AE%E6%B8%AC%E5%AE%9A%E7%AF%84%E5%9B%B2"><i class="fa fa-link"></i></a>消費電力量の測定範囲</h3>
+<p data-sourcepos="242:1-242:374">各試験の前後にB70の積算電力量を読み取り、2枚分の差分を合計した。表の「B70」は推論に使った枚数で、1枚で推論した場合（S1、S2、C1）も、もう1枚の待機中の消費電力量を含む。モデルの起動とウォームアップは除外した。CPUなどを含むPC全体の消費電力量は測定していない。</p>
+<p data-sourcepos="244:1-244:226">全240回には、表の2つの試験に加え、別の質問だけを送る試験60回、条件の訂正・依頼の取り消し・情報不足の試験各12回、同じ問題を繰り返し解かせる試験24回を含む。</p>
+</div>
+</div>
+<h1 data-sourcepos="247:1-247:63">
+<span id="先行研究から考える2体のエージェントの分業" class="fragment"></span><a href="#%E5%85%88%E8%A1%8C%E7%A0%94%E7%A9%B6%E3%81%8B%E3%82%89%E8%80%83%E3%81%88%E3%82%8B2%E4%BD%93%E3%81%AE%E3%82%A8%E3%83%BC%E3%82%B8%E3%82%A7%E3%83%B3%E3%83%88%E3%81%AE%E5%88%86%E6%A5%AD"><i class="fa fa-link"></i></a>先行研究から考える2体のエージェントの分業</h1>
+<p data-sourcepos="249:1-249:326">今回の分業では応対役が分析役の回答を受け取ってから確認に取りかかるが、2体とも資料を読めるようにした上で意見を交わしてもらえば、片方の見落としをもう片方がフォローできる可能性がある。そこで参考になりそうな研究が2つある。</p>
+<h2 data-sourcepos="251:1-251:42">
+<span id="相手が見落とした根拠を補う" class="fragment"></span><a href="#%E7%9B%B8%E6%89%8B%E3%81%8C%E8%A6%8B%E8%90%BD%E3%81%A8%E3%81%97%E3%81%9F%E6%A0%B9%E6%8B%A0%E3%82%92%E8%A3%9C%E3%81%86"><i class="fa fa-link"></i></a>相手が見落とした根拠を補う</h2>
+<p data-sourcepos="253:1-253:228">東京大学・理化学研究所などの研究グループは、<a href="https://arxiv.org/abs/2510.20963" rel="nofollow noopener" target="_blank">複数のLLMによる議論がうまくいかない原因を調べ、ColMADという協調型の討論手法を提案した</a>。</p>
+<p data-sourcepos="255:1-255:261">相手を論破することを目標にすると、議論に勝つために審判を誤解させるような主張をすることがある。かといって、合意を急がせると、正誤の判定に役立つ意見の食い違いまで消えてしまう。</p>
+<p data-sourcepos="257:1-257:482">そこで、議論する2体に、自分の主張が誤っている可能性を点検し、相手が見落とした点を補うよう求める。引用した文言が原文にあるかも照合し、審判役が最終的に判断する。GPT-4の回答に含まれる誤りを検出する実験では、相手と競う方式や合意を目指す方式に比べ、誤りの見逃しを重く評価する指標（F₂スコア）で、3種類の課題の平均値が高くなった。</p>
+<p data-sourcepos="259:1-259:350">先ほどのラベルの例なら、「0枚で間違いないか」と尋ねるよりも、「Sを使えると判断した根拠は、検査記録のどこにあるか」と確認を求める。これなら、出庫枚数の計算が合っていても、計算に含めたロットの選び方が間違っていれば気づける可能性がある。</p>
+<h2 data-sourcepos="261:1-261:66">
+<span id="同じモデルでもペルソナによって結果が変わる" class="fragment"></span><a href="#%E5%90%8C%E3%81%98%E3%83%A2%E3%83%87%E3%83%AB%E3%81%A7%E3%82%82%E3%83%9A%E3%83%AB%E3%82%BD%E3%83%8A%E3%81%AB%E3%82%88%E3%81%A3%E3%81%A6%E7%B5%90%E6%9E%9C%E3%81%8C%E5%A4%89%E3%82%8F%E3%82%8B"><i class="fa fa-link"></i></a>同じモデルでもペルソナによって結果が変わる</h2>
+<p data-sourcepos="263:1-263:456"><a href="https://arxiv.org/abs/2612.11008" rel="nofollow noopener" target="_blank">豊田中央研究所の研究</a>では、同じLLMを使う2体のエージェントに意味が互いにできるだけ離れた英単語を10個挙げさせた。A、B、A、Bの順に相手の回答を見ながら単語を挙げ、最後にBが出した単語を採点する。性格は、外向性や協調性など5つの特性をそれぞれ高いか低いかに分け、システムプロンプトで指定した。</p>
+<p data-sourcepos="265:1-265:370">Gemma 4 26B A4Bを使って32通りずつ、計1,024通りの組み合わせを調べたところ、最後まで残った18組のうち、Aの性格は17通りに分かれた。ところが、<strong>Bは18組中17組で同じ性格だった。</strong> 外向性、誠実性、開放性が高く、情緒が安定していて、協調性が低いという組み合わせである。</p>
+<p data-sourcepos="267:1-267:371">また、Bの協調性を低く設定した方が、直前にAが挙げた単語と意味の似た単語を選ぶ傾向が弱かった。もっとも、この課題では互いに意味の離れた単語を挙げるほど得点が高くなる。資料を読んで正解を一つに絞る今回の問題では、相手が正しければ同じ答えに至る方がよい。</p>
+<hr data-sourcepos="269:1-270:0">
+<p data-sourcepos="271:1-271:422">2つの研究を参照すると、<strong>正しい答えを出すという目的は共有しつつ、相手の判断には安易に同調しないようにできるか</strong>という点に検証の価値がありそうである。今回の処理時間と消費電力量を考えると、同じQwen4を2体用意して性格の設定を変えるだけでも互いの見落としを補えるのかは気になるところである。</p>
+<h1 data-sourcepos="274:1-274:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="276:1-276:392">B70を2枚使い、分析役が資料を読んでいる間に、応対役が別の質問に答えられることを確認した。特にMuseに分析を任せた場合、Qwen4を応対役にすると、別の質問に対する待ち時間は60回の合計で316.8秒から33.1秒に短縮された。ただし、両方の回答がそろうまでには合計で42秒余計に要していた。</p>
+<p data-sourcepos="278:1-278:420">一方、<strong>応対役に分析結果の確認まで任せても、推論強度<code>high</code>で解かせた60問では誤答の訂正には結びつかなかった。</strong> Thinkingを無効にした別の試験では、書式を整えるだけで正解になった例はあったが、検査保留中のロットを使っていないかどうかまで確かめるには、応対役にも検査記録を読ませる必要がある。</p>
+<p data-sourcepos="280:1-280:353">今回のように短い資料を扱うなら、B70を1枚使ってQwen4単体で十分であった。60問中59問に正解し、消費電力量も最も少なかった。別の質問を挟んだ試験でも、60回中45回はその質問を送る前に分析が終わっていた。そもそも応対役の出番があまりなかったのである。</p>
+<hr data-sourcepos="282:1-283:0">
+<p data-sourcepos="284:1-284:242">次回はもう少し難易度の高い問題を用意し、Qwen4同士あるいはQwen4とMuseの組み合わせでダブルチェックによる推論精度の向上が見込めるかをB70実機で検証するのが良さそうである。</p>
+<p data-sourcepos="286:1-286:469">まず2体のエージェントに同じ問題を独立に解かせ、結論とその根拠を突き合わせる。両者の結論や根拠に食い違いがあった場合には、元の資料と照らし合わせながら互いの見落としを指摘させる。また、同じ検証手順の下で、各エージェントに特定の人格を与えた場合と与えなかった場合とで、推論精度にどの程度の差が生じるかも調べてみたい。</p>
+<p data-sourcepos="288:1-288:36"><strong>図3　2体体制での構成例</strong></p>
+<pre class="mermaid">flowchart TB
+ A["同じ質問と資料一式"] --&gt; B["B70 1枚目のQwen4が独立に解く"]
+ A --&gt; C["B70 2枚目のQwen4またはMuseが独立に解く"]
+ B --&gt; D{"結論・数値・根拠を照合"}
+ C --&gt; D
+ D --&gt;|一致| E["回答を確定"]
+ D --&gt;|不一致| F["互いの根拠を原文と照合して再検討"]
+ F --&gt; G{"食い違いは解消したか"}
+ G --&gt;|はい| E
+ G --&gt;|いいえ| H["判断を保留して人間に確認"]
+ classDef readDocs fill:#dcf5eb,stroke:#138365,color:#0a4738
+ class B,C,F readDocs</pre>
+
+<blockquote data-sourcepos="305:1-305:614">
+<p data-sourcepos="305:3-305:614">ところで、ダブルチェックによって誤答が正答に転じることを期待しているわけだが、当然ながらその逆も起こり得る。そこで、誤答を何問訂正できたかだけでなく、正解していたにもかかわらず相手の指摘を受けて不正解に転じた問題の数も集計する。両者が同じ誤答を出したために誤りを検出できなかった場合や、最終的に判断を保留した場合も区別した上で、待ち時間や消費電力量の増加に見合うだけの推論精度の向上が得られるかを検証したい。</p>
+</blockquote>
+
+</div>
+{% endraw %}

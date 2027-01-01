@@ -1,0 +1,240 @@
+---
+layout: "qiita-mirror"
+title: "パン作りとローカルLLMは似ている"
+qiita_id: "c2b53a531b424e8e095a"
+qiita_url: "https://qiita.com/h-nabata/items/c2b53a531b424e8e095a"
+qiita_created: "2026-12-21T00:32:06+09:00"
+qiita_updated: "2026-12-30T00:07:07+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "LLM", "GPU", "ポエム", "ネタ"]
+permalink: "/qiita/c2b53a531b424e8e095a.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:362">現在、OpenAIやAnthropicをはじめとする各社が高性能なAIモデルを提供しており、自宅に高価な計算機を用意してオープンウェイトのモデルを動かすよりも、これらの有料サービスを利用する方が安く済む場合が多い。しかも、大抵の場合はフロンティアモデルの方が賢い。</p>
+<p data-sourcepos="5:1-5:293">それにもかかわらず、世の中には数十万円を投じてPCを組み、環境構築に膨大な時間を費やした挙句、それらよりもパラメータ数の少ないLLMを自宅で動かして喜んでいる人間が一定数存在する。筆者もその一人である。</p>
+<p data-sourcepos="7:1-7:243">ところで、パン作りについても似たようなことが言える。近所のパン屋に行けば専門的な知識や技術を要することなく、比較的安価においしいパンを購入して食べることができる。</p>
+<p data-sourcepos="9:1-9:234">それにもかかわらず、世の中にはわざわざ強力粉やイーストを購入し、数時間を費やして自宅で趣味としてパンを焼いている人間が一定数存在する。筆者もその一人である。</p>
+<h1 data-sourcepos="11:1-11:11">
+<span id="比較表" class="fragment"></span><a href="#%E6%AF%94%E8%BC%83%E8%A1%A8"><i class="fa fa-link"></i></a>比較表</h1>
+<p data-sourcepos="13:1-13:27">少し比較してみる。</p>
+<table data-sourcepos="15:1-53:71">
+<thead>
+<tr data-sourcepos="15:1-15:49">
+<th data-sourcepos="15:2-15:15">比較項目</th>
+<th data-sourcepos="15:17-15:30">パン作り</th>
+<th data-sourcepos="15:32-15:48">ローカルLLM</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="17:1-17:46">
+<td data-sourcepos="17:2-17:12">主原料</td>
+<td data-sourcepos="17:14-17:24">小麦粉</td>
+<td data-sourcepos="17:26-17:45">モデルの重み</td>
+</tr>
+<tr data-sourcepos="18:1-18:61">
+<td data-sourcepos="18:2-18:21">原料の調達先</td>
+<td data-sourcepos="18:23-18:45">近所のスーパー</td>
+<td data-sourcepos="18:47-18:60">Hugging Face</td>
+</tr>
+<tr data-sourcepos="19:1-19:87">
+<td data-sourcepos="19:2-19:9">銘柄</td>
+<td data-sourcepos="19:11-19:57">春よ恋、カメリヤ、イーグルなど</td>
+<td data-sourcepos="19:59-19:86">Qwen、Llama、Gemmaなど</td>
+</tr>
+<tr data-sourcepos="20:1-20:40">
+<td data-sourcepos="20:2-20:18">必要な設備</td>
+<td data-sourcepos="20:20-20:33">オーブン</td>
+<td data-sourcepos="20:35-20:39">GPU</td>
+</tr>
+<tr data-sourcepos="21:1-21:47">
+<td data-sourcepos="21:2-21:18">容量の制約</td>
+<td data-sourcepos="21:20-21:33">庫内容量</td>
+<td data-sourcepos="21:35-21:46">VRAM容量</td>
+</tr>
+<tr data-sourcepos="22:1-22:67">
+<td data-sourcepos="22:2-22:27">手軽に始める方法</td>
+<td data-sourcepos="22:29-22:54">ホームベーカリー</td>
+<td data-sourcepos="22:56-22:66">LM Studio</td>
+</tr>
+<tr data-sourcepos="23:1-23:65">
+<td data-sourcepos="23:2-23:21">お手軽セット</td>
+<td data-sourcepos="23:23-23:42">パンミックス</td>
+<td data-sourcepos="23:44-23:64">量子化済みGGUF</td>
+</tr>
+<tr data-sourcepos="24:1-24:79">
+<td data-sourcepos="24:2-24:27">こだわり始めた人</td>
+<td data-sourcepos="24:29-24:39">手ごね</td>
+<td data-sourcepos="24:41-24:78">自分でモデルを量子化する</td>
+</tr>
+<tr data-sourcepos="25:1-25:100">
+<td data-sourcepos="25:2-25:27">さらにこだわる人</td>
+<td data-sourcepos="25:29-25:57">自家製酵母を起こす</td>
+<td data-sourcepos="25:59-25:99">ファインチューニングを行う</td>
+</tr>
+<tr data-sourcepos="26:1-26:88">
+<td data-sourcepos="26:2-26:27">何かを見失った人</td>
+<td data-sourcepos="26:29-26:51">石窯を自作する</td>
+<td data-sourcepos="26:53-26:87">推論エンジンを自作する</td>
+</tr>
+<tr data-sourcepos="27:1-27:56">
+<td data-sourcepos="27:2-27:27">重要なパラメータ</td>
+<td data-sourcepos="27:29-27:41">Temperature</td>
+<td data-sourcepos="27:43-27:55">Temperature</td>
+</tr>
+<tr data-sourcepos="28:1-28:73">
+<td data-sourcepos="28:2-28:30">温度が高すぎる場合</td>
+<td data-sourcepos="28:32-28:54">イーストが死ぬ</td>
+<td data-sourcepos="28:56-28:72">文章が死ぬ</td>
+</tr>
+<tr data-sourcepos="29:1-29:73">
+<td data-sourcepos="29:2-29:27">容量不足への対処</td>
+<td data-sourcepos="29:29-29:54">生地を小さくする</td>
+<td data-sourcepos="29:56-29:72">量子化する</td>
+</tr>
+<tr data-sourcepos="30:1-30:81">
+<td data-sourcepos="30:2-30:15">並列処理</td>
+<td data-sourcepos="30:17-30:52">オーブンを2台稼働させる</td>
+<td data-sourcepos="30:54-30:80">GPUを2枚稼働させる</td>
+</tr>
+<tr data-sourcepos="31:1-31:85">
+<td data-sourcepos="31:2-31:24">ウォームアップ</td>
+<td data-sourcepos="31:26-31:48">オーブンの予熱</td>
+<td data-sourcepos="31:50-31:84">ベンチマーク前の試運転</td>
+</tr>
+<tr data-sourcepos="32:1-32:55">
+<td data-sourcepos="32:2-32:15">品質評価</td>
+<td data-sourcepos="32:17-32:33">食べてみる</td>
+<td data-sourcepos="32:35-32:54">実行してみる</td>
+</tr>
+<tr data-sourcepos="33:1-33:109">
+<td data-sourcepos="33:2-33:12">再現性</td>
+<td data-sourcepos="33:14-33:60">レシピ通りに作っても再現しない</td>
+<td data-sourcepos="33:62-33:108">README通りに動かしても再現しない</td>
+</tr>
+<tr data-sourcepos="34:1-34:82">
+<td data-sourcepos="34:2-34:21">失敗時の対応</td>
+<td data-sourcepos="34:23-34:48">分量を変えてみる</td>
+<td data-sourcepos="34:50-34:81">分割層数を変えてみる</td>
+</tr>
+<tr data-sourcepos="35:1-35:67">
+<td data-sourcepos="35:2-35:18">失敗の原因</td>
+<td data-sourcepos="35:20-35:42">よく分からない</td>
+<td data-sourcepos="35:44-35:66">よく分からない</td>
+</tr>
+<tr data-sourcepos="36:1-36:51">
+<td data-sourcepos="36:2-36:30">困ったときの相談先</td>
+<td data-sourcepos="36:32-36:40">ChatGPT</td>
+<td data-sourcepos="36:42-36:50">ChatGPT</td>
+</tr>
+<tr data-sourcepos="37:1-37:55">
+<td data-sourcepos="37:2-37:21">初心者の悩み</td>
+<td data-sourcepos="37:23-37:39">膨らまない</td>
+<td data-sourcepos="37:41-37:54">動かない</td>
+</tr>
+<tr data-sourcepos="38:1-38:94">
+<td data-sourcepos="38:2-38:21">中級者の悩み</td>
+<td data-sourcepos="38:23-38:57">思ったほど味が良くない</td>
+<td data-sourcepos="38:59-38:93">思ったほど頭が良くない</td>
+</tr>
+<tr data-sourcepos="39:1-39:68">
+<td data-sourcepos="39:2-39:21">上級者の悩み</td>
+<td data-sourcepos="39:23-39:48">オーブンが小さい</td>
+<td data-sourcepos="39:50-39:67">VRAMが少ない</td>
+</tr>
+<tr data-sourcepos="40:1-40:133">
+<td data-sourcepos="40:2-40:27">趣味が高じた結果</td>
+<td data-sourcepos="40:29-40:75">業務用オーブンの購入を検討する</td>
+<td data-sourcepos="40:77-40:132">データセンター向けGPUの購入を検討する</td>
+</tr>
+<tr data-sourcepos="41:1-41:91">
+<td data-sourcepos="41:2-41:21">導入時の動機</td>
+<td data-sourcepos="41:23-41:54">自分で作った方が安い</td>
+<td data-sourcepos="41:56-41:90">自分で動かした方が安い</td>
+</tr>
+<tr data-sourcepos="42:1-42:89">
+<td data-sourcepos="42:2-42:12">経済性</td>
+<td data-sourcepos="42:14-42:50">材料費だけなら経済的(？)</td>
+<td data-sourcepos="42:52-42:88">電気代だけなら経済的(？)</td>
+</tr>
+<tr data-sourcepos="43:1-43:97">
+<td data-sourcepos="43:2-43:27">経済性の評価方法</td>
+<td data-sourcepos="43:29-43:66">オーブン購入費を除外する</td>
+<td data-sourcepos="43:68-43:96">GPU購入費を除外する</td>
+</tr>
+<tr data-sourcepos="44:1-44:73">
+<td data-sourcepos="44:2-44:30">初期投資の回収期間</td>
+<td data-sourcepos="44:32-44:51">特に考えない</td>
+<td data-sourcepos="44:53-44:72">特に考えない</td>
+</tr>
+<tr data-sourcepos="45:1-45:37">
+<td data-sourcepos="45:2-45:12">電気代</td>
+<td data-sourcepos="45:14-45:24">増える</td>
+<td data-sourcepos="45:26-45:36">増える</td>
+</tr>
+<tr data-sourcepos="46:1-46:43">
+<td data-sourcepos="46:2-46:18">夏場の室温</td>
+<td data-sourcepos="46:20-46:30">上がる</td>
+<td data-sourcepos="46:32-46:42">上がる</td>
+</tr>
+<tr data-sourcepos="47:1-47:76">
+<td data-sourcepos="47:2-47:27">日常生活への影響</td>
+<td data-sourcepos="47:29-47:51">台所が狭くなる</td>
+<td data-sourcepos="47:53-47:75">部屋が狭くなる</td>
+</tr>
+<tr data-sourcepos="48:1-48:121">
+<td data-sourcepos="48:2-48:21">プライバシー</td>
+<td data-sourcepos="48:23-48:66">パン屋に購入履歴を知られない</td>
+<td data-sourcepos="48:68-48:120">プロバイダーに入力内容を知られない</td>
+</tr>
+<tr data-sourcepos="49:1-49:97">
+<td data-sourcepos="49:2-49:21">最適化の対象</td>
+<td data-sourcepos="49:23-49:54">配合、温度、時間など</td>
+<td data-sourcepos="49:56-49:96">量子化、温度、推論速度など</td>
+</tr>
+<tr data-sourcepos="50:1-50:46">
+<td data-sourcepos="50:2-50:27">最適化の終了条件</td>
+<td data-sourcepos="50:29-50:36">不明</td>
+<td data-sourcepos="50:38-50:45">不明</td>
+</tr>
+<tr data-sourcepos="51:1-51:63">
+<td data-sourcepos="51:2-51:18">当初の目的</td>
+<td data-sourcepos="51:20-51:39">パンを食べる</td>
+<td data-sourcepos="51:41-51:62">AIに仕事させる</td>
+</tr>
+<tr data-sourcepos="52:1-52:54">
+<td data-sourcepos="52:2-52:18">現在の目的</td>
+<td data-sourcepos="52:20-52:36">パンを作る</td>
+<td data-sourcepos="52:38-52:53">AIを動かす</td>
+</tr>
+<tr data-sourcepos="53:1-53:71">
+<td data-sourcepos="53:2-53:30">手っ取り早い解決策</td>
+<td data-sourcepos="53:32-53:51">パン屋に行く</td>
+<td data-sourcepos="53:53-53:70">ChatGPTを開く</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="55:1-55:96">一部こじつけを含むようにも思われるが、割と似ているかもしれない。</p>
+<h1 data-sourcepos="57:1-57:14">
+<span id="コメント" class="fragment"></span><a href="#%E3%82%B3%E3%83%A1%E3%83%B3%E3%83%88"><i class="fa fa-link"></i></a>コメント</h1>
+<p data-sourcepos="59:1-59:200">ローカルで動かせるオープンウェイトモデルはこの1年でかなり性能が上がった。2027年は<strong>AIに仕事させる</strong>ことを目標にキャッチアップを続けたい。</p>
+<hr data-sourcepos="61:1-63:0">
+<div data-sourcepos="64:1-78:3" class="note warn">
+<span class="fa fa-fw fa-exclamation-circle"></span><div>
+<h2 data-sourcepos="66:1-66:6">
+<span id="注" class="fragment"></span><a href="#%E6%B3%A8"><i class="fa fa-link"></i></a>注</h2>
+<p data-sourcepos="68:1-68:87">本稿は技術的な厳密性を欠くネタ記事である点はお含みおきを。</p>
+<p data-sourcepos="70:1-70:273">「パン作り」は「料理」に置き換えても概ね成立するが、筆者にとって料理は生活の一部でありパン作りは趣味なので後者を比較対象とした。どうでも良いが、筆者はホームベーカリーを利用している。</p>
+<blockquote data-sourcepos="72:1-72:188">
+<p data-sourcepos="72:3-72:188">なお、再現性が取れない問題についてはレシピのせいではなく料理をする側の不手際であることが多い。ローカルLLMもそうかもしれない。</p>
+</blockquote>
+<p data-sourcepos="74:1-74:273">また、フロンティアモデルがあらゆる用途でオープンウェイトのモデルを上回るとは限らない。そもそも、パン作りもローカルLLMも自分好みに調整できる「カスタマイズ性」という共通した魅力がある。</p>
+<p data-sourcepos="76:1-76:404">「<em>怪物と戦う者は、その過程で自らが怪物とならないよう気をつけよ。深淵を覗く時、深淵もまたこちらを覗いている</em>」というのはフリードリヒ･ニーチェの言葉であるが、「地元」の人々（＝ローカルLLM愛好家）はどうも自ら深淵に突進していってしまう傾向があるように思われる。自戒したい。</p>
+</div>
+</div>
+
+</div>
+{% endraw %}

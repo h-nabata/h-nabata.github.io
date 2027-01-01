@@ -1,0 +1,312 @@
+# はじめに
+
+32 GBのArc Pro B70を2枚搭載したUbuntu機で、昨日公開された[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)のQ6_KとQ4_K_Mの動作テストを実施した。
+
+::: note info
+### 記事の要点
+Vulkan版では両モデルでテキスト生成できた。SYCL版はIntelのoneDNNを用意してから公式配布バイナリを起動できた。IntelLLVMでソースからビルドしたバイナリも起動し、どちらでもB70を2枚認識できた。
+:::
+
+# 検証環境と準備
+
+| 項目 | 検証に使った環境 |
+|---|---|
+| OS・カーネル | Ubuntu 26.04.1 LTS x86-64、`7.0.0-44-generic` |
+| 推論に使ったGPU | Intel Arc Pro B70 32 GB × 2 |
+| Vulkanドライバー | Mesa `26.0.8-1ubuntu0.3` |
+| Intel GPUランタイム | `intel-gpu-compute 26.31.39395.13-3~26.04` |
+| llama.cpp | `b12977`（バージョン表示は `1.1.1-dev`）、コミット `1579b02545274244eb159d204218d8dfab37baf0` |
+
+Ubuntu 26.04.1に必要なパッケージを追加し、新しい作業ディレクトリにソースを取得する手順を以下に示す。
+
+> 以降のコマンドは `~/qwen4-b70` で実行する。 [llama.cpp b12977](https://github.com/ggml-org/llama.cpp/releases/tag/b12977)
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build pkg-config libssl-dev \
+  git curl ca-certificates gnupg pciutils jq
+
+mkdir -p "$HOME/qwen4-b70"
+cd "$HOME/qwen4-b70"
+git clone --branch b12977 --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
+git -C llama.cpp rev-parse HEAD
+uname -r
+lspci -nn | grep -Ei 'vga|3d controller|display controller'
+ls -l /dev/dri/renderD*
+```
+
+GPUがPCIデバイスとして表示され、`/dev/dri/renderD*` が作られていることを確認する。
+
+> デバイスの所有グループが `render` で、実行ユーザーにアクセス権がない場合は `sudo usermod -aG render "$USER"` を実行し、ログインし直す。 
+> （参考：[IntelのGPUアクセス権の説明](https://dgpu-docs.intel.com/installation-guides/installing-omix.html#gpu-access-permissions)）
+
+## Vulkan版のビルド
+
+Intel GPU用のMesaドライバーと、Vulkan版のビルドに必要なヘッダー、シェーダーコンパイラーを入れる。CMakeが生成物を `build-vulkan` に置くよう指定し、`llama-server` をビルドする。 [llama.cppのVulkanビルド手順](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/build.md#vulkan)
+
+
+```bash
+sudo apt install -y mesa-vulkan-drivers vulkan-tools libvulkan-dev glslc spirv-headers
+dpkg-query -W mesa-vulkan-drivers libvulkan1
+vulkaninfo --summary
+
+cmake -S llama.cpp -B build-vulkan -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_VULKAN=ON \
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+cmake --build build-vulkan --target llama-server --parallel 6
+./build-vulkan/bin/llama-server --version
+./build-vulkan/bin/llama-server --list-devices
+```
+
+### 実測に使った公式配布バイナリ
+
+Q6_KとQ4_K_Mの生成試験には、同じ `b12977` の公式Vulkanバイナリを使った。配布ファイルを取得し、SHA-256を照合してから展開する。 [公式リリース](https://github.com/ggml-org/llama.cpp/releases/tag/b12977)
+
+```bash
+asset=llama-b12977-bin-ubuntu-vulkan-x64.tar.gz
+curl -fL -o "$asset" "https://github.com/ggml-org/llama.cpp/releases/download/b12977/$asset" &&
+  printf '%s  %s\n' 0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a "$asset" |
+  sha256sum -c - &&
+  mkdir -p runtime/vulkan &&
+  tar -xzf "$asset" -C runtime/vulkan --strip-components=1
+./runtime/vulkan/llama-server --version
+./runtime/vulkan/llama-server --list-devices
+```
+
+検証機では `Intel(R) Graphics (BMG G31)` と表示された2枚がB70だった。手元のラベルは `vulkaninfo --summary` と `--list-devices` の表示を照合して確認する。Vulkanで生成を試す場合は「GGUFの取得とサーバーの起動」に進む。
+
+| GPU | PCIアドレス | Vulkan | SYCL |
+|---|---|---|---|
+| Arc Pro B70 | `0000:03:00.0` | `Vulkan1` | `SYCL0` |
+| Arc Pro B70 | `0000:0c:00.0` | `Vulkan2` | `SYCL1` |
+| RTX 3060 Ti | `0000:06:00.0` | `Vulkan0` | |
+
+## SYCL版のビルド
+
+### Intel GPUランタイムとoneAPIの導入
+
+SYCLのビルドと実行にはIntel GPUランタイムとoneAPIを使う。まずIntel OMIXのリポジトリを登録する。下の `resolute` はUbuntu 26.04のコードネームで、`0.4.0` は検証機で使ったOMIXのバージョンだ。`intel-gpu-compute` を入れると、Level ZeroのGPUドライバーと開発用ヘッダー、`xpu-smi` も入る。 [Intel OMIXの導入手順](https://dgpu-docs.intel.com/installation-guides/installing-omix.html)
+
+```bash
+curl -fsSL https://repositories.intel.com/gpu/intel-graphics.key |
+  gpg --dearmor |
+  sudo tee /usr/share/keyrings/intel-graphics.gpg >/dev/null
+printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/intel-graphics.gpg] https://repositories.intel.com/gpu/ubuntu resolute/intel-omix/0.4.0 unified' |
+  sudo tee /etc/apt/sources.list.d/intel-omix.list >/dev/null
+sudo apt update
+sudo apt install -y intel-gpu-compute
+dpkg-query -W intel-gpu-compute
+xpu-smi discovery
+pkg-config --modversion level-zero
+```
+
+次にIntel oneAPIのリポジトリから、コンパイラー、oneMKL、oneDNNの開発用パッケージを入れる。oneDNN本体には実行時に使う `libdnnl.so.3` が入る。開発用パッケージにはビルドで使うヘッダーと `dnnl-config.cmake` が入る。
+
+> （参考）
+> - [Intel oneAPIのAPT導入手順](https://www.intel.com/content/www/us/en/docs/oneapi-toolkit/installation-guide-linux/latest/install-oneapi-toolkit-with-apt.html) 
+> - [Intel oneDNNの入手手順](https://www.intel.com/content/www/us/en/developer/tools/oneapi/onednn-download.html)
+
+```bash
+curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB |
+  gpg --dearmor |
+  sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg >/dev/null
+printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main' |
+  sudo tee /etc/apt/sources.list.d/oneapi.list >/dev/null
+sudo apt update
+sudo apt install -y intel-oneapi-compiler-dpcpp-cpp-2026.2 \
+  intel-oneapi-mkl-sycl-devel-2026.2 intel-oneapi-dnnl-devel-2026.1
+dpkg-query -W intel-oneapi-dpcpp-cpp-2026.2 \
+  intel-oneapi-mkl-sycl-devel-2026.2 intel-oneapi-dnnl-devel-2026.1
+```
+
+検証機では検証用ディレクトリに `dpkg-deb -x` でパッケージを展開した。使用したバージョンはIntelLLVMとoneMKLが2026.2.0系、oneDNN本体と開発用パッケージが `2026.1.0-617`。上のAPTコマンドでは各パッケージの2026.2系または2026.1系が入る。
+
+### CMakeでoneDNNを指定
+
+`setvars.sh` を読み込むと、そのシェルでoneAPIのコンパイラーやライブラリを使える。`DNNL_DIR` には `dnnl-config.cmake` があるディレクトリを指定する。ビルド後に `ldd` で共有ライブラリの読み込み先を確認する。必要に応じてggml-org公式の [llama.cppのSYCLビルド手順](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/backend/SYCL.md) も参照する。
+
+```bash
+source /opt/intel/oneapi/setvars.sh
+export ONEAPI_DEVICE_SELECTOR=level_zero:gpu
+icpx --version
+dnnl_dir=/opt/intel/oneapi/dnnl/2026.1/lib/cmake/dnnl
+
+cmake -S llama.cpp -B build-sycl -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx \
+  -DGGML_NATIVE=OFF -DGGML_SYCL=ON -DGGML_SYCL_DNN=ON -DGGML_SYCL_F16=OFF \
+  -DDNNL_DIR="$dnnl_dir" -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+cmake --build build-sycl --target llama-server --parallel 6
+ldd ./build-sycl/bin/libggml-sycl.so | grep -E 'libdnnl|libsycl|not found'
+./build-sycl/bin/llama-server --version
+./build-sycl/bin/llama-server --list-devices
+```
+
+検証機ではIntelLLVMでビルドしたSYCL版が `libdnnl.so.3` と `libsycl.so.9` を読み込み、B70を2枚認識した。
+
+::: note warn
+### SYCLで発生した2つのエラー
+
+#### ① 公式配布版の起動時にoneDNNが見つからない
+
+最初に公式のUbuntu x64向けSYCL FP32バイナリを試した。`--version` と `--list-devices` はどちらも `libdnnl.so.3: cannot open shared object file` で終了した。Ubuntuの `libdnnl-sycl3` に入っていたのは `libdnnl-sycl.so.3` で、依存先は `libsycl.so.8` だった。公式配布版は `libdnnl.so.3` と `libsycl.so.9` を要求する。上の手順で使ったIntelのパッケージをそろえたところ、公式配布版が起動し、B70を2枚認識した。
+
+公式バイナリのビルドに使ったライブラリとそのバージョンは `.github/workflows/release.yml` で確認できる。`b12977` のUbuntu 24.04向けSYCLバイナリのビルドには、Intel oneAPI Deep Learning Essentials `2026.2.0.640` と単体のIntel oneDNN `2026.1.0.625` が使われていた。以前WSL2でXeStrataを試したときに使ったoneAPIは `2026.1.1` だった。
+
+> （参考）
+> - [llama.cppのSYCL配布版の説明](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/backend/SYCL.md#ubuntu-2404)
+> - [b12977のリリース設定](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/.github/workflows/release.yml#L1433-L1460)
+> - [XeStrataの検証記事](https://qiita.com/h-nabata/items/2446e016df04e8349982)
+
+#### ② Clangでビルドした版のBF16エラー
+
+同じソースを手元のDPC++（Clang 23.1.1）とoneMKLでビルドする方法も試した。このビルドではoneDNNを無効にした。B70を2枚認識し、Qwen3.8-27Bは生成まで進んだ。Qwen4のQ6_Kも全41層をGPUに配置できたが、その直後のウォームアップで `convert.cpp:793: fatal error: unsupport data type=bf16` が出て、サーバーは2回とも異常終了した。
+
+Q6_KのGGUFにはBF16テンソルが213個含まれていた。`b12977` がSYCL版にBF16の変換処理を組み込むには、BF16ヘッダーと `__INTEL_LLVM_COMPILER` マクロが必要である。手元のClangにはヘッダーがあったが、マクロが未定義だったため、BF16の変換処理が組み込まれていなかった。
+
+> （ビルド手順に関する情報）
+> - [GGUFの量子化メモ](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF-old/blob/139730111990ae9f6dee8c4660d15a3b7a127c95/README.md) 
+> - [BF16を有効にする条件](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/ggml/src/ggml-sycl/common.hpp#L37)
+> - [BF16の変換処理](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/ggml/src/ggml-sycl/convert.cpp#L781)
+
+そこで、上のリンク先で示されている手順に従い、CMakeでIntel oneAPI 2026.2.0の `icx` と `icpx` を指定して、新しいビルドディレクトリでSYCL版をビルドし直した。`icpx` ではBF16ヘッダーとマクロの両方を確認できた。
+
+再ビルドした `llama-server` は `libdnnl.so.3` と `libsycl.so.9` を読み込み、B70を2枚認識した。公式配布バイナリと再ビルドしたバイナリの両方で、BF16からFP16・FP32への変換関数を取得できることも確認した。
+
+* * *
+
+`--list-devices`、重みの配置、ウォームアップ、テキスト生成の順に確認すると、共有ライブラリの読み込みと、モデルの推論処理のどちらで止まったかを切り分けやすい。
+
+:::
+
+# GGUFの取得とサーバーの起動
+
+## モデルのダウンロード
+
+使用したGGUFは配布元の保存リポジトリにある。Q4_K_Mは36.01 GB、Q6_Kは51.01 GB。下のコードは両方を取得する例で、片方だけ使う場合は必要な `download_gguf` の行を実行する。途中で転送が止まったら、同じコマンドを再実行すると `.part` から再開する。
+
+```bash
+mkdir -p models
+repo=https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF-old
+rev=139730111990ae9f6dee8c4660d15a3b7a127c95
+
+download_gguf() {
+  local name=$1 digest=$2
+  if [ -f "models/$name" ]; then
+    printf '%s  %s\n' "$digest" "models/$name" | sha256sum -c -
+    return
+  fi
+  curl -fL --continue-at - --output "models/$name.part" \
+    "$repo/resolve/$rev/$name?download=true&run=$(date +%s)" &&
+    printf '%s  %s\n' "$digest" "models/$name.part" | sha256sum -c - &&
+    mv "models/$name.part" "models/$name"
+}
+
+download_gguf Qwen4-35B-A3B-Q4_K_M.gguf 064e8f1ca0dd253ca8e6ee0120824aec43c005163654e69f7f770bf640197dea
+download_gguf Qwen4-35B-A3B-Q6_K.gguf 6c23a97a50f2b56600118e494c5c9737aeb34f60212c33c5cc85ce2b52b63888
+```
+
+
+## 起動・生成の確認
+
+> ここで示している起動引数は公式VulkanバイナリでQ6_Kを試したときのものである。今回、Q4_K_Mのパイロット試験でもモデル名とポートを変えて同じ構成を使った。
+
+Vulkan版をソースからビルドした場合は `server=./build-vulkan/bin/llama-server` に変更する。`devices` には先ほど確認したB70のラベルを2つ指定する。SYCL版を試す場合は `setvars.sh` を読み込んだシェルで、`server=./build-sycl/bin/llama-server` と `devices=SYCL0,SYCL1` を指定する。
+
+`--split-mode layer --tensor-split 1,1` で2枚に層を分ける。コンテキストは32,768トークン、並列数は1、KVキャッシュはF16とした。埋め込み表はメモリーマップを使って必要な部分を遅延読み込みし、MTPとプロンプトキャッシュは無効にした。
+
+```bash
+server=./runtime/vulkan/llama-server
+devices=Vulkan1,Vulkan2
+quant=Q6_K           # Q4_K_Mを使う場合はここを変更
+port=50917
+
+ss -ltn "sport = :$port"
+```
+
+ポートを使用中のプロセスがなければ、同じ端末でサーバーを起動する。`127.0.0.1` を指定して接続元をローカルに限る。
+
+```bash
+"$server" \
+  -m "models/Qwen4-35B-A3B-$quant.gguf" --alias "$quant" \
+  --host 127.0.0.1 --port "$port" \
+  --device "$devices" --split-mode layer --tensor-split 1,1 \
+  --n-gpu-layers all --fit off --ctx-size 32768 --parallel 1 \
+  --cache-type-k f16 --cache-type-v f16 --load-mode mmap --lazy-mode on \
+  --no-mmproj --spec-type none --no-cache-prompt --cache-ram 0 \
+  --no-cache-idle-slots --no-context-shift --jinja --reasoning-format deepseek \
+  --verbosity 4 --cors-origins http://127.0.0.1 2>&1 | tee "llama-$quant.log"
+```
+
+別の端末で `/health` が `{"status":"ok"}` を返すことを確認する。続いて短い質問を送り、`.choices[0].message.content` に生成結果が入ることを確かめる。`port` と `quant` はサーバーに指定した値に合わせる。
+
+```bash
+cd "$HOME/qwen4-b70"
+port=50917
+quant=Q6_K
+curl -fsS "http://127.0.0.1:$port/health"
+
+jq -n --arg model "$quant" '{
+  model: $model,
+  messages: [{role: "user", content: "リーマン予想を解いてください。"}],
+  reasoning_effort: "none",
+  max_tokens: 128
+}' |
+  curl -fsS "http://127.0.0.1:$port/v1/chat/completions" --json @- |
+  jq -er '.choices[0].message.content | select(type == "string" and length > 0)'
+
+grep -E 'using device|lazy read enabled|offloaded|model buffer size|KV buffer size|compute buffer size|n_ctx_slot' \
+  "llama-$quant.log"
+```
+
+# GPUへの配置
+
+> 以下はVulkan版ビルドの llama.cpp での検証結果である。
+
+両方のGGUFで全41層を2枚のGPUに配置できた。起動ログで `n_ctx_slot = 32768` とF16のK/Vキャッシュを確認した。配分は以下の通り。少し雑だが今回は1:1の分割比でのみテストしている。
+
+> `--tensor-split 1,1` で分けているのはモデルの層で、engramなどが分割されているわけではない。
+
+| 量子化 | B70 1枚目のモデルバッファー | B70 2枚目のモデルバッファー | mmapで遅延読み込みした埋め込み表 |
+|---|---:|---:|---:|
+| Q6_K | 14,226 MiB | 13,260 MiB | 20,752 MiB |
+| Q4_K_M | 10,587 MiB | 10,041 MiB | 13,428 MiB |
+
+各GPUではモデルバッファーに加え、KV関連のバッファーを計400 MiB（通常320 MiB、インデクサー80 MiB）使った。再帰状態や演算用のバッファーもあるため、VRAMのピーク使用量は推論中に測る。Q6_KとQ4_K_Mでそれぞれ2問を試し、APIから推論テキストと最終回答を個別に取得できた。
+
+# 実測速度（Vulkan）
+
+HARDのパイロット2問を、どちらの量子化でもB70×2、`layer` 分割 `1,1`、コンテキスト32,768、F16のKVキャッシュ、並列1で実行した。表は各条件1回の実測値。GPUの配分を調整する前の結果である。
+
+| 問題 | 量子化 | 入力トークン | 生成トークン | Prefill（tok/s） | Decode（tok/s） | 最初の出力まで（秒） | 完了まで（秒） |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `LP-LOG-P01` | Q6_K | 268 | 1,365 | 124.27 | 15.79 | 2.16 | 88.55 |
+| `LP-LOG-P01` | Q4_K_M | 268 | 1,252 | 297.96 | 28.48 | 0.91 | 44.83 |
+| `SP-CHE-P05` | Q6_K | 1,013 | 4,761 | 802.65 | 11.55 | 1.27 | 413.39 |
+| `SP-CHE-P05` | Q4_K_M | 1,013 | 6,942 | 880.12 | 21.33 | 1.15 | 326.61 |
+
+Prefill速度は入力トークンの処理速度、decode速度は出力トークンの生成速度で、いずれもサーバーの報告値を使った。最初の出力までの時間と完了までの時間はクライアント側で測った。最初の出力には推論テキストも含む。
+
+サーバーの起動から `/health` が `ok` を返すまでにかかった時間はQ6_Kが9.76秒、Q4_K_Mが6.04秒だった。
+
+同じ問題タスクで比べるとQ4_K_Mのdecode速度はQ6_Kの約1.8倍だった。生成トークン数は量子化によって異なるため、完了までの時間には生成量の差も含まれる。
+
+> 固定入力と固定出力長による速度比較、および調整後のSYCLとVulkanの比較は現在測定待ちなので後日追記予定。
+
+# まとめ
+
+Arc Pro B70を2枚使い、VulkanでQwen4-35B-A3BのQ6_KとQ4_K_Mの両方を動かすことができた。パイロット問題による動作試験ではQ4_K_Mのデコード速度はQ6_Kの約1.8倍と計測された。SYCL版はIntel oneAPIでビルドし直し、B70を2枚認識してBF16の変換関数を取得できることを確認した。SYCL版でのQwen4の生成は引き続き検証する予定である。
+
+今回、ClangでビルドしたSYCL版が全41層をGPUに配置できた直後に、ウォームアップで止まるエラーに遭遇した。GPUの認識や重みの配置を確認した上で、短い入力で実際にテキストを生成するところまで試すことが大切である。
+
+現在、[オリジナル難問題集](https://qiita.com/h-nabata/items/8ba25944017b64207792)で推論性能をチェック中なので、結果がまとまり次第報告する。
+
+<!-- 原稿の照合に使った評価ディレクトリ内の記録
+logs/runtime/sycl-version.log
+logs/build-sycl.log
+logs/sycl-onednn/local-build.log、local-ldd.log、local-devices.log、official-devices.log
+runtime/sycl-onednn/downloads/manifest.tsv
+logs/pilot/sycl-build/Q6_K/2gpu/20261205-045217-681154/server.log
+logs/pilot/vulkan/Q6_K/2gpu/20261205-045234-158403/start.json および server.log
+logs/pilot/vulkan/Q4_K_M/2gpu/20261205-100256-674361/start.json および server.log
+results/pilot/vulkan/Q6_K と Q4_K_M の LP-LOG-P01.json、SP-CHE-P05.json
+-->

@@ -318,5 +318,70 @@
     "title": "高分子鎖の形と大きさ",
     "description": "※本稿は「基礎高分子科学 第2版」の内容をフォローするノートである。 主鎖原子を端から\\(0,\\ 1,\\ \\cdots ,\\ N\\)と番号付けし、\\(i-1\\)番目と\\(i\\)番目の主鎖原子を繋ぐ結合ベクトルを\\(\\boldsymbol{l}_i\\)とすると、両端間距離ベクトル\\(\\boldsymbol{R}\\)は と表せる。平均二乗両端距離は次の式で表せる",
     "image": "/top.png"
+  },
+  "/qiita/dd0407ca603dc8c3b6d5.html": {
+    "title": "【ローカルLLM】エージェント2体の相互監査で回答精度の向上を狙う（Qwen4 × Muse Glimmer）",
+    "description": "前回の記事 では、2体のローカルLLMに資料の分析と利用者への応対を分担させる運用を検証した。では、同じ資料を2体に渡して別々に解かせてみて、答えが食い違ったときはお互いの回答を原文と照らし合わせる（これを本稿では 相互監査 と呼ぶ）という操作を挟むと回答の正解率は上がるだろうか？ 今回は長い業務資料を読んで答える問題を180問用意し、 Qwen4-35B-",
+    "image": "/assets/qiita/images/1814c0855642fe0db5a78f95.png"
+  },
+  "/qiita/c5bef6ad362d3eff431b.html": {
+    "title": "【ローカルLLM】エージェント2体を窓口役と分析役に分けて運用する（Qwen4 × Muse Glimmer）",
+    "description": "先日、Intel Arc Pro B70を2枚使ってQwen4の生成速度を測定した。この記事の中で、2枚のGPUにそれぞれLLMを載せて、一方を作業担当、もう一方をその出力の監査担当とすれば成果物の質的向上が見込めるのではないかと述べた。 そこで今回は2体のエージェントを分析役と応対役に分けて2枚のGPUに1体ずつ常駐させた。ここでは 分析役が作業している間",
+    "image": "/top.png"
+  },
+  "/qiita/c681ffd1d1b657ffe6fc.html": {
+    "title": "【ローカルLLM】NemoChonkにDeepSeekの記憶を移植する―「NemoSand」の推論性能検証（NemoChonk-Nano-95B-A7B-Preview、Arc Pro B70×2）",
+    "description": "前回の記事 ではIntel Arc Pro B70（32 GB）を2枚使って Mistral 5 Nano Preview （NemoChonk-Nano-95B-A7B-Preview）を動かした。ここでは推論エンジンの B-Line で生成を高速化し、コーディングエージェントの Pi に計算化学のログの集計やPythonコードの修正をさせてみた。 手元の",
+    "image": "/assets/qiita/images/fa099ac736b12abf509f8859.png"
+  },
+  "/qiita/030e61934c1c89c5b83f.html": {
+    "title": "【ローカルLLM】Mistral 5 Nano Preview＋NemoSandの動作検証（B-Line、Arc Pro B70）",
+    "description": "Intel Arc Pro B70（32 GB）を2枚搭載したUbuntu機で、Mistral 5 Nano Preview（NemoChonk 95B-A7B）を動かした。その結果、推論エンジンB-Lineでは公式が公表している生成速度と同水準である 170 tok/sの生成速度を達成した。 テスト用のPythonスクリプトの修正タスクにかかった時間は、1",
+    "image": "/top.png"
+  },
+  "/qiita/c2b53a531b424e8e095a.html": {
+    "title": "パン作りとローカルLLMは似ている",
+    "description": "現在、OpenAIやAnthropicをはじめとする各社が高性能なAIモデルを提供しており、自宅に高価な計算機を用意してオープンウェイトのモデルを動かすよりも、これらの有料サービスを利用する方が安く済む場合が多い。しかも、大抵の場合はフロンティアモデルの方が賢い。 それにもかかわらず、世の中には数十万円を投じてPCを組み、環境構築に膨大な時間を費やした挙句、",
+    "image": "/top.png"
+  },
+  "/qiita/c83ea2a973df647f3844.html": {
+    "title": "【ローカルLLM】Intel系GPUでQwen4を600 tok/s超の生成速度で動かす（B-Line＋DFlash2、Intel Arc Pro B70×2）",
+    "description": "前回はIntel Arc Pro B70でQwen4-35B-A3Bの推論エンジンを比較した。日本語の要約で最も高速であった B-Line では、投機的デコードを使用せずに B70 1枚で143.2 tok/s、2枚で179.2 tok/s 出ていた。 ところで、 B-Lineの開発元が公開しているベンチマーク結果 を見ると、同じB70で数百tok/s出てい",
+    "image": "/top.png"
+  },
+  "/qiita/906ac25b0dfc8c048ae5.html": {
+    "title": "【ローカルLLM】Qwen4-35B-A3Bで推論エンジンを比較する（Arc Pro B70×2枚）",
+    "description": "前回の記事 ではllama.cppでQwen4-35B-A3Bを動作させ、筆者の用途ではIntel Arc Pro B70は1枚で十分と書いた。n-gramの埋め込み表をCPU側に置いてもデコード速度に大きな影響がなかったためである。とはいえ、折角 B70を2枚搭載したPCを組んでいる ので、llama.cpp以外の推論エンジンの傾向も気になるところである。",
+    "image": "/top.png"
+  },
+  "/qiita/93c50948d729733a7942.html": {
+    "title": "【ローカルLLM】Qwen4-35B-A3BとQwen3.8-27Bの推論性能比較（Intel系GPU）",
+    "description": "ようやくQwen4ファミリーがオープンになった。Qwen4-35B-A3BはMoEモデルであり、高速化・軽量化の工夫が施されている。小さめのVRAMのGPUでも動くのが有難い。というわけで早速、推論性能テストを実施してみる。 以前、Qwen3.8-27BとLLM-jp-4-33B-thinking（LLM-jp-4.1も）を、8分野64問の難問セット（以下、",
+    "image": "/assets/qiita/images/6289b3b3708c124e2c017604.png"
+  },
+  "/qiita/5c3800bc7af93a5c52cf.html": {
+    "title": "【ローカルLLM】Qwen4-35B-A3Bを2枚のArc Pro B70で動かす（Ubuntu、llama.cpp）",
+    "description": "32 GBのArc Pro B70を2枚搭載したUbuntu機で、昨日公開された Qwen4-35B-A3B のQ6_KとQ4_K_Mの動作テストを実施した。 Vulkan版では両モデルでテキスト生成できた。SYCL版はIntelのoneDNNを用意してから公式配布バイナリを起動できた。IntelLLVMでソースからビルドしたバイナリも起動し、どちらでもB7",
+    "image": "/top.png"
+  },
+  "/qiita/563f5f5a677901abfb48.html": {
+    "title": "焼きなまし法による正方形のパッキング",
+    "description": "Kaggleの「 Squares in Squares 」を題材に、11枚の正方形をどこまで小さな正方形に詰められるか試してみます。 一辺の長さが1の正方形を「単位正方形」と呼びます。$n$枚の単位正方形を自由に動かしたり回したりして、互いに重ならないように正方形の外枠に収めます。辺や頂点で接しても構いません。求めたいのは、この外枠の一辺$s$の最小値です。",
+    "image": "/assets/qiita/images/d29917b421183b84e8f681e1.png"
+  },
+  "/qiita/73bb0e04e811027736b1.html": {
+    "title": "デュアルブート機のUbuntuの遠隔操作とOS切り替え（Chrome Remote Desktop＋UEFI BootNext）",
+    "description": "UbuntuとWindowsをデュアルブートしたPCを外出先から操作するため、Ubuntu 26.04.1 LTSにChromeリモートデスクトップを導入した。 リモートデスクトップの手段は他にも存在するが、別の複数のPCもChromeリモートデスクトップを使っており、接続先を一元管理できることが採用した理由である。 検証結果 ：Ubuntu/Windows",
+    "image": "/assets/qiita/images/1302ed12c36c364c7717b129.png"
+  },
+  "/qiita/f671632271712865b817.html": {
+    "title": "【機械学習ポテンシャル】NitroモードでUMAの計算を高速化する",
+    "description": "本稿では、UMAの計算を高速化するNitroモードの動作検証・速度検証を行った（実際にはfairchem-coreのバージョンを最新版に更新しただけで、Nitroモードは現在デフォルト設定となっている）。 結論として、NitroモードによってUMAの推論速度は約1.7倍ほど高速化した 。ただしこの値は計算対象によって前後する可能性がある。 fairchem-",
+    "image": "/assets/qiita/images/bb8e92762888cdc0a39b2735.png"
+  },
+  "/qiita/528ded59b4583714af0d.html": {
+    "title": "【ローカルLLM】国産LLM「PLaMo 3 Translate」で英日翻訳と古文の現代語訳を試す（Ubuntu＋Intel Arc Pro B70）",
+    "description": "Preferred Networks（PFN） は2026年11月5日、翻訳特化モデル PLaMo 3 Translateの重みを公開 した。公開モデルは0.8B、2B、8B、31Bの4種類で、BF16、量子化モデル、GGUFなど複数の形式がある。モデルは日本語と英語を中心に 53言語間の翻訳 に対応し、参考文脈、用語集、文体などの指定が可能である。 …など",
+    "image": "/assets/qiita/images/ccb9608f5b342571f462b1da.png"
   }
 }

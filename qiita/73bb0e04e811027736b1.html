@@ -1,0 +1,310 @@
+---
+layout: "qiita-mirror"
+title: "デュアルブート機のUbuntuの遠隔操作とOS切り替え（Chrome Remote Desktop＋UEFI BootNext）"
+qiita_id: "73bb0e04e811027736b1"
+qiita_url: "https://qiita.com/h-nabata/items/73bb0e04e811027736b1"
+qiita_created: "2026-11-21T17:26:48+09:00"
+qiita_updated: "2026-11-25T00:09:15+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "計算環境・Linux"
+mirror_tags: ["Ubuntu", "ChromeRemoteDesktop", "Xfce", "デュアルブート", "UEFI"]
+permalink: "/qiita/73bb0e04e811027736b1.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:162">UbuntuとWindowsをデュアルブートしたPCを外出先から操作するため、Ubuntu 26.04.1 LTSにChromeリモートデスクトップを導入した。</p>
+<blockquote data-sourcepos="5:1-5:220">
+<p data-sourcepos="5:3-5:220">リモートデスクトップの手段は他にも存在するが、別の複数のPCもChromeリモートデスクトップを使っており、接続先を一元管理できることが採用した理由である。</p>
+</blockquote>
+<div data-sourcepos="7:1-10:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="8:1-8:28">
+<span id="忙しい人のために" class="fragment"></span><a href="#%E5%BF%99%E3%81%97%E3%81%84%E4%BA%BA%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>忙しい人のために</h3>
+<p data-sourcepos="9:1-9:558"><strong>検証結果</strong>：Ubuntu/Windowsのデュアルブート機にChrome Remote DesktopとXfceを導入し、遠隔操作可能な環境を構築した。実際、PCおよびスマートフォンからUbuntuとWindowsの両方に接続でき、Ubuntuのリモート画面でXfce Terminalとファイルマネージャー（Thunar）を起動できた。さらにUEFIの<code>BootNext</code>も設定し、Ubuntu側からWindows OSを指定して再起動時にWindowsを立ち上げること、Ubuntuへの復帰も含めて問題なく動作することも確認した。</p>
+</div>
+</div>
+<h1 data-sourcepos="12:1-12:23">
+<span id="環境と接続方式" class="fragment"></span><a href="#%E7%92%B0%E5%A2%83%E3%81%A8%E6%8E%A5%E7%B6%9A%E6%96%B9%E5%BC%8F"><i class="fa fa-link"></i></a>環境と接続方式</h1>
+<p data-sourcepos="14:1-14:42">Ubuntuのバージョンは次の通り。</p>
+<div class="code-frame" data-lang="console" data-sourcepos="16:1-23:3"><div class="highlight"><pre><code><span class="gp">$</span><span class="w"> </span>lsb_release <span class="nt">-a</span>
+<span class="go">No LSB modules are available.
+Distributor ID: Ubuntu
+Description: Ubuntu 26.04.1 LTS
+Release: 26.04
+Codename: resolute
+</span></code></pre></div></div>
+<p data-sourcepos="25:1-25:60">通常はUbuntuが起動するように設定している。</p>
+<blockquote data-sourcepos="27:1-27:336">
+<p data-sourcepos="27:3-27:336">PCの電源投入・起動にはSwitchBotとAC電源連動機能（AC Power Recovery）を使い、Wake-on-LANは利用していない。（筆者の環境ではRaspberry Piも運用しているので、スマートフォンのホーム画面に置いたショートカットからワンタップでPCを起動する構成も可能）</p>
+</blockquote>
+<blockquote data-sourcepos="29:1-29:301">
+<p data-sourcepos="29:3-29:301">GNOME標準機能については<a href="https://help.gnome.org/gnome-help/remote-login.html" rel="nofollow noopener" target="_blank">Remote Login</a>と<a href="https://help.gnome.org/gnome-help/sharing-desktop.html" rel="nofollow noopener" target="_blank">Desktop Sharing</a>、Chromeについては<a href="https://support.google.com/chrome/answer/1649523?hl=ja" rel="nofollow noopener" target="_blank">Google公式ヘルプ</a>を参照のこと。</p>
+</blockquote>
+<p data-sourcepos="31:1-31:201">Ubuntu 25.10以降は標準のGNOMEがWayland専用になっており、Linux版ChromeリモートデスクトップではX11の仮想セッションを利用するため今回はXfceを追加した。</p>
+<blockquote data-sourcepos="33:1-33:123">
+<p data-sourcepos="33:3-33:123">参考：<a href="https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/" rel="nofollow noopener" target="_blank">Ubuntu公式リリースノート</a></p>
+</blockquote>
+<div class="code-frame" data-lang="text" data-sourcepos="35:1-39:3">
+<div class="code-lang"><span class="bold">画面表示の構成</span></div>
+<div class="highlight"><pre><code>Ubuntu 26.04.1 LTS
+├─ GNOME（Wayland）：物理モニター
+└─ Xfce（X11）：Chromeリモートデスクトップ
+</code></pre></div>
+</div>
+<p data-sourcepos="41:1-41:267">注意点として、両画面は独立しており、GNOMEで開いたウィンドウはXfceには表示されない（物理モニターに表示される画面と、リモートデスクトップ接続時に表示される画面が異なる、という意味）。</p>
+<p data-sourcepos="43:1-43:643">同じUbuntuユーザーであればホームディレクトリや計算環境を共通して利用できるが、D-Busやsystemdのユーザーサービスなどがセッション間で共有されるため、同時利用時に不具合が生じる場合がある。例えば、ChromeやFirefoxのプロファイルの競合、GNOME Keyringによる認証、PipeWireによる音声入出力などに問題が生じる可能性がある。<a href="https://qiita.com/1217ponz/items/a70846c1c513a2c83fe9" id="reference-18ff5d169223b900f402">同一ユーザーでのセッション競合の報告</a>もあるため、同時利用時の安定性は実機で検証することが望ましい。</p>
+<blockquote data-sourcepos="45:1-51:83">
+<p data-sourcepos="45:3-45:380">なお、<strong>Chromeリモートデスクトップを利用する際に、物理モニター側でGNOMEにログインする必要はない</strong>。実際にUbuntuの起動後、GDMのユーザー選択画面が表示された状態でCRD経由のXfceへの接続、および同一LAN内の別のPCからのSSH接続が可能であることを確認した（下図のイメージ）。</p>
+<p data-sourcepos="47:3-47:123"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fbd9061cd-cd1b-48f3-a149-abf050c9077f.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=2f3797e1b8ea7e73f06805db9df66185" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/1302ed12c36c364c7717b129.png" alt="image.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/bd9061cd-cd1b-48f3-a149-abf050c9077f.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="49:3-49:181">遠隔操作のみを行う場合は、物理モニター側でGNOMEにログインしないことで、複数のグラフィカルセッション間の競合を避けられる。</p>
+<p data-sourcepos="51:3-51:83">（ @deeplink_jp 様よりコメントを頂戴しました；2026/11/24追記）</p>
+</blockquote>
+<div data-sourcepos="53:1-64:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="54:1-54:51">
+<span id="参考ubuntuでのpcの遠隔操作方法" class="fragment"></span><a href="#%E5%8F%82%E8%80%83ubuntu%E3%81%A7%E3%81%AEpc%E3%81%AE%E9%81%A0%E9%9A%94%E6%93%8D%E4%BD%9C%E6%96%B9%E6%B3%95"><i class="fa fa-link"></i></a>（参考）UbuntuでのPCの遠隔操作方法</h3>
+<p data-sourcepos="56:1-56:93">UbuntuにはChromeリモートデスクトップ以外の遠隔操作方法も存在する。</p>
+<table data-sourcepos="58:1-63:133">
+<thead>
+<tr data-sourcepos="58:1-58:40">
+<th data-sourcepos="58:2-58:9">方法</th>
+<th data-sourcepos="58:11-58:30">接続する画面</th>
+<th data-sourcepos="58:32-58:39">特徴</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="60:1-60:212">
+<td data-sourcepos="60:2-60:48">Chromeリモートデスクトップ（CRD）</td>
+<td data-sourcepos="60:50-60:112">独立したXfce仮想デスクトップ（今回の構成）</td>
+<td data-sourcepos="60:114-60:211">物理側へのログインは不要。Googleアカウントで接続先を一元管理できる</td>
+</tr>
+<tr data-sourcepos="61:1-61:132">
+<td data-sourcepos="61:2-61:33">GNOME Desktop Sharing（RDP）</td>
+<td data-sourcepos="61:35-61:53">使用中のGNOME</td>
+<td data-sourcepos="61:55-61:131">ローカルで開いているウィンドウをそのまま操作できる</td>
+</tr>
+<tr data-sourcepos="62:1-62:235">
+<td data-sourcepos="62:2-62:30">GNOME Remote Login（RDP）</td>
+<td data-sourcepos="62:32-62:68">リモートログイン用のGNOME</td>
+<td data-sourcepos="62:70-62:234">Xfceの追加が不要。対象ユーザーはローカル側でログアウトしている必要がある。外部から接続するにはVPNなどを用意する</td>
+</tr>
+<tr data-sourcepos="63:1-63:133">
+<td data-sourcepos="63:2-63:6">SSH</td>
+<td data-sourcepos="63:8-63:45">GUIなし（コマンドライン）</td>
+<td data-sourcepos="63:47-63:132">物理側へのログインは不要。計算ジョブやファイルを管理可能</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<h1 data-sourcepos="66:1-66:23">
+<span id="ubuntu機のcrd設定" class="fragment"></span><a href="#ubuntu%E6%A9%9F%E3%81%AEcrd%E8%A8%AD%E5%AE%9A"><i class="fa fa-link"></i></a>Ubuntu機のCRD設定</h1>
+<h2 data-sourcepos="68:1-68:55">
+<span id="xfceとchromeリモートデスクトップの導入" class="fragment"></span><a href="#xfce%E3%81%A8chrome%E3%83%AA%E3%83%A2%E3%83%BC%E3%83%88%E3%83%87%E3%82%B9%E3%82%AF%E3%83%88%E3%83%83%E3%83%97%E3%81%AE%E5%B0%8E%E5%85%A5"><i class="fa fa-link"></i></a>XfceとChromeリモートデスクトップの導入</h2>
+<p data-sourcepos="70:1-70:44">セッションとOS情報を確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="72:1-76:3"><div class="highlight"><pre><code><span class="nb">cat</span> /etc/os-release
+<span class="nb">echo</span> <span class="s2">"XDG_SESSION_TYPE=</span><span class="nv">$XDG_SESSION_TYPE</span><span class="s2">"</span>
+<span class="nb">echo</span> <span class="s2">"XDG_CURRENT_DESKTOP=</span><span class="nv">$XDG_CURRENT_DESKTOP</span><span class="s2">"</span>
+</code></pre></div></div>
+<p data-sourcepos="78:1-78:55">まず、Xfceと専用ターミナルを導入する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="80:1-83:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt update
+apt <span class="nt">-s</span> <span class="nb">install </span>xfce4 desktop-base dbus-x11 xscreensaver xfce4-terminal
+</code></pre></div></div>
+<blockquote data-sourcepos="85:1-85:140">
+<p data-sourcepos="85:3-85:140">まず、<code>apt</code> の <code>-s</code> オプションを使って、インストールされるパッケージや依存関係の変更を確認する。</p>
+</blockquote>
+<div class="code-frame" data-lang="bash" data-sourcepos="87:1-89:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> xfce4 desktop-base dbus-x11 xscreensaver xfce4-terminal
+</code></pre></div></div>
+<p data-sourcepos="91:1-91:195"><a href="https://docs.cloud.google.com/architecture/chrome-desktop-remote-on-compute-engine" rel="nofollow noopener" target="_blank">Google Cloudの導入手順</a>を参考にした。ここで<code>xfce4-terminal</code>は明示的に追加している。</p>
+<blockquote data-sourcepos="93:1-93:118">
+<p data-sourcepos="93:3-93:118">物理モニター側でGNOMEを使うため、GDM（ログインマネージャー）は無効化しないこと。</p>
+</blockquote>
+<p data-sourcepos="95:1-95:87">続いてChromeリモートデスクトップのホストをインストールする。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="97:1-101:3"><div class="highlight"><pre><code>curl <span class="nt">-fL</span> <span class="nt">-o</span> /tmp/chrome-remote-desktop.deb <span class="se">\</span>
+  https://dl.google.com/linux/direct/chrome-remote-desktop_current_amd64.deb
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> /tmp/chrome-remote-desktop.deb
+</code></pre></div></div>
+<blockquote data-sourcepos="103:1-109:5">
+<p data-sourcepos="103:3-103:72">Google Chromeが未導入で必要な場合は、次も実行する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="105:3-109:5"><div class="highlight"><pre><code>curl <span class="nt">-fL</span> <span class="nt">-o</span> /tmp/google-chrome.deb <span class="se">\</span>
+  https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> /tmp/google-chrome.deb
+</code></pre></div></div>
+</blockquote>
+<p data-sourcepos="111:1-111:82">ChromeリモートデスクトップからXfceを起動するよう設定する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="113:1-117:3"><div class="highlight"><pre><code><span class="nb">printf</span> <span class="s1">'%s\n'</span> <span class="se">\</span>
+  <span class="s1">'exec /etc/X11/Xsession /usr/bin/xfce4-session'</span> <span class="se">\</span>
+  <span class="o">&gt;</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/.chrome-remote-desktop-session"</span>
+</code></pre></div></div>
+<p data-sourcepos="119:1-119:271"><a href="https://remotedesktop.google.com/access" rel="nofollow noopener" target="_blank">Chromeリモートデスクトップ</a>からホストを登録し、PINを設定する。ブラウザで登録できない場合は<a href="https://remotedesktop.google.com/headless" rel="nofollow noopener" target="_blank">コマンドライン登録ページ</a>を利用する。</p>
+<p data-sourcepos="121:1-121:211">以下は登録コマンドの形式例であり、<strong>実際にはページに表示されたコマンドを<code>sudo</code>なしで実行する</strong>（下記コマンドの認証コードは適宜差し替えること）。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="123:1-128:3"><div class="highlight"><pre><code><span class="nv">DISPLAY</span><span class="o">=</span> /opt/google/chrome-remote-desktop/start-host <span class="se">\</span>
+  <span class="nt">--code</span><span class="o">=</span><span class="s1">'＜登録ページで発行された一時コード＞'</span> <span class="se">\</span>
+  <span class="nt">--redirect-url</span><span class="o">=</span><span class="s1">'https://remotedesktop.google.com/_/oauthredirect'</span> <span class="se">\</span>
+  <span class="nt">--name</span><span class="o">=</span><span class="s2">"</span><span class="si">$(</span><span class="nb">hostname</span><span class="si">)</span><span class="s2">"</span>
+</code></pre></div></div>
+<p data-sourcepos="130:1-130:39">サービスの状態を確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="132:1-135:3"><div class="highlight"><pre><code><span class="nb">sudo </span>systemctl status <span class="se">\</span>
+  <span class="s2">"chrome-remote-desktop@</span><span class="si">$(</span><span class="nb">id</span> <span class="nt">-un</span><span class="si">)</span><span class="s2">.service"</span> <span class="nt">--no-pager</span>
+</code></pre></div></div>
+<p data-sourcepos="137:1-137:345">実機では、登録前の<code>inactive (dead)</code>から、登録後は<code>enabled</code>かつ<code>active (running)</code>に変わった。スマートフォンからUbuntuのXfceへ接続でき、Xfce TerminalとThunarを起動できた。また、Windows側への接続も確認した（Windows側のChromeリモートデスクトップの設定は別途必要）。</p>
+<blockquote data-sourcepos="139:1-139:221">
+<p data-sourcepos="139:3-139:221">CRDではOSごとに異なる接続先名を設定しておくと区別しやすい。同じPCでもOS別に名前を登録しておけばChromeリモートデスクトップのデバイス一覧で迷わずに済む。</p>
+</blockquote>
+<h2 data-sourcepos="141:1-141:46">
+<span id="xfceでの操作とトラブルへの対処" class="fragment"></span><a href="#xfce%E3%81%A7%E3%81%AE%E6%93%8D%E4%BD%9C%E3%81%A8%E3%83%88%E3%83%A9%E3%83%96%E3%83%AB%E3%81%B8%E3%81%AE%E5%AF%BE%E5%87%A6"><i class="fa fa-link"></i></a>Xfceでの操作とトラブルへの対処</h2>
+<p data-sourcepos="143:1-143:215">ChromeリモートデスクトップからXfceに接続できた場合でもターミナルを正常に起動できないことがある。このような場合はまずXfce Terminalの導入状況を確認する。</p>
+<p data-sourcepos="145:1-145:131">物理モニター側の端末、TTY（Ctrl+Alt+F3）、あるいはSSH接続を利用して以下のコマンドを実行する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="147:1-150:3"><div class="highlight"><pre><code>dpkg <span class="nt">-l</span> xfce4-terminal
+<span class="nb">command</span> <span class="nt">-v</span> xfce4-terminal
+</code></pre></div></div>
+<div class="code-frame" data-lang="bash" data-sourcepos="152:1-155:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt update
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> xfce4-terminal
+</code></pre></div></div>
+<p data-sourcepos="157:1-157:60">Xfceで<code>Alt+F2</code>が使える場合は、次を順に試す。</p>
+<div class="code-frame" data-lang="text" data-sourcepos="159:1-163:3"><div class="highlight"><pre><code>xfce4-terminal
+xfce4-terminal --disable-server
+thunar
+</code></pre></div></div>
+<p data-sourcepos="165:1-165:346"><code>--disable-server</code>は既存の端末プロセスを再利用せずに起動するオプションで、複数セッション間の干渉を切り分ける際に役立つ（<a href="https://manpages.ubuntu.com/manpages/noble/man1/xfce4-terminal.1.html" rel="nofollow noopener" target="_blank">Xfce Terminalマニュアル</a>）。<code>thunar</code>はファイルマネージャーの起動確認に使う。</p>
+<p data-sourcepos="167:1-167:102">接続自体に問題がある場合はサービスのログとセッション設定を確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="169:1-177:3"><div class="highlight"><pre><code><span class="nb">sudo </span>journalctl <span class="se">\</span>
+  <span class="nt">-u</span> <span class="s2">"chrome-remote-desktop@</span><span class="si">$(</span><span class="nb">id</span> <span class="nt">-un</span><span class="si">)</span><span class="s2">.service"</span> <span class="se">\</span>
+  <span class="nt">-b</span> <span class="nt">-n</span> 100 <span class="nt">--no-pager</span>
+
+<span class="nb">cat</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/.chrome-remote-desktop-session"</span>
+<span class="nb">command</span> <span class="nt">-v</span> xfce4-session
+<span class="nb">ls</span> /usr/share/xsessions/
+</code></pre></div></div>
+<div data-sourcepos="180:1-213:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="181:1-181:37">
+<span id="色管理の認証ダイアログ" class="fragment"></span><a href="#%E8%89%B2%E7%AE%A1%E7%90%86%E3%81%AE%E8%AA%8D%E8%A8%BC%E3%83%80%E3%82%A4%E3%82%A2%E3%83%AD%E3%82%B0"><i class="fa fa-link"></i></a>色管理の認証ダイアログ</h3>
+<p data-sourcepos="183:1-183:190">Xfceでは「色管理されたデバイスを作成するには認証が必要です」というダイアログも表示された。Polkitの権限は次のコマンドで確認できる。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="185:1-188:3"><div class="highlight"><pre><code>pkaction <span class="nt">--verbose</span> <span class="se">\</span>
+  <span class="nt">--action-id</span> org.freedesktop.color-manager.create-device
+</code></pre></div></div>
+<p data-sourcepos="190:1-190:332">今回の出力は<code>implicit any: auth_admin</code>、<code>implicit inactive: no</code>、<code>implicit active: yes</code>だった。仮想セッションでは認証を求められる場合があり、<a href="https://documentation.ubuntu.com/gcp/google-how-to/gce/launch-ubuntu-desktop/" rel="nofollow noopener" target="_blank">Canonicalの手順</a>ではキャンセルする方法も案内している。</p>
+<blockquote data-sourcepos="192:1-192:383">
+<p data-sourcepos="192:3-192:383">色管理を必要としない場合は、単純に認証ダイアログをキャンセルすればよい。以下のPolkitルールを設定すると、指定したユーザーによる色管理デバイスの作成がセッションの種類によらず（CRDのセッションに限定されず）認証なしで許可される。必要な場合に限って設定すること。</p>
+</blockquote>
+<p data-sourcepos="194:1-194:229">頻繁に表示される場合は、特定ユーザーによる色管理デバイスの作成だけを許可するPolkitルールが候補になる。以下の<code>myuser</code>は<code>id -un</code>で確認したユーザー名に置き換える。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="196:1-205:3"><div class="highlight"><pre><code><span class="nb">sudo tee</span> /etc/polkit-1/rules.d/20-crd-colord.rules <span class="o">&gt;</span> /dev/null <span class="o">&lt;&lt;</span><span class="sh">'</span><span class="no">EOF</span><span class="sh">'
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.color-manager.create-device" &amp;&amp;
+        subject.user === "myuser") {
+        return polkit.Result.YES;
+    }
+});
+</span><span class="no">EOF
+</span></code></pre></div></div>
+<p data-sourcepos="207:1-207:66">許可設定が不要なら以下のようにして削除する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="209:1-211:3"><div class="highlight"><pre><code><span class="nb">sudo rm</span> /etc/polkit-1/rules.d/20-crd-colord.rules
+</code></pre></div></div>
+</div>
+</div>
+<h1 data-sourcepos="215:1-215:35">
+<span id="windowsとの起動os切り替え" class="fragment"></span><a href="#windows%E3%81%A8%E3%81%AE%E8%B5%B7%E5%8B%95os%E5%88%87%E3%82%8A%E6%9B%BF%E3%81%88"><i class="fa fa-link"></i></a>Windowsとの起動OS切り替え</h1>
+<p data-sourcepos="217:1-217:449">ここまでの手順でUbuntu OSへのCRD接続は可能となった。他方、このPCには別のSSDにWindowsもインストールしており、Ubuntuではなくこちらを起動したい場合も考えられる。ChromeリモートデスクトップはOS起動後の画面を操作する機能なので、UEFI設定画面やGRUBメニューは操作できない。そこで、UEFIの<code>BootNext</code>で次回起動するOSを予め指定する。</p>
+<blockquote data-sourcepos="219:1-219:185">
+<p data-sourcepos="219:3-219:185">ここではUbuntuをデフォルトの起動OSとし、通常の起動順序を表す<code>BootOrder</code>は変更しない。（このPCはUbuntu機としての利用がメインのため）</p>
+</blockquote>
+<h2 data-sourcepos="222:1-222:53">
+<span id="uefi-bootnextで次回だけwindowsを起動する" class="fragment"></span><a href="#uefi-bootnext%E3%81%A7%E6%AC%A1%E5%9B%9E%E3%81%A0%E3%81%91windows%E3%82%92%E8%B5%B7%E5%8B%95%E3%81%99%E3%82%8B"><i class="fa fa-link"></i></a>UEFI BootNextで次回だけWindowsを起動する</h2>
+<p data-sourcepos="224:1-224:303">UEFIの<code>BootOrder</code>は通常の起動順序、<code>BootNext</code>は次回だけ優先する起動エントリを示す。ChromeリモートデスクトップではUEFI画面を操作できないため、Ubuntuから<code>efibootmgr</code>を使う（<a href="https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html" rel="nofollow noopener" target="_blank">UEFI仕様</a>）。</p>
+<p data-sourcepos="226:1-226:55">まずUEFIで起動していることを確かめる。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="228:1-234:3"><div class="highlight"><pre><code><span class="k">if</span> <span class="o">[</span> <span class="nt">-d</span> /sys/firmware/efi <span class="o">]</span><span class="p">;</span> <span class="k">then
+  </span><span class="nb">echo</span> <span class="s1">'UEFIで起動しています'</span>
+<span class="k">else
+  </span><span class="nb">echo</span> <span class="s1">'UEFIでは起動していません'</span>
+<span class="k">fi</span>
+</code></pre></div></div>
+<div class="code-frame" data-lang="bash" data-sourcepos="236:1-239:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> efibootmgr
+<span class="nb">sudo </span>efibootmgr <span class="nt">-v</span>
+</code></pre></div></div>
+<p data-sourcepos="241:1-241:101">このPCでは次のエントリが登録されていた。<strong>起動番号はPCごとに異なる。</strong></p>
+<div class="code-frame" data-lang="text" data-sourcepos="243:1-248:3"><div class="highlight"><pre><code>BootCurrent: 0000
+BootOrder: 0000,0003
+Boot0000* Ubuntu
+Boot0003* Windows Boot Manager
+</code></pre></div></div>
+<p data-sourcepos="250:1-250:86">Windowsが<code>Boot0003</code>であることを確認し、次回の起動先に指定する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="252:1-255:3"><div class="highlight"><pre><code><span class="nb">sudo </span>efibootmgr <span class="nt">-n</span> 0003
+<span class="nb">sudo </span>efibootmgr
+</code></pre></div></div>
+<p data-sourcepos="257:1-257:213">実行結果に<code>BootNext: 0003</code>が表示され、UEFIに次回の起動先が設定されたことを確認した。その後、以下のコマンドで再起動し、Windowsが起動することを確認した。</p>
+<div class="code-frame" data-lang="text" data-sourcepos="259:1-263:3"><div class="highlight"><pre><code>BootNext: 0003
+BootCurrent: 0000
+BootOrder: 0000,0003
+</code></pre></div></div>
+<blockquote data-sourcepos="265:1-269:5">
+<p data-sourcepos="265:3-265:56">再起動は以下のコマンドで実行できる。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="267:3-269:5"><div class="highlight"><pre><code><span class="nb">sudo </span>systemctl reboot
+</code></pre></div></div>
+</blockquote>
+<p data-sourcepos="271:1-271:384"><code>BootNext</code> は次回の起動時に限り指定されたエントリを優先するためのUEFI変数である。指定されたエントリに制御を渡す前に削除されるため、OSの起動が成功したかどうかにかかわらず、以後の起動では通常の <code>BootOrder</code> が利用される。再起動前に指定を取り消したい場合は次を実行する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="273:1-275:3"><div class="highlight"><pre><code><span class="nb">sudo </span>efibootmgr <span class="nt">-N</span>
+</code></pre></div></div>
+<blockquote data-sourcepos="277:1-279:123">
+<p data-sourcepos="277:3-277:378">GRUBの<code>grub-reboot</code>はGRUBのメニュー項目を次回の起動先として指定する。一方、UEFIの<code>BootNext</code>はGRUBより前の段階で起動エントリを指定する。今回の構成ではWindows Boot ManagerをUEFIから直接選択できるため、GRUBの設定を変更する必要はない。（下図のイメージで上から順に動作していく）</p>
+<p data-sourcepos="279:3-279:123"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fa0366301-9b7f-4d54-8236-8fd93b6dcbb2.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=7eb0af68394a373afc13fc6acef6f4cb" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/393ef711364e6a52f7e0c30b.png" alt="image.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/a0366301-9b7f-4d54-8236-8fd93b6dcbb2.png" loading="lazy" decoding="async"></a></p>
+</blockquote>
+<h2 data-sourcepos="282:1-282:46">
+<span id="windows側からubuntuを指定する方法" class="fragment"></span><a href="#windows%E5%81%B4%E3%81%8B%E3%82%89ubuntu%E3%82%92%E6%8C%87%E5%AE%9A%E3%81%99%E3%82%8B%E6%96%B9%E6%B3%95"><i class="fa fa-link"></i></a>Windows側からUbuntuを指定する方法</h2>
+<p data-sourcepos="284:1-284:136">Ubuntuがデフォルトの起動先として設定されているなら、Windows側では通常通り再起動するだけでよい。</p>
+<div class="code-frame" data-lang="powershell" data-sourcepos="286:1-288:3"><div class="highlight"><pre><code><span class="n">shutdown</span><span class="w"> </span><span class="nx">/r</span><span class="w"> </span><span class="nx">/t</span><span class="w"> </span><span class="nx">0</span><span class="w">
+</span></code></pre></div></div>
+<p data-sourcepos="290:1-290:208">Ubuntuを明示的に指定する場合は、管理者権限のPowerShellでUEFIエントリを確認し、<code>ubuntu</code>のGUIDを指定する。（UbuntuがデフォルトのOSになっている場合は不要）</p>
+<div class="code-frame" data-lang="powershell" data-sourcepos="292:1-294:3"><div class="highlight"><pre><code><span class="n">bcdedit</span><span class="w"> </span><span class="nx">/enum</span><span class="w"> </span><span class="nx">firmware</span><span class="w">
+</span></code></pre></div></div>
+<div class="code-frame" data-lang="powershell" data-sourcepos="296:1-300:3"><div class="highlight"><pre><code><span class="n">bcdedit</span><span class="w"> </span><span class="nx">/set</span><span class="w"> </span><span class="s2">"{fwbootmgr}"</span><span class="w"> </span><span class="nx">bootsequence</span><span class="w"> </span><span class="s2">"{GUID}"</span><span class="w">
+</span><span class="n">bcdedit</span><span class="w"> </span><span class="nx">/enum</span><span class="w"> </span><span class="nx">firmware</span><span class="w">
+</span><span class="n">shutdown</span><span class="w"> </span><span class="nx">/r</span><span class="w"> </span><span class="nx">/t</span><span class="w"> </span><span class="nx">0</span><span class="w">
+</span></code></pre></div></div>
+<p data-sourcepos="302:1-302:155"><code>{GUID}</code>は実際のUbuntuエントリの識別子に置き換える。<code>{fwbootmgr}</code>と<code>{bootmgr}</code>は異なるため混同しないように注意する。</p>
+<p data-sourcepos="304:1-304:227">（参考）<a href="https://learn.microsoft.com/ja-jp/windows-hardware/manufacture/desktop/bcdboot-command-line-options-techref-di?view=windows-11" rel="nofollow noopener" target="_blank">Microsoftの公式ドキュメント（BCDBootコマンドラインオプション）</a></p>
+<blockquote data-sourcepos="306:1-306:179">
+<p data-sourcepos="306:3-306:179">なお、筆者の環境ではUbuntuがデフォルトの起動先となっているため、<code>bcdedit</code>による起動先の指定については実機で検証していない。</p>
+</blockquote>
+<h2 data-sourcepos="308:1-308:21">
+<span id="運用上の注意" class="fragment"></span><a href="#%E9%81%8B%E7%94%A8%E4%B8%8A%E3%81%AE%E6%B3%A8%E6%84%8F"><i class="fa fa-link"></i></a>運用上の注意</h2>
+<p data-sourcepos="310:1-310:298">Xfceは物理モニターのGNOMEとは独立したデスクトップであり、GNOMEで開いたウィンドウの続きを操作することはできない。同一ユーザーによる別のグラフィカルセッションであり、使用感は別のPCへログインする場合に近い。</p>
+<p data-sourcepos="312:1-312:123">長時間のコマンド実行には<code>tmux</code>を使うと、リモート接続を切断しても処理を継続しやすい。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="314:1-317:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> tmux
+tmux new <span class="nt">-s</span> remote-work
+</code></pre></div></div>
+<p data-sourcepos="319:1-319:98"><code>Ctrl+B</code>、<code>D</code>の順に押すとセッションを切り離せる。再接続後は次で戻る。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="321:1-323:3"><div class="highlight"><pre><code>tmux attach <span class="nt">-t</span> remote-work
+</code></pre></div></div>
+<p data-sourcepos="325:1-325:329">ただし、<code>tmux</code>でもOSの再起動やシャットダウンをまたいで処理は維持できない。中断されたダウンロードを再開したい場合は<code>wget -c</code>などを利用する。（ログアウト時にセッションに属するプロセスが終了する場合もあるので同様に注意すること）</p>
+<p data-sourcepos="327:1-327:614">SwitchBotでAC給電を停止する際は、先にOSを正常終了する。稼働中の給電遮断はファイルや計算結果を破損するおそれがある。また、UEFI・GRUB・ディスク暗号化の解除画面はChromeリモートデスクトップから操作できない。BitLockerが有効な場合、起動経路の変更によって回復キーを求められる可能性があるため、初回の起動切り替えは物理モニターで直接確認する（<a href="https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/faq" rel="nofollow noopener" target="_blank">MicrosoftのFAQ</a>）。</p>
+<blockquote data-sourcepos="329:1-329:369">
+<p data-sourcepos="329:3-329:369">Windows Updateに伴ってPCが複数回再起動する場合、<code>BootNext</code>の指定分が消費された後はUbuntuが起動する可能性がある。また、Windowsのアップグレードによって<code>BootOrder</code>の先頭がWindows Boot Managerに変更される場合もあるため、Ubuntuへの復帰後に<code>efibootmgr</code>で起動順序を確認するとよい。</p>
+</blockquote>
+<div data-sourcepos="331:1-352:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="332:1-332:28">
+<span id="sshによる遠隔操作" class="fragment"></span><a href="#ssh%E3%81%AB%E3%82%88%E3%82%8B%E9%81%A0%E9%9A%94%E6%93%8D%E4%BD%9C"><i class="fa fa-link"></i></a>SSHによる遠隔操作</h3>
+<p data-sourcepos="334:1-334:165">GUIを必要としない場合はSSH接続を利用することもできる。UbuntuにOpenSSHサーバーを導入し、接続先のIPアドレスを確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="336:1-339:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> openssh-server
+<span class="nb">hostname</span> <span class="nt">-I</span>
+</code></pre></div></div>
+<p data-sourcepos="341:1-341:62">同じLAN内の別のPCから以下のように接続する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="343:1-345:3"><div class="highlight"><pre><code>ssh username@192.168.11.8
+</code></pre></div></div>
+<blockquote data-sourcepos="347:1-347:240">
+<p data-sourcepos="347:3-347:240">ユーザー名とIPアドレスは実際の環境に合わせて変更すること。DHCPによるIPアドレスの自動割り当てを利用している場合は、再起動などに伴ってIPアドレスが変わることがある。</p>
+</blockquote>
+<p data-sourcepos="349:1-349:313">筆者の環境では、物理モニター側でGNOMEにログインしていない状態でもSSH接続が可能であることを確認した。CRDに接続できなくなった場合にも、SSHを利用してサービスの状態確認や再起動、起動OSの切り替えなどを行うことができる。</p>
+<p data-sourcepos="351:1-351:183">なお、上記は同一LAN内からの接続方法である。外出先からSSH接続する場合は、VPNなどによる安全な接続経路を別途確保する必要がある。</p>
+</div>
+</div>
+<h1 data-sourcepos="354:1-354:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="356:1-356:386">Ubuntu 26.04.1 LTSにXfceとChromeリモートデスクトップを導入し、スマートフォンからUbuntuのターミナルとファイルマネージャーを操作できた。Windowsへの接続と、<code>BootNext</code>によるUbuntu・Windows間の起動切り替えも確認した。通常の起動順序を変えずに、一時的にWindowsを起動できるのは便利である。</p>
+<p data-sourcepos="358:1-358:737">また、物理モニター側でGNOMEにログインしていない状態でも、CRDによるXfceへの接続と、同一LAN内からのSSH接続が可能であることを確認した。特に、Linux版Chromeリモートデスクトップはローカルの画面（GNOME）を共有するものではない、という点は押さえておきたい。物理モニターで行っている作業をそのまま続けたい場合は今回検討していないGNOME Desktop Sharing、GUIが不要ならSSH接続が適している。今回導入したXfce環境は、<strong>外出先からPC上で別の作業を開始し、長時間の計算処理を管理するための補助的なデスクトップ</strong>として使うのに適している。</p>
+
+</div>
+{% endraw %}

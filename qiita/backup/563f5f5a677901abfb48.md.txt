@@ -1,0 +1,326 @@
+# 単位正方形を正方形にパッキングする
+
+Kaggleの「[Squares in Squares](https://www.kaggle.com/competitions/squares-in-squares/overview)」を題材に、11枚の正方形をどこまで小さな正方形に詰められるか試してみます。
+
+:::note info
+
+### Squares in Squares
+
+一辺の長さが1の正方形を「単位正方形」と呼びます。$n$枚の単位正方形を自由に動かしたり回したりして、互いに重ならないように正方形の外枠に収めます。辺や頂点で接しても構いません。求めたいのは、この外枠の一辺$s$の最小値です。
+:::
+
+$n$が平方数なら$s$の最小値は$\sqrt{n}$です。縦横に$\sqrt{n}$枚ずつ並べれば隙間がなくなり、これより小さい枠では面積が足りません。それ以外の$n$での$s$の最小値は自明ではありません。
+
+## n=11の場合
+
+ここでは例として$n=11$の場合を考えてみます。
+
+4列3段に並べて1か所を空ければ、下図のように一辺が4の正方形に収まります。このパッキングでは1段分の余白がありますが、横には4枚が接して並んでいてこれ以上小さくできません。外枠の辺長$s$をさらに縮めるには、何とかして横幅を4より小さくする必要があります。
+
+そこで、単位正方形を何枚か斜めにして詰めると、外枠をもう少し小さくできそうです。そのような並べ方を「焼きなまし法」で探索してみます。
+
+![4列3段の中央段を1か所空け、11枚を一辺4の外枠に収めた例](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/01fe4fca-8a3b-469c-a653-992d1962fdbd.png)
+
+
+## 焼きなまし法で1枚ずつ動かす
+
+焼きなまし法では、$n$枚のうち無作為に選んだ1枚を少しずらすか、その場で少し回転して角度を変えます。隣の正方形と重なれば元に戻します。重ならなければ、全頂点の横幅と高さを測ります。そのうちの大きい方が、その配置を囲む正方形の一辺$s$です。
+
+$s$が短くなるか変わらなければ、その変更を採用します。ここで重要なのは、$\Delta s$だけ長くなる変更も確率$\exp(-\Delta s/T)$で採用する点です。「温度」$T$を徐々に下げると、終盤ほど辺が長くなる変更を受け入れにくくなります。$s$が増大するのは探索としては不利な方向ですが、隣の1枚を回す余地が生まれて局所解を脱出できることがあるため、総合的に見ると探索としては有利です。
+
+> (参考) [Kirkpatrickらによる焼きなまし法の論文（1983年）](https://doi.org/10.1126/science.220.4598.671)
+
+
+## 結果
+
+乱数シードを11から26まで変え、各10万回の移動・回転を提案すると、16通りのうち一辺4を切ったのはシード19の1通りのみでした（その他のシード値では$s$が4以下にならなかった）。
+
+![シード19の初期配置と最良配置。橙色は左右で同じ1枚を示す](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/6315d7ff-0068-4130-8995-098fc4d87f24.png)
+
+左の初期配置では一辺が5.6733ありましたが、最終的に得られた配置では中央の4枚が約37°傾いてほぼ平行に並び、残り7枚はほぼ外枠に沿っています。このときの一辺は**3.8959**でした。
+
+<details><summary>シード19で辺長が変化した様子</summary>
+
+一辺が初めて4を下回ったのは42,371回目、最短になったのは95,925回目です。10万回目には再び3.8972まで長くなっていました。そこで、コードでは現在の配置と、それまでに見つけた最良配置を分けて保存しています。
+
+![シード19の辺長の推移。青は現在の値、赤はそれまでの最短値、破線は一辺4](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/e9e63acb-8a15-4129-907d-97fdfa31da38.png)
+
+</details>
+
+## 焼きなましの後で外枠を押し縮める
+
+1枚ずつ動かす方法では、隣の正方形が邪魔をしてその場では回転できないことがあります。そこで、焼きなましで見つけた最良配置を出発点に、今度は11枚を同時に動かしてみます。
+
+> 以下の2本のGIFには、後述の256試行で圧縮後の一辺が最短になったシード92を使いました。
+
+まずは焼きなましだけの結果です。外枠の一辺は5.709885から**3.899077**まで縮みました。最後に中央で傾いて並ぶ4枚を橙色で強調しています。
+
+![シード92で焼きなましを行い、外枠の一辺が縮まる様子](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/ac6481f1-7fa4-4b5a-8b87-164e58836178.gif)
+
+次に、分子動力学（MD）の考え方を借りて外枠を圧縮します。各正方形は形を保ったまま移動・回転する剛体として扱います。外枠の一辺を$s$、外から加える圧力を$P$とし、エネルギーに面積に比例する項$Ps^2$を加えて枠を内側に押します。壁に押された正方形が隣の1枚を押すと、接触の位置と向きに応じて回転も起こります。ここでは熱による揺らぎを加えず、摩擦で動きを減衰させました。
+
+![シード92の焼きなましとその後の剛体圧縮。右の拡大図は正方形の頂点と隣の辺が近づく様子](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/0194329d-b47d-43b1-b90b-7b4833e1f53d.gif)
+
+圧縮を加えると一辺は**3.886784**になりました。全体の並びはよく似ていますが、右の拡大図（55倍拡大）では、橙色の正方形の頂点と水色の正方形の辺との間にあった約0.00295の隙間が、最後にはほとんど見えなくなります。
+
+圧縮中は正方形同士が僅かに食い込むのを許し、食い込みが深いほど強く押し返すようにしています。辺長を記録するときは、正方形の大きさと角度を保ったまま中心間の距離を一様に広げて重なりを解消し、改めて全44頂点を囲む一辺を測りました。表とGIFの圧縮結果は、こうして重なりを除いて測った値です。
+
+## 同じ256通りの初期配置で比べる
+
+先ほどの16通りとは別に、シード27から282までの256通りで計算した結果を示します。焼きなましを行わない場合も調べるため、初期の格子配置から徐々に冷やしながら直接圧縮する方法と、加熱・圧縮・急冷を3回繰り返す方法も試しました。
+
+| 方法 | 1試行あたりの計算 | 一辺4未満 | 最短の一辺 |
+| --- | --- | ---: | ---: |
+| 焼きなましのみ | 10万回の提案 | 39/256 | 3.898719 |
+| 格子から直接圧縮 | 10万ステップ | 4/256 | 3.886865 |
+| 格子から加熱・圧縮・急冷を3回 | 合計10万ステップ | 33/256 | 3.887344 |
+| 焼きなまし後に圧縮 | 10万回の提案＋4万ステップ | 44/256 | 3.886784 |
+
+格子から直接圧縮した方法でも、最も短い一辺は3.886865でした。ただし、4を切れたのは256通りのうち4通りです。一方、焼きなまし後に圧縮を加えると、256通りすべてで一辺が短くなりました。短縮幅の中央値は0.003802で、新たに5通りが4を下回りました。なお、焼きなましの1回の提案で動かすのは1枚で、圧縮の1ステップでは11枚すべてを動かすため、表の回数は同じ計算時間を表しません。
+
+## 最適配置とどこが違うか
+
+Walter Trump氏が1979年に見つけた配置では、11枚の単位正方形が一辺 **3.87708359…** の正方形に収まります。2026年にはManasseh Ahmed氏がGPT-6 Astraを利用して、$n=11$の場合にこれより小さい正方形には収まらないことを証明しました。
+
+> （参考）[Trump氏による作図と辺長の計算](https://trump.de/square-packing/Packing-11-squares.pdf) ／ [最小であることの証明](https://hexagonmath.org/pdf/2611.00359v1)
+
+![同一縮尺での比較。左はシード92で格子から直接圧縮、中央は同じシードで焼きなまし後に圧縮、右はTrumpの最適配置](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/0180d03a-2bb9-4b98-8163-89dbb7891c25.png)
+
+左と中央は同じ初期配置からの結果です。直接圧縮した左図では、試行中の最短の一辺が4.000083でした。焼きなまし後に圧縮した中央の図では、4枚がほぼ平行に傾いて並んでいます。一辺は3.886784で、最適値との差は約0.00970（0.25%）です。
+
+右の最適配置では、上辺に頂点で接する1枚を含め、5枚が約40.18°傾いています。焼きなまし後の圧縮で隣り合う正方形の隙間は詰まりましたが、この256試行で5枚が斜めに並ぶ最適配置は得られませんでした。
+
+<details><summary>最初の16試行で得た配置（シード19）と最適配置の比較</summary>
+
+> 心なしか隙間が狭く見えますが、見た目では区別できませんね...。
+
+![シード19の焼きなましの最良配置とTrumpの最適配置。大きく傾いた正方形は左が4枚、右が5枚](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/52c7d187-42e7-4a7f-8319-5d7e59f1c3f1.png)
+
+左では四隅をほぼ水平な正方形が占めています。右では右上の角が空き、右辺に沿って3枚が縦に並んでいます。シード19で焼きなましだけを行った場合、最適値との辺長の差は約0.01880（0.485%）でした。
+
+</details>
+
+# まとめ
+
+今回、「Squares in Squares」の $n=11$ のケースを焼きなまし法で解いてみました。試行回数が少ないということもあり最適解を得ることはできませんでしたが、最適パッキングに肉薄する結果を得ることができました。
+
+焼きなまし法は優れたサンプリング手法の一つですが、ランダム性ゆえ、これを $n=100$ などのケースで利用しても望ましい結果を得るまでに膨大な計算が必要になりそうです。kaggleのコンペティションでは $n \leqq 1000$ の範囲で最良パッキングを競う構成になっており、上位を目指すにはさらに数段階の工夫が必要になりそうです。
+
+# 参考資料
+
+## 計算に使ったコード
+
+`python anneal_example.py`で焼きなましを、`python compress_example.py`で焼きなましとその後の圧縮を実行できます。どちらもPythonの標準ライブラリだけで動きます。
+
+<details><summary>焼きなまし法（anneal_example.py）</summary>
+
+```python
+import math
+import random
+
+
+def overlaps(a, b):
+    x, y, angle = a
+    u, v, other = b
+    dx, dy = x - u, y - v
+    diff = angle - other
+    # 辺に垂直な4軸のうち、1軸でも投影区間が離れるか接すれば重ならない。
+    limit = (1 + abs(math.cos(diff)) + abs(math.sin(diff))) / 2
+    for theta in (angle, other):
+        c, s = math.cos(theta), math.sin(theta)
+        if max(abs(c * dx + s * dy), abs(-s * dx + c * dy)) >= limit - 1e-12:
+            return False
+    return True
+
+
+def side(tiles):
+    xs, ys = [], []
+    for x, y, theta in tiles:
+        r = (abs(math.cos(theta)) + abs(math.sin(theta))) / 2
+        xs.extend((x - r, x + r))
+        ys.extend((y - r, y + r))
+    return max(max(xs) - min(xs), max(ys) - min(ys))
+
+
+def anneal(seed):
+    rng = random.Random(seed)
+    tiles = [(1.45 * x, 1.45 * y, rng.uniform(-math.pi / 4, math.pi / 4))
+             for y in range(3) for x in range(4) if (x, y) != (1, 1)]
+    start = current = best = side(tiles)
+    best_tiles = tiles.copy()
+    best_step = uphill = 0
+    first_below_four = None
+
+    for step in range(1, 100_001):
+        progress = (step - 1) / 99_999
+        temperature = 0.08 * (0.0003 / 0.08) ** progress
+        width = 0.25 * (0.01 / 0.25) ** progress
+        i = rng.randrange(len(tiles))
+        x, y, theta = tiles[i]
+        if rng.random() < 0.5:
+            new = (x + rng.uniform(-width, width), y + rng.uniform(-width, width), theta)
+        else:
+            new = (x, y, theta + rng.uniform(-width, width))
+        if any(overlaps(new, tile) for j, tile in enumerate(tiles) if j != i):
+            continue
+
+        proposal = tiles.copy()
+        proposal[i] = new
+        length = side(proposal)
+        delta = length - current
+        if delta <= 0 or rng.random() < math.exp(-delta / temperature):
+            tiles, current = proposal, length
+            uphill += int(delta > 0)
+            if current < 4 and first_below_four is None:
+                first_below_four = step
+            if current < best:
+                best, best_tiles, best_step = current, tiles.copy(), step
+
+    return dict(start=start, best=best, final=current, best_tiles=best_tiles,
+                best_step=best_step, first_below_four=first_below_four, uphill=uphill)
+
+
+if __name__ == "__main__":
+    for seed in (19, 92):
+        r = anneal(seed)
+        print(f"シード{seed}: 開始 {r['start']:.6f}、最良 {r['best']:.6f}"
+              f"（{r['best_step']:,}回目）、終了 {r['final']:.6f}")
+```
+
+</details>
+
+<details><summary>焼きなましの最良配置から剛体を圧縮する（compress_example.py）</summary>
+
+```python
+"""一辺1の正方形の配置を、外圧と減衰を使って圧縮する。"""
+import math
+
+
+def sign(x):
+    return (x > 0) - (x < 0)
+
+
+def bounds(tiles):
+    radii = [(abs(math.cos(a)) + abs(math.sin(a))) / 2 for x, y, a in tiles]
+    return [(min(t[k] - r for t, r in zip(tiles, radii)),
+             max(t[k] + r for t, r in zip(tiles, radii))) for k in (0, 1)]
+
+
+def pressure(t):
+    if t < 0.25:
+        return 0.001
+    if t < 0.70:
+        return 0.001 + 0.005 * ((t - 0.25) / 0.45)
+    if t < 0.90:
+        return 0.006 * math.exp(-math.log(300) * ((t - 0.70) / 0.20))
+    return 0.00002
+
+
+def forces(tiles, box, p):
+    axes = [(math.cos(a), math.sin(a)) for x, y, a in tiles]
+    force = [[0., 0., 0.] for _ in tiles]
+    wall_force, scale = -2 * p * box, 1.
+    for i, (x, y, _) in enumerate(tiles):
+        ci, si = axes[i]
+        r = (abs(ci) + abs(si)) / 2
+        # 壁からはみ出た長さに応じて、並進力とトルクを加える。
+        wx, wy = max(0., abs(x) + r - box / 2), max(0., abs(y) + r - box / 2)
+        force[i][0] -= sign(x) * wx
+        force[i][1] -= sign(y) * wy
+        force[i][2] -= ((-sign(ci)*si + sign(si)*ci) / 2) * (wx + wy)
+        wall_force += (wx + wy) / 2
+        for j in range(i):
+            dx, dy = tiles[j][0] - x, tiles[j][1] - y
+            if max(abs(dx), abs(dy)) > 1.415:  # 座標差が√2を超えれば重ならない
+                continue
+            cj, sj = axes[j]
+            c, s = ci*cj + si*sj, si*cj - ci*sj
+            radius = (1 + abs(c) + abs(s)) / 2
+            normals = [(ci, si), (-si, ci), (cj, sj), (-sj, cj)]
+            proj = [dx*nx + dy*ny for nx, ny in normals]
+            k = max(range(4), key=lambda k: abs(proj[k]))
+            overlap = radius - abs(proj[k])
+            if overlap <= 0:
+                continue
+            scale = max(scale, radius / abs(proj[k]))
+            nx, ny = normals[k]
+            strength = overlap * sign(proj[k])
+            for d, component in enumerate((strength * nx, strength * ny)):
+                force[j][d] += component
+                force[i][d] -= component
+            torque = overlap * ((-sign(c)*s + sign(s)*c) / 2)
+            force[i][2] -= torque
+            force[j][2] += torque
+            owner = i if k < 2 else j
+            force[owner][2] += strength * (-dx*ny + dy*nx)
+    return force, wall_force, scale
+
+
+def compress(tiles):
+    """重なりのない (x, y, 角度ラジアン) の列から最短辺長とその配置を返す。"""
+    (left, right), (bottom, top) = bounds(tiles)
+    box = best = max(right - left, top - bottom)
+    q = [[x - (left + right)/2, y - (bottom + top)/2, a] for x, y, a in tiles]
+    best_pose = [tile.copy() for tile in q]
+    velocity = [[0., 0., 0.] for _ in q]
+    dt, box_velocity, steps = 0.035, 0., 40_000
+    drag = math.exp(-0.9 * dt)
+    for step in range(steps + 1):
+        force, wall_force, scale = forces(q, box, pressure(step / steps))
+        if step % 25 == 0:
+            # 採点用のコピーだけで中心間距離を広げ、食い込みを解消する。
+            scale *= 1 + 2e-10
+            candidate = [[scale*x, scale*y, a] for x, y, a in q]
+            length = max(hi - lo for lo, hi in bounds(candidate))
+            if length < best:
+                best, best_pose = length, candidate
+        if step == steps:
+            break
+        for tile, vel, f in zip(q, velocity, force):
+            for d, inv_mass in enumerate((1, 1, 6)):  # 回転は慣性モーメント1/6
+                vel[d] = drag * (vel[d] + (inv_mass * dt) * f[d])
+                tile[d] += dt * vel[d]
+        box_velocity = drag * (box_velocity + dt * wall_force)
+        box += dt * box_velocity
+    return best, best_pose
+
+if __name__ == "__main__":
+    from anneal_example import anneal
+
+    for seed in (19, 92):
+        result = anneal(seed)
+        length, _ = compress(result["best_tiles"])
+        print(f"シード{seed}: 焼きなまし {result['best']:.6f}、圧縮後 {length:.6f}")
+```
+
+</details>
+
+
+## 計算設定
+
+本文に記載したとおり、ここでは4通りの方法を試しています。設定は以下の通り。
+
+| 方法 | 1試行あたりの計算 | 温度 $T$ | 外圧 $P$ |
+|---|---|---|---|
+| 焼きなましのみ | 1枚の移動または回転を10万回提案 | $0.08$ → $0.0003$ | なし |
+| 格子から直接圧縮 | 10万ステップ | $0.012$ → $2.4 × 10^{-11}$ | $0.002$ → $0.025$ → $0.000025$ |
+| 加熱・圧縮・急冷を3回 | 33,000ステップ×3回＋最後に1,000ステップ | 各周期で$0.13$から急冷 | 各周期で$0.006$ → $0.18$ → 約$0.00001$ |
+| 焼きなまし後に圧縮 | 10万回の提案後、最良配置から4万ステップ圧縮 | 焼きなましは1行目と同じ。圧縮中は0 | 圧縮中は$0.001$ → $0.006$ → $0.00002$ |
+
+初期構造には冒頭で図示した4列3段の格子を使い、単位正方形の中心間隔を1.45に広げてから、各正方形の向きを−45°から45°の範囲で無作為に決めています。
+
+## 反発項
+
+反発項は以下のように定義しています。
+
+| 作用 | 実装で用いた式 | 力の向き |
+|---|---|---|
+| 正方形同士の反発 | $F_{\mathrm{rep}}=k\delta,\quad k=1$ | 重なりを解消する方向 |
+| 壁からの反発 | $F_{\mathrm{wall}}=k_{\mathrm w}w,\quad k_{\mathrm w}=1$ | 壁からのはみ出し量 $w$ に応じて、壁に垂直かつ内向き |
+| 外枠に加える圧力 | $U_P=Pb^2,\quad -\partial U_P/\partial b=-2Pb$ | 外枠の一辺 $b$ を縮める方向 |
+
+今回の剛体圧縮では、2枚の正方形が食い込んだ深さ $\delta$ に比例する反発力を使いました。接触エネルギー $U_{ij}$ と、各正方形に働く反発力の大きさは次のとおりです。
+
+$$U_{ij}=\frac12 k\delta^2,\qquad F_{\mathrm{rep}}=k\delta,\qquad k=1.$$
+
+$\delta$ は、2枚の向きを固定したまま、一方を平行移動して重なりを解消するのに必要な最短距離です。辺や頂点で触れるだけなら $\delta=0$ です。例えば、傾きのない単位正方形を同じ水平線上に置き、中心間距離を $0.98$ にすると、食い込みは $0.02$ です。左の正方形には左向き、右の正方形には右向きに、それぞれ大きさ $0.02$ の力が働きます。

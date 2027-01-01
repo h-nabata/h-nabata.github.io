@@ -1,0 +1,401 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】Qwen4-35B-A3Bを2枚のArc Pro B70で動かす（Ubuntu、llama.cpp）"
+qiita_id: "5c3800bc7af93a5c52cf"
+qiita_url: "https://qiita.com/h-nabata/items/5c3800bc7af93a5c52cf"
+qiita_created: "2026-12-05T13:19:48+09:00"
+qiita_updated: "2026-12-05T19:56:44+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "Qwen4", "Qwen4-35B-A3B", "llama.cpp", "GPU"]
+permalink: "/qiita/5c3800bc7af93a5c52cf.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:184">32 GBのArc Pro B70を2枚搭載したUbuntu機で、昨日公開された<a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" rel="nofollow noopener" target="_blank">Qwen4-35B-A3B</a>のQ6_KとQ4_K_Mの動作テストを実施した。</p>
+<div data-sourcepos="5:1-8:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="6:1-6:19">
+<span id="記事の要点" class="fragment"></span><a href="#%E8%A8%98%E4%BA%8B%E3%81%AE%E8%A6%81%E7%82%B9"><i class="fa fa-link"></i></a>記事の要点</h3>
+<p data-sourcepos="7:1-7:262">Vulkan版では両モデルでテキスト生成できた。SYCL版はIntelのoneDNNを用意してから公式配布バイナリを起動できた。IntelLLVMでソースからビルドしたバイナリも起動し、どちらでもB70を2枚認識できた。</p>
+</div>
+</div>
+<h1 data-sourcepos="10:1-10:23">
+<span id="検証環境と準備" class="fragment"></span><a href="#%E6%A4%9C%E8%A8%BC%E7%92%B0%E5%A2%83%E3%81%A8%E6%BA%96%E5%82%99"><i class="fa fa-link"></i></a>検証環境と準備</h1>
+<table data-sourcepos="12:1-18:124">
+<thead>
+<tr data-sourcepos="12:1-12:37">
+<th data-sourcepos="12:2-12:9">項目</th>
+<th data-sourcepos="12:11-12:36">検証に使った環境</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="14:1-14:70">
+<td data-sourcepos="14:2-14:20">OS・カーネル</td>
+<td data-sourcepos="14:22-14:69">Ubuntu 26.04.1 LTS x86-64、<code>7.0.0-44-generic</code>
+</td>
+</tr>
+<tr data-sourcepos="15:1-15:56">
+<td data-sourcepos="15:2-15:24">推論に使ったGPU</td>
+<td data-sourcepos="15:26-15:55">Intel Arc Pro B70 32 GB × 2</td>
+</tr>
+<tr data-sourcepos="16:1-16:52">
+<td data-sourcepos="16:2-16:24">Vulkanドライバー</td>
+<td data-sourcepos="16:26-16:51">Mesa <code>26.0.8-1ubuntu0.3</code>
+</td>
+</tr>
+<tr data-sourcepos="17:1-17:73">
+<td data-sourcepos="17:2-17:27">Intel GPUランタイム</td>
+<td data-sourcepos="17:29-17:72"><code>intel-gpu-compute 26.31.39395.13-3~26.04</code></td>
+</tr>
+<tr data-sourcepos="18:1-18:124">
+<td data-sourcepos="18:2-18:12">llama.cpp</td>
+<td data-sourcepos="18:14-18:123">
+<code>b12977</code>（バージョン表示は <code>1.1.1-dev</code>）、コミット <code>1579b02545274244eb159d204218d8dfab37baf0</code>
+</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="20:1-20:143">Ubuntu 26.04.1に必要なパッケージを追加し、新しい作業ディレクトリにソースを取得する手順を以下に示す。</p>
+<blockquote data-sourcepos="22:1-22:137">
+<p data-sourcepos="22:3-22:137">以降のコマンドは <code>~/qwen4-b70</code> で実行する。 <a href="https://github.com/ggml-org/llama.cpp/releases/tag/b12977" rel="nofollow noopener" target="_blank">llama.cpp b12977</a></p>
+</blockquote>
+<div class="code-frame" data-lang="bash" data-sourcepos="24:1-36:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt update
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> build-essential cmake ninja-build pkg-config libssl-dev <span class="se">\</span>
+  git curl ca-certificates gnupg pciutils jq
+
+<span class="nb">mkdir</span> <span class="nt">-p</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/qwen4-b70"</span>
+<span class="nb">cd</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/qwen4-b70"</span>
+git clone <span class="nt">--branch</span> b12977 <span class="nt">--depth</span> 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
+git <span class="nt">-C</span> llama.cpp rev-parse HEAD
+<span class="nb">uname</span> <span class="nt">-r</span>
+lspci <span class="nt">-nn</span> | <span class="nb">grep</span> <span class="nt">-Ei</span> <span class="s1">'vga|3d controller|display controller'</span>
+<span class="nb">ls</span> <span class="nt">-l</span> /dev/dri/renderD<span class="k">*</span>
+</code></pre></div></div>
+<p data-sourcepos="38:1-38:110">GPUがPCIデバイスとして表示され、<code>/dev/dri/renderD*</code> が作られていることを確認する。</p>
+<blockquote data-sourcepos="40:1-41:147">
+<p data-sourcepos="40:3-41:147">デバイスの所有グループが <code>render</code> で、実行ユーザーにアクセス権がない場合は <code>sudo usermod -aG render "$USER"</code> を実行し、ログインし直す。<br>
+（参考：<a href="https://dgpu-docs.intel.com/installation-guides/installing-omix.html#gpu-access-permissions" rel="nofollow noopener" target="_blank">IntelのGPUアクセス権の説明</a>）</p>
+</blockquote>
+<h2 data-sourcepos="43:1-43:24">
+<span id="vulkan版のビルド" class="fragment"></span><a href="#vulkan%E7%89%88%E3%81%AE%E3%83%93%E3%83%AB%E3%83%89"><i class="fa fa-link"></i></a>Vulkan版のビルド</h2>
+<p data-sourcepos="45:1-45:377">Intel GPU用のMesaドライバーと、Vulkan版のビルドに必要なヘッダー、シェーダーコンパイラーを入れる。CMakeが生成物を <code>build-vulkan</code> に置くよう指定し、<code>llama-server</code> をビルドする。 <a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/build.md#vulkan" rel="nofollow noopener" target="_blank">llama.cppのVulkanビルド手順</a></p>
+<div class="code-frame" data-lang="bash" data-sourcepos="48:1-59:3"><div class="highlight"><pre><code><span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> mesa-vulkan-drivers vulkan-tools libvulkan-dev glslc spirv-headers
+dpkg-query <span class="nt">-W</span> mesa-vulkan-drivers libvulkan1
+vulkaninfo <span class="nt">--summary</span>
+
+cmake <span class="nt">-S</span> llama.cpp <span class="nt">-B</span> build-vulkan <span class="nt">-G</span> Ninja <span class="se">\</span>
+  <span class="nt">-DCMAKE_BUILD_TYPE</span><span class="o">=</span>Release <span class="nt">-DGGML_NATIVE</span><span class="o">=</span>OFF <span class="nt">-DGGML_VULKAN</span><span class="o">=</span>ON <span class="se">\</span>
+  <span class="nt">-DLLAMA_BUILD_TESTS</span><span class="o">=</span>OFF <span class="nt">-DLLAMA_BUILD_EXAMPLES</span><span class="o">=</span>OFF
+cmake <span class="nt">--build</span> build-vulkan <span class="nt">--target</span> llama-server <span class="nt">--parallel</span> 6
+./build-vulkan/bin/llama-server <span class="nt">--version</span>
+./build-vulkan/bin/llama-server <span class="nt">--list-devices</span>
+</code></pre></div></div>
+<h3 data-sourcepos="61:1-61:46">
+<span id="実測に使った公式配布バイナリ" class="fragment"></span><a href="#%E5%AE%9F%E6%B8%AC%E3%81%AB%E4%BD%BF%E3%81%A3%E3%81%9F%E5%85%AC%E5%BC%8F%E9%85%8D%E5%B8%83%E3%83%90%E3%82%A4%E3%83%8A%E3%83%AA"><i class="fa fa-link"></i></a>実測に使った公式配布バイナリ</h3>
+<p data-sourcepos="63:1-63:251">Q6_KとQ4_K_Mの生成試験には、同じ <code>b12977</code> の公式Vulkanバイナリを使った。配布ファイルを取得し、SHA-256を照合してから展開する。 <a href="https://github.com/ggml-org/llama.cpp/releases/tag/b12977" rel="nofollow noopener" target="_blank">公式リリース</a></p>
+<div class="code-frame" data-lang="bash" data-sourcepos="65:1-74:3"><div class="highlight"><pre><code><span class="nv">asset</span><span class="o">=</span>llama-b12977-bin-ubuntu-vulkan-x64.tar.gz
+curl <span class="nt">-fL</span> <span class="nt">-o</span> <span class="s2">"</span><span class="nv">$asset</span><span class="s2">"</span> <span class="s2">"https://github.com/ggml-org/llama.cpp/releases/download/b12977/</span><span class="nv">$asset</span><span class="s2">"</span> <span class="o">&amp;&amp;</span>
+  <span class="nb">printf</span> <span class="s1">'%s  %s\n'</span> 0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a <span class="s2">"</span><span class="nv">$asset</span><span class="s2">"</span> |
+  <span class="nb">sha256sum</span> <span class="nt">-c</span> - <span class="o">&amp;&amp;</span>
+  <span class="nb">mkdir</span> <span class="nt">-p</span> runtime/vulkan <span class="o">&amp;&amp;</span>
+  <span class="nb">tar</span> <span class="nt">-xzf</span> <span class="s2">"</span><span class="nv">$asset</span><span class="s2">"</span> <span class="nt">-C</span> runtime/vulkan <span class="nt">--strip-components</span><span class="o">=</span>1
+./runtime/vulkan/llama-server <span class="nt">--version</span>
+./runtime/vulkan/llama-server <span class="nt">--list-devices</span>
+</code></pre></div></div>
+<p data-sourcepos="76:1-76:279">検証機では <code>Intel(R) Graphics (BMG G31)</code> と表示された2枚がB70だった。手元のラベルは <code>vulkaninfo --summary</code> と <code>--list-devices</code> の表示を照合して確認する。Vulkanで生成を試す場合は「GGUFの取得とサーバーの起動」に進む。</p>
+<table data-sourcepos="78:1-82:46">
+<thead>
+<tr data-sourcepos="78:1-78:41">
+<th data-sourcepos="78:2-78:6">GPU</th>
+<th data-sourcepos="78:8-78:24">PCIアドレス</th>
+<th data-sourcepos="78:26-78:33">Vulkan</th>
+<th data-sourcepos="78:35-78:40">SYCL</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="80:1-80:54">
+<td data-sourcepos="80:2-80:14">Arc Pro B70</td>
+<td data-sourcepos="80:16-80:31"><code>0000:03:00.0</code></td>
+<td data-sourcepos="80:33-80:43"><code>Vulkan1</code></td>
+<td data-sourcepos="80:45-80:53"><code>SYCL0</code></td>
+</tr>
+<tr data-sourcepos="81:1-81:54">
+<td data-sourcepos="81:2-81:14">Arc Pro B70</td>
+<td data-sourcepos="81:16-81:31"><code>0000:0c:00.0</code></td>
+<td data-sourcepos="81:33-81:43"><code>Vulkan2</code></td>
+<td data-sourcepos="81:45-81:53"><code>SYCL1</code></td>
+</tr>
+<tr data-sourcepos="82:1-82:46">
+<td data-sourcepos="82:2-82:14">RTX 3060 Ti</td>
+<td data-sourcepos="82:16-82:31"><code>0000:06:00.0</code></td>
+<td data-sourcepos="82:33-82:43"><code>Vulkan0</code></td>
+<td data-sourcepos="82:45-82:45"></td>
+</tr>
+</tbody>
+</table>
+<h2 data-sourcepos="84:1-84:22">
+<span id="sycl版のビルド" class="fragment"></span><a href="#sycl%E7%89%88%E3%81%AE%E3%83%93%E3%83%AB%E3%83%89"><i class="fa fa-link"></i></a>SYCL版のビルド</h2>
+<h3 data-sourcepos="86:1-86:46">
+<span id="intel-gpuランタイムとoneapiの導入" class="fragment"></span><a href="#intel-gpu%E3%83%A9%E3%83%B3%E3%82%BF%E3%82%A4%E3%83%A0%E3%81%A8oneapi%E3%81%AE%E5%B0%8E%E5%85%A5"><i class="fa fa-link"></i></a>Intel GPUランタイムとoneAPIの導入</h3>
+<p data-sourcepos="88:1-88:464">SYCLのビルドと実行にはIntel GPUランタイムとoneAPIを使う。まずIntel OMIXのリポジトリを登録する。下の <code>resolute</code> はUbuntu 26.04のコードネームで、<code>0.4.0</code> は検証機で使ったOMIXのバージョンだ。<code>intel-gpu-compute</code> を入れると、Level ZeroのGPUドライバーと開発用ヘッダー、<code>xpu-smi</code> も入る。 <a href="https://dgpu-docs.intel.com/installation-guides/installing-omix.html" rel="nofollow noopener" target="_blank">Intel OMIXの導入手順</a></p>
+<div class="code-frame" data-lang="bash" data-sourcepos="90:1-101:3"><div class="highlight"><pre><code>curl <span class="nt">-fsSL</span> https://repositories.intel.com/gpu/intel-graphics.key |
+  gpg <span class="nt">--dearmor</span> |
+  <span class="nb">sudo tee</span> /usr/share/keyrings/intel-graphics.gpg <span class="o">&gt;</span>/dev/null
+<span class="nb">printf</span> <span class="s1">'%s\n'</span> <span class="s1">'deb [arch=amd64 signed-by=/usr/share/keyrings/intel-graphics.gpg] https://repositories.intel.com/gpu/ubuntu resolute/intel-omix/0.4.0 unified'</span> |
+  <span class="nb">sudo tee</span> /etc/apt/sources.list.d/intel-omix.list <span class="o">&gt;</span>/dev/null
+<span class="nb">sudo </span>apt update
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> intel-gpu-compute
+dpkg-query <span class="nt">-W</span> intel-gpu-compute
+xpu-smi discovery
+pkg-config <span class="nt">--modversion</span> level-zero
+</code></pre></div></div>
+<p data-sourcepos="103:1-103:283">次にIntel oneAPIのリポジトリから、コンパイラー、oneMKL、oneDNNの開発用パッケージを入れる。oneDNN本体には実行時に使う <code>libdnnl.so.3</code> が入る。開発用パッケージにはビルドで使うヘッダーと <code>dnnl-config.cmake</code> が入る。</p>
+<blockquote data-sourcepos="105:1-107:118">
+<p data-sourcepos="105:3-105:14">（参考）</p>
+<ul data-sourcepos="106:3-107:118">
+<li data-sourcepos="106:3-106:167"><a href="https://www.intel.com/content/www/us/en/docs/oneapi-toolkit/installation-guide-linux/latest/install-oneapi-toolkit-with-apt.html" rel="nofollow noopener" target="_blank">Intel oneAPIのAPT導入手順</a></li>
+<li data-sourcepos="107:3-107:118"><a href="https://www.intel.com/content/www/us/en/developer/tools/oneapi/onednn-download.html" rel="nofollow noopener" target="_blank">Intel oneDNNの入手手順</a></li>
+</ul>
+</blockquote>
+<div class="code-frame" data-lang="bash" data-sourcepos="109:1-120:3"><div class="highlight"><pre><code>curl <span class="nt">-fsSL</span> https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB |
+  gpg <span class="nt">--dearmor</span> |
+  <span class="nb">sudo tee</span> /usr/share/keyrings/oneapi-archive-keyring.gpg <span class="o">&gt;</span>/dev/null
+<span class="nb">printf</span> <span class="s1">'%s\n'</span> <span class="s1">'deb [arch=amd64 signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main'</span> |
+  <span class="nb">sudo tee</span> /etc/apt/sources.list.d/oneapi.list <span class="o">&gt;</span>/dev/null
+<span class="nb">sudo </span>apt update
+<span class="nb">sudo </span>apt <span class="nb">install</span> <span class="nt">-y</span> intel-oneapi-compiler-dpcpp-cpp-2026.2 <span class="se">\</span>
+  intel-oneapi-mkl-sycl-devel-2026.2 intel-oneapi-dnnl-devel-2026.1
+dpkg-query <span class="nt">-W</span> intel-oneapi-dpcpp-cpp-2026.2 <span class="se">\</span>
+  intel-oneapi-mkl-sycl-devel-2026.2 intel-oneapi-dnnl-devel-2026.1
+</code></pre></div></div>
+<p data-sourcepos="122:1-122:308">検証機では検証用ディレクトリに <code>dpkg-deb -x</code> でパッケージを展開した。使用したバージョンはIntelLLVMとoneMKLが2026.2.0系、oneDNN本体と開発用パッケージが <code>2026.1.0-617</code>。上のAPTコマンドでは各パッケージの2026.2系または2026.1系が入る。</p>
+<h3 data-sourcepos="124:1-124:27">
+<span id="cmakeでonednnを指定" class="fragment"></span><a href="#cmake%E3%81%A7onednn%E3%82%92%E6%8C%87%E5%AE%9A"><i class="fa fa-link"></i></a>CMakeでoneDNNを指定</h3>
+<p data-sourcepos="126:1-126:471"><code>setvars.sh</code> を読み込むと、そのシェルでoneAPIのコンパイラーやライブラリを使える。<code>DNNL_DIR</code> には <code>dnnl-config.cmake</code> があるディレクトリを指定する。ビルド後に <code>ldd</code> で共有ライブラリの読み込み先を確認する。必要に応じてggml-org公式の <a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/backend/SYCL.md" rel="nofollow noopener" target="_blank">llama.cppのSYCLビルド手順</a> も参照する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="128:1-142:3"><div class="highlight"><pre><code><span class="nb">source</span> /opt/intel/oneapi/setvars.sh
+<span class="nb">export </span><span class="nv">ONEAPI_DEVICE_SELECTOR</span><span class="o">=</span>level_zero:gpu
+icpx <span class="nt">--version</span>
+<span class="nv">dnnl_dir</span><span class="o">=</span>/opt/intel/oneapi/dnnl/2026.1/lib/cmake/dnnl
+
+cmake <span class="nt">-S</span> llama.cpp <span class="nt">-B</span> build-sycl <span class="nt">-G</span> Ninja <span class="se">\</span>
+  <span class="nt">-DCMAKE_BUILD_TYPE</span><span class="o">=</span>Release <span class="nt">-DCMAKE_C_COMPILER</span><span class="o">=</span>icx <span class="nt">-DCMAKE_CXX_COMPILER</span><span class="o">=</span>icpx <span class="se">\</span>
+  <span class="nt">-DGGML_NATIVE</span><span class="o">=</span>OFF <span class="nt">-DGGML_SYCL</span><span class="o">=</span>ON <span class="nt">-DGGML_SYCL_DNN</span><span class="o">=</span>ON <span class="nt">-DGGML_SYCL_F16</span><span class="o">=</span>OFF <span class="se">\</span>
+  <span class="nt">-DDNNL_DIR</span><span class="o">=</span><span class="s2">"</span><span class="nv">$dnnl_dir</span><span class="s2">"</span> <span class="nt">-DLLAMA_BUILD_TESTS</span><span class="o">=</span>OFF <span class="nt">-DLLAMA_BUILD_EXAMPLES</span><span class="o">=</span>OFF
+cmake <span class="nt">--build</span> build-sycl <span class="nt">--target</span> llama-server <span class="nt">--parallel</span> 6
+ldd ./build-sycl/bin/libggml-sycl.so | <span class="nb">grep</span> <span class="nt">-E</span> <span class="s1">'libdnnl|libsycl|not found'</span>
+./build-sycl/bin/llama-server <span class="nt">--version</span>
+./build-sycl/bin/llama-server <span class="nt">--list-devices</span>
+</code></pre></div></div>
+<p data-sourcepos="144:1-144:130">検証機ではIntelLLVMでビルドしたSYCL版が <code>libdnnl.so.3</code> と <code>libsycl.so.9</code> を読み込み、B70を2枚認識した。</p>
+<div data-sourcepos="146:1-179:3" class="note warn">
+<span class="fa fa-fw fa-exclamation-circle"></span><div>
+<h3 data-sourcepos="147:1-147:39">
+<span id="syclで発生した2つのエラー" class="fragment"></span><a href="#sycl%E3%81%A7%E7%99%BA%E7%94%9F%E3%81%97%E3%81%9F2%E3%81%A4%E3%81%AE%E3%82%A8%E3%83%A9%E3%83%BC"><i class="fa fa-link"></i></a>SYCLで発生した2つのエラー</h3>
+<h4 data-sourcepos="149:1-149:66">
+<span id="-公式配布版の起動時にonednnが見つからない" class="fragment"></span><a href="#-%E5%85%AC%E5%BC%8F%E9%85%8D%E5%B8%83%E7%89%88%E3%81%AE%E8%B5%B7%E5%8B%95%E6%99%82%E3%81%ABonednn%E3%81%8C%E8%A6%8B%E3%81%A4%E3%81%8B%E3%82%89%E3%81%AA%E3%81%84"><i class="fa fa-link"></i></a>① 公式配布版の起動時にoneDNNが見つからない</h4>
+<p data-sourcepos="151:1-151:501">最初に公式のUbuntu x64向けSYCL FP32バイナリを試した。<code>--version</code> と <code>--list-devices</code> はどちらも <code>libdnnl.so.3: cannot open shared object file</code> で終了した。Ubuntuの <code>libdnnl-sycl3</code> に入っていたのは <code>libdnnl-sycl.so.3</code> で、依存先は <code>libsycl.so.8</code> だった。公式配布版は <code>libdnnl.so.3</code> と <code>libsycl.so.9</code> を要求する。上の手順で使ったIntelのパッケージをそろえたところ、公式配布版が起動し、B70を2枚認識した。</p>
+<p data-sourcepos="153:1-153:406">公式バイナリのビルドに使ったライブラリとそのバージョンは <code>.github/workflows/release.yml</code> で確認できる。<code>b12977</code> のUbuntu 24.04向けSYCLバイナリのビルドには、Intel oneAPI Deep Learning Essentials <code>2026.2.0.640</code> と単体のIntel oneDNN <code>2026.1.0.625</code> が使われていた。以前WSL2でXeStrataを試したときに使ったoneAPIは <code>2026.1.1</code> だった。</p>
+<blockquote data-sourcepos="155:1-158:84">
+<p data-sourcepos="155:3-155:14">（参考）</p>
+<ul data-sourcepos="156:3-158:84">
+<li data-sourcepos="156:3-156:158"><a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/backend/SYCL.md#ubuntu-2404" rel="nofollow noopener" target="_blank">llama.cppのSYCL配布版の説明</a></li>
+<li data-sourcepos="157:3-157:160"><a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/.github/workflows/release.yml#L1433-L1460" rel="nofollow noopener" target="_blank">b12977のリリース設定</a></li>
+<li data-sourcepos="158:3-158:84"><a href="/qiita/2446e016df04e8349982.html" id="reference-5626e2b31665905da3b6">XeStrataの検証記事</a></li>
+</ul>
+</blockquote>
+<h4 data-sourcepos="160:1-160:51">
+<span id="-clangでビルドした版のbf16エラー" class="fragment"></span><a href="#-clang%E3%81%A7%E3%83%93%E3%83%AB%E3%83%89%E3%81%97%E3%81%9F%E7%89%88%E3%81%AEbf16%E3%82%A8%E3%83%A9%E3%83%BC"><i class="fa fa-link"></i></a>② Clangでビルドした版のBF16エラー</h4>
+<p data-sourcepos="162:1-162:414">同じソースを手元のDPC++（Clang 23.1.1）とoneMKLでビルドする方法も試した。このビルドではoneDNNを無効にした。B70を2枚認識し、Qwen3.8-27Bは生成まで進んだ。Qwen4のQ6_Kも全41層をGPUに配置できたが、その直後のウォームアップで <code>convert.cpp:793: fatal error: unsupport data type=bf16</code> が出て、サーバーは2回とも異常終了した。</p>
+<p data-sourcepos="164:1-164:349">Q6_KのGGUFにはBF16テンソルが213個含まれていた。<code>b12977</code> がSYCL版にBF16の変換処理を組み込むには、BF16ヘッダーと <code>__INTEL_LLVM_COMPILER</code> マクロが必要である。手元のClangにはヘッダーがあったが、マクロが未定義だったため、BF16の変換処理が組み込まれていなかった。</p>
+<blockquote data-sourcepos="166:1-169:146">
+<p data-sourcepos="166:3-166:41">（ビルド手順に関する情報）</p>
+<ul data-sourcepos="167:3-169:146">
+<li data-sourcepos="167:3-167:141"><a href="https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF-old/blob/139730111990ae9f6dee8c4660d15a3b7a127c95/README.md" rel="nofollow noopener" target="_blank">GGUFの量子化メモ</a></li>
+<li data-sourcepos="168:3-168:153"><a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/ggml/src/ggml-sycl/common.hpp#L37" rel="nofollow noopener" target="_blank">BF16を有効にする条件</a></li>
+<li data-sourcepos="169:3-169:146"><a href="https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/ggml/src/ggml-sycl/convert.cpp#L781" rel="nofollow noopener" target="_blank">BF16の変換処理</a></li>
+</ul>
+</blockquote>
+<p data-sourcepos="171:1-171:281">そこで、上のリンク先で示されている手順に従い、CMakeでIntel oneAPI 2026.2.0の <code>icx</code> と <code>icpx</code> を指定して、新しいビルドディレクトリでSYCL版をビルドし直した。<code>icpx</code> ではBF16ヘッダーとマクロの両方を確認できた。</p>
+<p data-sourcepos="173:1-173:268">再ビルドした <code>llama-server</code> は <code>libdnnl.so.3</code> と <code>libsycl.so.9</code> を読み込み、B70を2枚認識した。公式配布バイナリと再ビルドしたバイナリの両方で、BF16からFP16・FP32への変換関数を取得できることも確認した。</p>
+<hr data-sourcepos="175:1-176:0">
+<p data-sourcepos="177:1-177:229"><code>--list-devices</code>、重みの配置、ウォームアップ、テキスト生成の順に確認すると、共有ライブラリの読み込みと、モデルの推論処理のどちらで止まったかを切り分けやすい。</p>
+</div>
+</div>
+<h1 data-sourcepos="181:1-181:39">
+<span id="ggufの取得とサーバーの起動" class="fragment"></span><a href="#gguf%E3%81%AE%E5%8F%96%E5%BE%97%E3%81%A8%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E3%81%AE%E8%B5%B7%E5%8B%95"><i class="fa fa-link"></i></a>GGUFの取得とサーバーの起動</h1>
+<h2 data-sourcepos="183:1-183:33">
+<span id="モデルのダウンロード" class="fragment"></span><a href="#%E3%83%A2%E3%83%87%E3%83%AB%E3%81%AE%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89"><i class="fa fa-link"></i></a>モデルのダウンロード</h2>
+<p data-sourcepos="185:1-185:332">使用したGGUFは配布元の保存リポジトリにある。Q4_K_Mは36.01 GB、Q6_Kは51.01 GB。下のコードは両方を取得する例で、片方だけ使う場合は必要な <code>download_gguf</code> の行を実行する。途中で転送が止まったら、同じコマンドを再実行すると <code>.part</code> から再開する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="187:1-206:3"><div class="highlight"><pre><code><span class="nb">mkdir</span> <span class="nt">-p</span> models
+<span class="nv">repo</span><span class="o">=</span>https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF-old
+<span class="nv">rev</span><span class="o">=</span>139730111990ae9f6dee8c4660d15a3b7a127c95
+
+download_gguf<span class="o">()</span> <span class="o">{</span>
+  <span class="nb">local </span><span class="nv">name</span><span class="o">=</span><span class="nv">$1</span> <span class="nv">digest</span><span class="o">=</span><span class="nv">$2</span>
+  <span class="k">if</span> <span class="o">[</span> <span class="nt">-f</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">"</span> <span class="o">]</span><span class="p">;</span> <span class="k">then
+    </span><span class="nb">printf</span> <span class="s1">'%s  %s\n'</span> <span class="s2">"</span><span class="nv">$digest</span><span class="s2">"</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">"</span> | <span class="nb">sha256sum</span> <span class="nt">-c</span> -
+    <span class="k">return
+  fi
+  </span>curl <span class="nt">-fL</span> <span class="nt">--continue-at</span> - <span class="nt">--output</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">.part"</span> <span class="se">\</span>
+    <span class="s2">"</span><span class="nv">$repo</span><span class="s2">/resolve/</span><span class="nv">$rev</span><span class="s2">/</span><span class="nv">$name</span><span class="s2">?download=true&amp;run=</span><span class="si">$(</span><span class="nb">date</span> +%s<span class="si">)</span><span class="s2">"</span> <span class="o">&amp;&amp;</span>
+    <span class="nb">printf</span> <span class="s1">'%s  %s\n'</span> <span class="s2">"</span><span class="nv">$digest</span><span class="s2">"</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">.part"</span> | <span class="nb">sha256sum</span> <span class="nt">-c</span> - <span class="o">&amp;&amp;</span>
+    <span class="nb">mv</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">.part"</span> <span class="s2">"models/</span><span class="nv">$name</span><span class="s2">"</span>
+<span class="o">}</span>
+
+download_gguf Qwen4-35B-A3B-Q4_K_M.gguf 064e8f1ca0dd253ca8e6ee0120824aec43c005163654e69f7f770bf640197dea
+download_gguf Qwen4-35B-A3B-Q6_K.gguf 6c23a97a50f2b56600118e494c5c9737aeb34f60212c33c5cc85ce2b52b63888
+</code></pre></div></div>
+<h2 data-sourcepos="209:1-209:27">
+<span id="起動生成の確認" class="fragment"></span><a href="#%E8%B5%B7%E5%8B%95%E7%94%9F%E6%88%90%E3%81%AE%E7%A2%BA%E8%AA%8D"><i class="fa fa-link"></i></a>起動・生成の確認</h2>
+<blockquote data-sourcepos="211:1-211:219">
+<p data-sourcepos="211:3-211:219">ここで示している起動引数は公式VulkanバイナリでQ6_Kを試したときのものである。今回、Q4_K_Mのパイロット試験でもモデル名とポートを変えて同じ構成を使った。</p>
+</blockquote>
+<p data-sourcepos="213:1-213:340">Vulkan版をソースからビルドした場合は <code>server=./build-vulkan/bin/llama-server</code> に変更する。<code>devices</code> には先ほど確認したB70のラベルを2つ指定する。SYCL版を試す場合は <code>setvars.sh</code> を読み込んだシェルで、<code>server=./build-sycl/bin/llama-server</code> と <code>devices=SYCL0,SYCL1</code> を指定する。</p>
+<p data-sourcepos="215:1-215:311"><code>--split-mode layer --tensor-split 1,1</code> で2枚に層を分ける。コンテキストは32,768トークン、並列数は1、KVキャッシュはF16とした。埋め込み表はメモリーマップを使って必要な部分を遅延読み込みし、MTPとプロンプトキャッシュは無効にした。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="217:1-224:3"><div class="highlight"><pre><code><span class="nv">server</span><span class="o">=</span>./runtime/vulkan/llama-server
+<span class="nv">devices</span><span class="o">=</span>Vulkan1,Vulkan2
+<span class="nv">quant</span><span class="o">=</span>Q6_K           <span class="c"># Q4_K_Mを使う場合はここを変更</span>
+<span class="nv">port</span><span class="o">=</span>50917
+
+ss <span class="nt">-ltn</span> <span class="s2">"sport = :</span><span class="nv">$port</span><span class="s2">"</span>
+</code></pre></div></div>
+<p data-sourcepos="226:1-226:162">ポートを使用中のプロセスがなければ、同じ端末でサーバーを起動する。<code>127.0.0.1</code> を指定して接続元をローカルに限る。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="228:1-238:3"><div class="highlight"><pre><code><span class="s2">"</span><span class="nv">$server</span><span class="s2">"</span> <span class="se">\</span>
+  <span class="nt">-m</span> <span class="s2">"models/Qwen4-35B-A3B-</span><span class="nv">$quant</span><span class="s2">.gguf"</span> <span class="nt">--alias</span> <span class="s2">"</span><span class="nv">$quant</span><span class="s2">"</span> <span class="se">\</span>
+  <span class="nt">--host</span> 127.0.0.1 <span class="nt">--port</span> <span class="s2">"</span><span class="nv">$port</span><span class="s2">"</span> <span class="se">\</span>
+  <span class="nt">--device</span> <span class="s2">"</span><span class="nv">$devices</span><span class="s2">"</span> <span class="nt">--split-mode</span> layer <span class="nt">--tensor-split</span> 1,1 <span class="se">\</span>
+  <span class="nt">--n-gpu-layers</span> all <span class="nt">--fit</span> off <span class="nt">--ctx-size</span> 32768 <span class="nt">--parallel</span> 1 <span class="se">\</span>
+  <span class="nt">--cache-type-k</span> f16 <span class="nt">--cache-type-v</span> f16 <span class="nt">--load-mode</span> mmap <span class="nt">--lazy-mode</span> on <span class="se">\</span>
+  <span class="nt">--no-mmproj</span> <span class="nt">--spec-type</span> none <span class="nt">--no-cache-prompt</span> <span class="nt">--cache-ram</span> 0 <span class="se">\</span>
+  <span class="nt">--no-cache-idle-slots</span> <span class="nt">--no-context-shift</span> <span class="nt">--jinja</span> <span class="nt">--reasoning-format</span> deepseek <span class="se">\</span>
+  <span class="nt">--verbosity</span> 4 <span class="nt">--cors-origins</span> http://127.0.0.1 2&gt;&amp;1 | <span class="nb">tee</span> <span class="s2">"llama-</span><span class="nv">$quant</span><span class="s2">.log"</span>
+</code></pre></div></div>
+<p data-sourcepos="240:1-240:262">別の端末で <code>/health</code> が <code>{"status":"ok"}</code> を返すことを確認する。続いて短い質問を送り、<code>.choices[0].message.content</code> に生成結果が入ることを確かめる。<code>port</code> と <code>quant</code> はサーバーに指定した値に合わせる。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="242:1-259:3"><div class="highlight"><pre><code><span class="nb">cd</span> <span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/qwen4-b70"</span>
+<span class="nv">port</span><span class="o">=</span>50917
+<span class="nv">quant</span><span class="o">=</span>Q6_K
+curl <span class="nt">-fsS</span> <span class="s2">"http://127.0.0.1:</span><span class="nv">$port</span><span class="s2">/health"</span>
+
+jq <span class="nt">-n</span> <span class="nt">--arg</span> model <span class="s2">"</span><span class="nv">$quant</span><span class="s2">"</span> <span class="s1">'{
+  model: $model,
+  messages: [{role: "user", content: "リーマン予想を解いてください。"}],
+  reasoning_effort: "none",
+  max_tokens: 128
+}'</span> |
+  curl <span class="nt">-fsS</span> <span class="s2">"http://127.0.0.1:</span><span class="nv">$port</span><span class="s2">/v1/chat/completions"</span> <span class="nt">--json</span> @- |
+  jq <span class="nt">-er</span> <span class="s1">'.choices[0].message.content | select(type == "string" and length &gt; 0)'</span>
+
+<span class="nb">grep</span> <span class="nt">-E</span> <span class="s1">'using device|lazy read enabled|offloaded|model buffer size|KV buffer size|compute buffer size|n_ctx_slot'</span> <span class="se">\</span>
+  <span class="s2">"llama-</span><span class="nv">$quant</span><span class="s2">.log"</span>
+</code></pre></div></div>
+<h1 data-sourcepos="261:1-261:17">
+<span id="gpuへの配置" class="fragment"></span><a href="#gpu%E3%81%B8%E3%81%AE%E9%85%8D%E7%BD%AE"><i class="fa fa-link"></i></a>GPUへの配置</h1>
+<blockquote data-sourcepos="263:1-263:73">
+<p data-sourcepos="263:3-263:73">以下はVulkan版ビルドの llama.cpp での検証結果である。</p>
+</blockquote>
+<p data-sourcepos="265:1-265:239">両方のGGUFで全41層を2枚のGPUに配置できた。起動ログで <code>n_ctx_slot = 32768</code> とF16のK/Vキャッシュを確認した。配分は以下の通り。少し雑だが今回は1:1の分割比でのみテストしている。</p>
+<blockquote data-sourcepos="267:1-267:125">
+<p data-sourcepos="267:3-267:125"><code>--tensor-split 1,1</code> で分けているのはモデルの層で、engramなどが分割されているわけではない。</p>
+</blockquote>
+<table data-sourcepos="269:1-272:49">
+<thead>
+<tr data-sourcepos="269:1-269:144">
+<th data-sourcepos="269:2-269:12">量子化</th>
+<th style="text-align: right" data-sourcepos="269:14-269:53">B70 1枚目のモデルバッファー</th>
+<th style="text-align: right" data-sourcepos="269:55-269:94">B70 2枚目のモデルバッファー</th>
+<th style="text-align: right" data-sourcepos="269:96-269:143">mmapで遅延読み込みした埋め込み表</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="271:1-271:47">
+<td data-sourcepos="271:2-271:7">Q6_K</td>
+<td style="text-align: right" data-sourcepos="271:9-271:20">14,226 MiB</td>
+<td style="text-align: right" data-sourcepos="271:22-271:33">13,260 MiB</td>
+<td style="text-align: right" data-sourcepos="271:35-271:46">20,752 MiB</td>
+</tr>
+<tr data-sourcepos="272:1-272:49">
+<td data-sourcepos="272:2-272:9">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="272:11-272:22">10,587 MiB</td>
+<td style="text-align: right" data-sourcepos="272:24-272:35">10,041 MiB</td>
+<td style="text-align: right" data-sourcepos="272:37-272:48">13,428 MiB</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="274:1-274:370">各GPUではモデルバッファーに加え、KV関連のバッファーを計400 MiB（通常320 MiB、インデクサー80 MiB）使った。再帰状態や演算用のバッファーもあるため、VRAMのピーク使用量は推論中に測る。Q6_KとQ4_K_Mでそれぞれ2問を試し、APIから推論テキストと最終回答を個別に取得できた。</p>
+<h1 data-sourcepos="276:1-276:26">
+<span id="実測速度vulkan" class="fragment"></span><a href="#%E5%AE%9F%E6%B8%AC%E9%80%9F%E5%BA%A6vulkan"><i class="fa fa-link"></i></a>実測速度（Vulkan）</h1>
+<p data-sourcepos="278:1-278:254">HARDのパイロット2問を、どちらの量子化でもB70×2、<code>layer</code> 分割 <code>1,1</code>、コンテキスト32,768、F16のKVキャッシュ、並列1で実行した。表は各条件1回の実測値。GPUの配分を調整する前の結果である。</p>
+<table data-sourcepos="280:1-285:74">
+<thead>
+<tr data-sourcepos="280:1-280:162">
+<th data-sourcepos="280:2-280:9">問題</th>
+<th data-sourcepos="280:11-280:21">量子化</th>
+<th style="text-align: right" data-sourcepos="280:23-280:42">入力トークン</th>
+<th style="text-align: right" data-sourcepos="280:44-280:63">生成トークン</th>
+<th style="text-align: right" data-sourcepos="280:65-280:84">Prefill（tok/s）</th>
+<th style="text-align: right" data-sourcepos="280:86-280:104">Decode（tok/s）</th>
+<th style="text-align: right" data-sourcepos="280:106-280:137">最初の出力まで（秒）</th>
+<th style="text-align: right" data-sourcepos="280:139-280:161">完了まで（秒）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="282:1-282:69">
+<td data-sourcepos="282:2-282:15"><code>LP-LOG-P01</code></td>
+<td data-sourcepos="282:17-282:22">Q6_K</td>
+<td style="text-align: right" data-sourcepos="282:24-282:28">268</td>
+<td style="text-align: right" data-sourcepos="282:30-282:36">1,365</td>
+<td style="text-align: right" data-sourcepos="282:38-282:45">124.27</td>
+<td style="text-align: right" data-sourcepos="282:47-282:53">15.79</td>
+<td style="text-align: right" data-sourcepos="282:55-282:60">2.16</td>
+<td style="text-align: right" data-sourcepos="282:62-282:68">88.55</td>
+</tr>
+<tr data-sourcepos="283:1-283:71">
+<td data-sourcepos="283:2-283:15"><code>LP-LOG-P01</code></td>
+<td data-sourcepos="283:17-283:24">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="283:26-283:30">268</td>
+<td style="text-align: right" data-sourcepos="283:32-283:38">1,252</td>
+<td style="text-align: right" data-sourcepos="283:40-283:47">297.96</td>
+<td style="text-align: right" data-sourcepos="283:49-283:55">28.48</td>
+<td style="text-align: right" data-sourcepos="283:57-283:62">0.91</td>
+<td style="text-align: right" data-sourcepos="283:64-283:70">44.83</td>
+</tr>
+<tr data-sourcepos="284:1-284:72">
+<td data-sourcepos="284:2-284:15"><code>SP-CHE-P05</code></td>
+<td data-sourcepos="284:17-284:22">Q6_K</td>
+<td style="text-align: right" data-sourcepos="284:24-284:30">1,013</td>
+<td style="text-align: right" data-sourcepos="284:32-284:38">4,761</td>
+<td style="text-align: right" data-sourcepos="284:40-284:47">802.65</td>
+<td style="text-align: right" data-sourcepos="284:49-284:55">11.55</td>
+<td style="text-align: right" data-sourcepos="284:57-284:62">1.27</td>
+<td style="text-align: right" data-sourcepos="284:64-284:71">413.39</td>
+</tr>
+<tr data-sourcepos="285:1-285:74">
+<td data-sourcepos="285:2-285:15"><code>SP-CHE-P05</code></td>
+<td data-sourcepos="285:17-285:24">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="285:26-285:32">1,013</td>
+<td style="text-align: right" data-sourcepos="285:34-285:40">6,942</td>
+<td style="text-align: right" data-sourcepos="285:42-285:49">880.12</td>
+<td style="text-align: right" data-sourcepos="285:51-285:57">21.33</td>
+<td style="text-align: right" data-sourcepos="285:59-285:64">1.15</td>
+<td style="text-align: right" data-sourcepos="285:66-285:73">326.61</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="287:1-287:301">Prefill速度は入力トークンの処理速度、decode速度は出力トークンの生成速度で、いずれもサーバーの報告値を使った。最初の出力までの時間と完了までの時間はクライアント側で測った。最初の出力には推論テキストも含む。</p>
+<p data-sourcepos="289:1-289:131">サーバーの起動から <code>/health</code> が <code>ok</code> を返すまでにかかった時間はQ6_Kが9.76秒、Q4_K_Mが6.04秒だった。</p>
+<p data-sourcepos="291:1-291:211">同じ問題タスクで比べるとQ4_K_Mのdecode速度はQ6_Kの約1.8倍だった。生成トークン数は量子化によって異なるため、完了までの時間には生成量の差も含まれる。</p>
+<blockquote data-sourcepos="293:1-293:150">
+<p data-sourcepos="293:3-293:150">固定入力と固定出力長による速度比較、および調整後のSYCLとVulkanの比較は現在測定待ちなので後日追記予定。</p>
+</blockquote>
+<h1 data-sourcepos="295:1-295:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="297:1-297:423">Arc Pro B70を2枚使い、VulkanでQwen4-35B-A3BのQ6_KとQ4_K_Mの両方を動かすことができた。パイロット問題による動作試験ではQ4_K_Mのデコード速度はQ6_Kの約1.8倍と計測された。SYCL版はIntel oneAPIでビルドし直し、B70を2枚認識してBF16の変換関数を取得できることを確認した。SYCL版でのQwen4の生成は引き続き検証する予定である。</p>
+<p data-sourcepos="299:1-299:299">今回、ClangでビルドしたSYCL版が全41層をGPUに配置できた直後に、ウォームアップで止まるエラーに遭遇した。GPUの認識や重みの配置を確認した上で、短い入力で実際にテキストを生成するところまで試すことが大切である。</p>
+<p data-sourcepos="301:1-301:180">現在、<a href="/qiita/8ba25944017b64207792.html" id="reference-ebf0e9457d85eaeec28d">オリジナル難問題集</a>で推論性能をチェック中なので、結果がまとまり次第報告する。</p>
+
+
+</div>
+{% endraw %}

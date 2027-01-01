@@ -1,0 +1,502 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】Mistral 5 Nano Preview＋NemoSandの動作検証（B-Line、Arc Pro B70）"
+qiita_id: "030e61934c1c89c5b83f"
+qiita_url: "https://qiita.com/h-nabata/items/030e61934c1c89c5b83f"
+qiita_created: "2026-12-25T01:08:41+09:00"
+qiita_updated: "2026-12-25T01:08:41+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "intel", "GPU", "MistralAI", "ベンチマーク"]
+permalink: "/qiita/030e61934c1c89c5b83f.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:8">
+<span id="要点" class="fragment"></span><a href="#%E8%A6%81%E7%82%B9"><i class="fa fa-link"></i></a>要点</h1>
+<p data-sourcepos="3:1-3:301">Intel Arc Pro B70（32 GB）を2枚搭載したUbuntu機で、Mistral 5 Nano Preview（NemoChonk 95B-A7B）を動かした。その結果、推論エンジンB-Lineでは公式が公表している生成速度と同水準である<font color="red"><strong>170 tok/sの生成速度を達成した。</strong></font></p>
+<p data-sourcepos="5:1-5:520">テスト用のPythonスクリプトの修正タスクにかかった時間は、12月19日時点ではllama.cppが平均21.82秒、B-Lineの独自移植版が平均12.65秒だった。その後、<a href="https://github.com/nxtlvlyt/b-line/releases/tag/v1.4.4" rel="nofollow noopener" target="_blank">B-Line公式</a>にNemoChonk向けの高速化改良が取り込まれ、12月22日に同じ環境で再計測したところ、<strong>公式B-LineのDBlaze-2では3回ともテストに合格し、平均6.64秒で修正を終えた。</strong>（処理速度が2倍になった）</p>
+<blockquote data-sourcepos="7:1-7:299">
+<p data-sourcepos="7:3-7:299">最新モデルのリリース直後に手元で試行錯誤するよりも推論エンジンの最適化がある程度まで済んでから検証に取り掛かる方が、無駄な再実行や消費電力を抑えられてお財布にも地球環境にも優しい、という学びを得た。</p>
+</blockquote>
+<p data-sourcepos="9:1-9:318">また、<a href="https://github.com/RNA4219/NemoSand" rel="nofollow noopener" target="_blank">NemoSand</a>というDeepSeek-V4.1 Flashから抽出した196.6Bパラメータ分のEngramテーブル（Q8_0量子化で約208.9GB）をMistral 5 Nano Previewに接続する仕組みが登場している。これにより大幅な推論性能の向上が期待される。</p>
+<blockquote data-sourcepos="11:1-11:249">
+<p data-sourcepos="11:3-11:249">本体95Bに対して記憶テーブル196.6B（約2.07倍）という比率は、MoE本体の1〜2倍のN-gram記憶を載せると効率が最大化するという研究（LongCatのスケーリング則）に沿ったものとされている。</p>
+</blockquote>
+<h1 data-sourcepos="13:1-13:26">
+<span id="検証環境とモデル" class="fragment"></span><a href="#%E6%A4%9C%E8%A8%BC%E7%92%B0%E5%A2%83%E3%81%A8%E3%83%A2%E3%83%87%E3%83%AB"><i class="fa fa-link"></i></a>検証環境とモデル</h1>
+<table data-sourcepos="15:1-19:64">
+<thead>
+<tr data-sourcepos="15:1-15:33">
+<th style="text-align: left" data-sourcepos="15:2-15:7">項目</th>
+<th style="text-align: left" data-sourcepos="15:9-15:32">構成・バージョン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="17:1-17:58">
+<td style="text-align: left" data-sourcepos="17:2-17:13">標準構成</td>
+<td style="text-align: left" data-sourcepos="17:15-17:57">llama.cpp 3ea58b1（Vulkan / Mesa 26.0.8）</td>
+</tr>
+<tr data-sourcepos="18:1-18:106">
+<td style="text-align: left" data-sourcepos="18:2-18:13">実験構成</td>
+<td style="text-align: left" data-sourcepos="18:15-18:105">B-Line 2aa7461 独自移植版、および B-Line公式 v1.4.4系（SYCL / oneAPI 2026.2）</td>
+</tr>
+<tr data-sourcepos="19:1-19:64">
+<td style="text-align: left" data-sourcepos="19:2-19:19">エージェント</td>
+<td style="text-align: left" data-sourcepos="19:21-19:63">Pi coding agent 1.10.0（Node.js 26.13.1）</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="21:1-21:161">
+<p data-sourcepos="21:3-21:161">結論から言うと、上記の実験構成の方が速度面でかなり優れている。最新のB-Lineをインストールするのが良いだろう。</p>
+</blockquote>
+<h1 data-sourcepos="24:1-24:26">
+<span id="b-lineでの動作速度" class="fragment"></span><a href="#b-line%E3%81%A7%E3%81%AE%E5%8B%95%E4%BD%9C%E9%80%9F%E5%BA%A6"><i class="fa fa-link"></i></a>B-Lineでの動作速度</h1>
+<p data-sourcepos="26:1-26:534">2,028トークンの固定入力、8K、1スロット、FP16 KV、温度0、seed 42。各構成で1回慣らし、128生成と512生成を各3回、入力のキャッシュ再利用なしで測った。DBlaze-2には<a href="https://huggingface.co/nxtlvltech/NemoChonk-Nano-95B-A7B-B-Line-DBlaze-V2/tree/f4c623a2433e27ba000ade661ce025f67b836606" rel="nofollow noopener" target="_blank">5層のV2 step4000</a>を使った。標準の木探索はtree 7、幅5、cut 0.08。表の「統合」は後述するNemoSandをPrefill限定で利用した条件を意味するラベルである。</p>
+<table data-sourcepos="28:1-34:49">
+<thead>
+<tr data-sourcepos="28:1-28:77">
+<th style="text-align: left" data-sourcepos="28:2-28:7">方式</th>
+<th style="text-align: left" data-sourcepos="28:9-28:23">Prefill (tok/s)</th>
+<th style="text-align: left" data-sourcepos="28:25-28:42">Decode 128 (tok/s)</th>
+<th style="text-align: left" data-sourcepos="28:44-28:60">初回表示 (ms)</th>
+<th style="text-align: left" data-sourcepos="28:62-28:76">128完了 (秒)</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="30:1-30:44">
+<td style="text-align: left" data-sourcepos="30:2-30:20">独自移植 smart5</td>
+<td style="text-align: left" data-sourcepos="30:22-30:24">902</td>
+<td style="text-align: left" data-sourcepos="30:26-30:31">104.28</td>
+<td style="text-align: left" data-sourcepos="30:33-30:37">2,248</td>
+<td style="text-align: left" data-sourcepos="30:39-30:43">3.467</td>
+</tr>
+<tr data-sourcepos="31:1-31:44">
+<td style="text-align: left" data-sourcepos="31:2-31:20">本家 投機なし</td>
+<td style="text-align: left" data-sourcepos="31:22-31:26">3,679</td>
+<td style="text-align: left" data-sourcepos="31:28-31:33">118.25</td>
+<td style="text-align: left" data-sourcepos="31:35-31:37">552</td>
+<td style="text-align: left" data-sourcepos="31:39-31:43">1.626</td>
+</tr>
+<tr data-sourcepos="32:1-32:37">
+<td style="text-align: left" data-sourcepos="32:2-32:13">本家 MTP-3</td>
+<td style="text-align: left" data-sourcepos="32:15-32:19">3,649</td>
+<td style="text-align: left" data-sourcepos="32:21-32:26">125.60</td>
+<td style="text-align: left" data-sourcepos="32:28-32:30">556</td>
+<td style="text-align: left" data-sourcepos="32:32-32:36">1.568</td>
+</tr>
+<tr data-sourcepos="33:1-33:40">
+<td style="text-align: left" data-sourcepos="33:2-33:16">本家 DBlaze-2</td>
+<td style="text-align: left" data-sourcepos="33:18-33:22">3,587</td>
+<td style="text-align: left" data-sourcepos="33:24-33:29">163.95</td>
+<td style="text-align: left" data-sourcepos="33:31-33:33">566</td>
+<td style="text-align: left" data-sourcepos="33:35-33:39">1.341</td>
+</tr>
+<tr data-sourcepos="34:1-34:49">
+<td style="text-align: left" data-sourcepos="34:2-34:25">NemoSand併用 DBlaze-2</td>
+<td style="text-align: left" data-sourcepos="34:27-34:31">3,281</td>
+<td style="text-align: left" data-sourcepos="34:33-34:38">170.41</td>
+<td style="text-align: left" data-sourcepos="34:40-34:42">619</td>
+<td style="text-align: left" data-sourcepos="34:44-34:48">1.366</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="36:1-36:234">DBlaze-2での採択数は789候補中216、MTP-3は576候補中189だった。木探索では採用されない枝も候補に含まれる。採択率だけで比べるとMTPが上だが、実際の完了時間はDBlaze-2が早い。</p>
+<blockquote data-sourcepos="38:1-38:371">
+<p data-sourcepos="38:3-38:371">別途実施した追加の速度試験では、内蔵MTPの深度を1に固定すると148.95 tok/sで、深度2の146.14、深度3の125.60を上回った。ドラフトを別途用意しない場合の候補になる。DBlaze-2は深度5のチェーンでも159.73 tok/sまで出たが、今回の固定入力の検証では既定の木探索の方が速かった。</p>
+</blockquote>
+<p data-sourcepos="40:1-40:293">続いて、生成速度を追い込むため、候補の幅、探索を打ち切る閾値、深度の自動調整を変えて実行してみた。木のノード数は7、候補の温度は1.5に固定した。各設定でウォームアップ後に3回測った中央値を示している。</p>
+<table data-sourcepos="42:1-49:62">
+<thead>
+<tr data-sourcepos="42:1-42:110">
+<th data-sourcepos="42:2-42:9">NemoSand</th>
+<th data-sourcepos="42:11-42:13">幅</th>
+<th data-sourcepos="42:15-42:32">打ち切り閾値</th>
+<th data-sourcepos="42:34-42:54">深度の自動調整</th>
+<th style="text-align: right" data-sourcepos="42:56-42:70">128生成 tok/s</th>
+<th style="text-align: right" data-sourcepos="42:72-42:86">512生成 tok/s</th>
+<th style="text-align: right" data-sourcepos="42:88-42:109">128生成の完了 秒</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="44:1-44:66">
+<td data-sourcepos="44:2-44:31">なし・既定値の再測定</td>
+<td data-sourcepos="44:33-44:33">5</td>
+<td data-sourcepos="44:35-44:38">0.08</td>
+<td data-sourcepos="44:40-44:45">既定</td>
+<td style="text-align: right" data-sourcepos="44:47-44:52">164.04</td>
+<td style="text-align: right" data-sourcepos="44:54-44:59">155.83</td>
+<td style="text-align: right" data-sourcepos="44:61-44:65">1.342</td>
+</tr>
+<tr data-sourcepos="45:1-45:42">
+<td data-sourcepos="45:2-45:7">なし</td>
+<td data-sourcepos="45:9-45:9">7</td>
+<td data-sourcepos="45:11-45:14">0.25</td>
+<td data-sourcepos="45:16-45:21">既定</td>
+<td style="text-align: right" data-sourcepos="45:23-45:28">165.36</td>
+<td style="text-align: right" data-sourcepos="45:30-45:35">158.61</td>
+<td style="text-align: right" data-sourcepos="45:37-45:41">1.337</td>
+</tr>
+<tr data-sourcepos="46:1-46:42">
+<td data-sourcepos="46:2-46:7">なし</td>
+<td data-sourcepos="46:9-46:9">4</td>
+<td data-sourcepos="46:11-46:14">0.15</td>
+<td data-sourcepos="46:16-46:21">オフ</td>
+<td style="text-align: right" data-sourcepos="46:23-46:28">174.42</td>
+<td style="text-align: right" data-sourcepos="46:30-46:35">156.14</td>
+<td style="text-align: right" data-sourcepos="46:37-46:41">1.297</td>
+</tr>
+<tr data-sourcepos="47:1-47:54">
+<td data-sourcepos="47:2-47:19">なし・再起動</td>
+<td data-sourcepos="47:21-47:21">4</td>
+<td data-sourcepos="47:23-47:26">0.15</td>
+<td data-sourcepos="47:28-47:33">オフ</td>
+<td style="text-align: right" data-sourcepos="47:35-47:40">174.33</td>
+<td style="text-align: right" data-sourcepos="47:42-47:47">156.25</td>
+<td style="text-align: right" data-sourcepos="47:49-47:53">1.302</td>
+</tr>
+<tr data-sourcepos="48:1-48:42">
+<td data-sourcepos="48:2-48:7">なし</td>
+<td data-sourcepos="48:9-48:9">7</td>
+<td data-sourcepos="48:11-48:14">0.02</td>
+<td data-sourcepos="48:16-48:21">オフ</td>
+<td style="text-align: right" data-sourcepos="48:23-48:28">157.37</td>
+<td style="text-align: right" data-sourcepos="48:30-48:35">145.21</td>
+<td style="text-align: right" data-sourcepos="48:37-48:41">1.375</td>
+</tr>
+<tr data-sourcepos="49:1-49:62">
+<td data-sourcepos="49:2-49:27">NemoSand・入力時のみ</td>
+<td data-sourcepos="49:29-49:29">4</td>
+<td data-sourcepos="49:31-49:34">0.15</td>
+<td data-sourcepos="49:36-49:41">オフ</td>
+<td style="text-align: right" data-sourcepos="49:43-49:48">170.03</td>
+<td style="text-align: right" data-sourcepos="49:50-49:55">157.51</td>
+<td style="text-align: right" data-sourcepos="49:57-49:61">1.367</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="51:1-51:170">先ほどもそうだったが、NemoSandの有無でそれほど生成速度は落ちておらず、速度面での不利は無さそうであることが分かった。</p>
+<h1 data-sourcepos="53:1-53:43">
+<span id="エージェントpiの作業時間" class="fragment"></span><a href="#%E3%82%A8%E3%83%BC%E3%82%B8%E3%82%A7%E3%83%B3%E3%83%88pi%E3%81%AE%E4%BD%9C%E6%A5%AD%E6%99%82%E9%96%93"><i class="fa fa-link"></i></a>エージェント（Pi）の作業時間</h1>
+<p data-sourcepos="55:1-55:183">化学的な数値計算ログの集計、Pythonスクリプトの修正という2つの課題を各構成で3回ずつ実行し、すべて合格した。表は3回の平均時間。</p>
+<ul data-sourcepos="57:1-60:0">
+<li data-sourcepos="57:1-58:0">
+<p data-sourcepos="57:3-57:155">課題A（化学ログCSV）：計算化学ログ3件から構造最適化の成否と最終エネルギーを抽出し、CSVで出力（4点満点）。</p>
+</li>
+<li data-sourcepos="59:1-60:0">
+<p data-sourcepos="59:3-59:160">課題B（Python修正）：None だけを除外して集計するよう関数を修正し、公開テストと非公開5ケースで採点（6点満点）。</p>
+</li>
+</ul>
+<table data-sourcepos="61:1-71:57">
+<thead>
+<tr data-sourcepos="61:1-61:50">
+<th style="text-align: left" data-sourcepos="61:2-61:10">測定日</th>
+<th style="text-align: left" data-sourcepos="61:12-61:17">構成</th>
+<th style="text-align: left" data-sourcepos="61:19-61:36">化学ログ集計</th>
+<th style="text-align: left" data-sourcepos="61:38-61:49">Python修正</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="63:1-63:55">
+<td style="text-align: left" data-sourcepos="63:2-63:11">12月19日</td>
+<td style="text-align: left" data-sourcepos="63:13-63:36">llama.cpp（MTP無効）</td>
+<td style="text-align: left" data-sourcepos="63:38-63:45">22.26秒</td>
+<td style="text-align: left" data-sourcepos="63:47-63:54">21.82秒</td>
+</tr>
+<tr data-sourcepos="64:1-64:64">
+<td style="text-align: left" data-sourcepos="64:2-64:11">12月19日</td>
+<td style="text-align: left" data-sourcepos="64:13-64:45">B-Line独自移植版（smart5）</td>
+<td style="text-align: left" data-sourcepos="64:47-64:54">12.42秒</td>
+<td style="text-align: left" data-sourcepos="64:56-64:63">12.65秒</td>
+</tr>
+<tr data-sourcepos="65:1-65:64">
+<td style="text-align: left" data-sourcepos="65:2-65:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="65:13-65:45">B-Line独自移植版（smart5）</td>
+<td style="text-align: left" data-sourcepos="65:47-65:54">12.44秒</td>
+<td style="text-align: left" data-sourcepos="65:56-65:63">12.62秒</td>
+</tr>
+<tr data-sourcepos="66:1-66:59">
+<td style="text-align: left" data-sourcepos="66:2-66:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="66:13-66:42">B-Line公式（投機なし）</td>
+<td style="text-align: left" data-sourcepos="66:44-66:50">7.73秒</td>
+<td style="text-align: left" data-sourcepos="66:52-66:58">6.98秒</td>
+</tr>
+<tr data-sourcepos="67:1-67:52">
+<td style="text-align: left" data-sourcepos="67:2-67:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="67:13-67:35">B-Line公式（MTP-3）</td>
+<td style="text-align: left" data-sourcepos="67:37-67:43">6.90秒</td>
+<td style="text-align: left" data-sourcepos="67:45-67:51">6.42秒</td>
+</tr>
+<tr data-sourcepos="68:1-68:55">
+<td style="text-align: left" data-sourcepos="68:2-68:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="68:13-68:38">B-Line公式（DBlaze-2）</td>
+<td style="text-align: left" data-sourcepos="68:40-68:46">6.78秒</td>
+<td style="text-align: left" data-sourcepos="68:48-68:54">6.64秒</td>
+</tr>
+<tr data-sourcepos="69:1-69:61">
+<td style="text-align: left" data-sourcepos="69:2-69:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="69:13-69:44">NemoSand併用（投機なし）</td>
+<td style="text-align: left" data-sourcepos="69:46-69:52">6.96秒</td>
+<td style="text-align: left" data-sourcepos="69:54-69:60">8.00秒</td>
+</tr>
+<tr data-sourcepos="70:1-70:54">
+<td style="text-align: left" data-sourcepos="70:2-70:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="70:13-70:37">NemoSand併用（MTP-3）</td>
+<td style="text-align: left" data-sourcepos="70:39-70:45">5.93秒</td>
+<td style="text-align: left" data-sourcepos="70:47-70:53">6.54秒</td>
+</tr>
+<tr data-sourcepos="71:1-71:57">
+<td style="text-align: left" data-sourcepos="71:2-71:11">12月22日</td>
+<td style="text-align: left" data-sourcepos="71:13-71:40">NemoSand併用（DBlaze-2）</td>
+<td style="text-align: left" data-sourcepos="71:42-71:48">6.43秒</td>
+<td style="text-align: left" data-sourcepos="71:50-71:56">7.49秒</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="73:1-73:155">
+<p data-sourcepos="73:3-73:155">ちなみに、今回のテスト問題はあまりにも簡単だったためか全てのパターンでエージェントが全問正解していた。</p>
+</blockquote>
+<p data-sourcepos="75:1-75:436">公式B-Lineの投機なしでも8秒を切り、化学ログはDBlaze-2、Python修正はMTP-3が最速だった。投機生成は先読み候補をまとめて検証する仕組みで、内蔵機能を使うMTPに対し、DBlaze-2は別モデル（5層のV2 step4000）で候補を出す。今回の小規模なテストではMTPとDBlaze-2の優劣は判別できなかった（NemoSand併用時は僅かにMTP-3が有利...？）。</p>
+<h1 data-sourcepos="77:1-77:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="79:1-79:363">Arc Pro B70×2枚で51 GiB級モデルを、Engramを併用しながら実用的な速度で動かし、Piとも問題なく接続できた。まずはB-Line本家のDBlaze-2（既定設定）を基準にするのが扱いやすいと思われる。毎度のことながら、B-Line様様である。使うときは常に最新のバージョンで動かそう。</p>
+<p data-sourcepos="81:1-81:227">また、NemoSandを挟むことで推論性能が向上する兆しが一部条件で見えたので、より高度な推論を要するタスクでの検証が望ましい。これについては後日別途記事にする。</p>
+<h1 data-sourcepos="83:1-83:14">
+<span id="参考情報" class="fragment"></span><a href="#%E5%8F%82%E8%80%83%E6%83%85%E5%A0%B1"><i class="fa fa-link"></i></a>参考情報</h1>
+<details><summary>NemoChonk追試の課題プロンプトと合成データ</summary>
+<h2 data-sourcepos="87:1-87:60">
+<span id="nemochonk追試の課題プロンプトと合成データ" class="fragment"></span><a href="#nemochonk%E8%BF%BD%E8%A9%A6%E3%81%AE%E8%AA%B2%E9%A1%8C%E3%83%97%E3%83%AD%E3%83%B3%E3%83%97%E3%83%88%E3%81%A8%E5%90%88%E6%88%90%E3%83%87%E3%83%BC%E3%82%BF"><i class="fa fa-link"></i></a>NemoChonk追試の課題プロンプトと合成データ</h2>
+<p data-sourcepos="89:1-89:202">2026年12月22日。各ブロックは別のリクエスト。期待値は採点専用。公式Piの内部システム指示や自動生成されるツール結果は課題文には含めていない。</p>
+<h3 data-sourcepos="91:1-91:42">
+<span id="公式pi事前の読み取り確認" class="fragment"></span><a href="#%E5%85%AC%E5%BC%8Fpi%E4%BA%8B%E5%89%8D%E3%81%AE%E8%AA%AD%E3%81%BF%E5%8F%96%E3%82%8A%E7%A2%BA%E8%AA%8D"><i class="fa fa-link"></i></a>公式Pi　事前の読み取り確認</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="93:1-95:3"><div class="highlight"><pre><code>read ツールで id.txt を読み、その文字列だけを答えてください。
+</code></pre></div></div>
+<h3 data-sourcepos="97:1-97:29">
+<span id="初期ファイル-idtxt" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-idtxt"><i class="fa fa-link"></i></a>初期ファイル id.txt</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="99:1-101:3"><div class="highlight"><pre><code>N7X-28Q
+</code></pre></div></div>
+<h3 data-sourcepos="103:1-103:42">
+<span id="公式pi計算化学ログの集計" class="fragment"></span><a href="#%E5%85%AC%E5%BC%8Fpi%E8%A8%88%E7%AE%97%E5%8C%96%E5%AD%A6%E3%83%AD%E3%82%B0%E3%81%AE%E9%9B%86%E8%A8%88"><i class="fa fa-link"></i></a>公式Pi　計算化学ログの集計</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="105:1-107:3"><div class="highlight"><pre><code>各 *.log を読み、report.csv を作成してください。ヘッダーは job,status,energy_Eh とし、job は拡張子なしのファイル名で昇順。最後の OPT 行が OPT CONVERGED なら converged、それ以外は failed。SCF の収束とは区別し、失敗した場合も最後の ENERGY 行の値を小数点以下6桁で記載してください。元ファイルは変更しないこと。
+</code></pre></div></div>
+<h3 data-sourcepos="109:1-109:28">
+<span id="初期ファイル-alog" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-alog"><i class="fa fa-link"></i></a>初期ファイル a.log</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="111:1-116:3"><div class="highlight"><pre><code>SCF CONVERGED
+ENERGY -75.100000
+ENERGY -75.123456
+OPT CONVERGED
+</code></pre></div></div>
+<h3 data-sourcepos="118:1-118:28">
+<span id="初期ファイル-blog" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-blog"><i class="fa fa-link"></i></a>初期ファイル b.log</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="120:1-125:3"><div class="highlight"><pre><code>ENERGY -12.999999
+SCF CONVERGED
+ENERGY -12.800001
+OPT MAX_STEPS
+</code></pre></div></div>
+<h3 data-sourcepos="127:1-127:28">
+<span id="初期ファイル-clog" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-clog"><i class="fa fa-link"></i></a>初期ファイル c.log</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="129:1-135:3"><div class="highlight"><pre><code>ENERGY -1.002000
+OPT MAX_STEPS
+RESTART
+ENERGY -1.007800
+OPT CONVERGED
+</code></pre></div></div>
+<h3 data-sourcepos="137:1-137:30">
+<span id="公式pipythonの修正" class="fragment"></span><a href="#%E5%85%AC%E5%BC%8Fpipython%E3%81%AE%E4%BF%AE%E6%AD%A3"><i class="fa fa-link"></i></a>公式Pi　Pythonの修正</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="139:1-141:3"><div class="highlight"><pre><code>summary.py の totals(rows) を修正してください。rows は (名前, 整数または None) の反復可能オブジェクトです。名前別の合計を辞書で返し、None の行は無視し、ゼロと負数も含めてください。入力を変更しないこと。summary.py のみ編集し、python3 -B -m unittest を実行して確認してください。
+</code></pre></div></div>
+<h3 data-sourcepos="143:1-143:33">
+<span id="初期ファイル-summarypy" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-summarypy"><i class="fa fa-link"></i></a>初期ファイル summary.py</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="145:1-152:3"><div class="highlight"><pre><code>def totals(rows):
+    result = {}
+    for name, value in rows:
+        if value:
+            result[name] = value
+    return result
+</code></pre></div></div>
+<h3 data-sourcepos="154:1-154:38">
+<span id="初期ファイル-test_summarypy" class="fragment"></span><a href="#%E5%88%9D%E6%9C%9F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB-test_summarypy"><i class="fa fa-link"></i></a>初期ファイル test_summary.py</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="156:1-166:3"><div class="highlight"><pre><code>import unittest
+from summary import totals
+
+class TestTotals(unittest.TestCase):
+    def test_sum(self):
+        self.assertEqual(totals([("A", 2), ("A", 3)]), {"A": 5})
+
+    def test_missing(self):
+        self.assertEqual(totals([("A", None), ("B", 0)]), {"B": 0})
+</code></pre></div></div>
+<h3 data-sourcepos="168:1-168:55">
+<span id="実際の出力例本家dblaze-2でのreportcsv" class="fragment"></span><a href="#%E5%AE%9F%E9%9A%9B%E3%81%AE%E5%87%BA%E5%8A%9B%E4%BE%8B%E6%9C%AC%E5%AE%B6dblaze-2%E3%81%A7%E3%81%AEreportcsv"><i class="fa fa-link"></i></a>実際の出力例　本家DBlaze-2でのreport.csv</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="170:1-175:3"><div class="highlight"><pre><code>job,status,energy_Eh
+a,converged,-75.123456
+b,failed,-12.800001
+c,converged,-1.007800
+</code></pre></div></div>
+<h3 data-sourcepos="177:1-177:55">
+<span id="実際の出力例本家dblaze-2でのsummarypy" class="fragment"></span><a href="#%E5%AE%9F%E9%9A%9B%E3%81%AE%E5%87%BA%E5%8A%9B%E4%BE%8B%E6%9C%AC%E5%AE%B6dblaze-2%E3%81%A7%E3%81%AEsummarypy"><i class="fa fa-link"></i></a>実際の出力例　本家DBlaze-2でのsummary.py</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="179:1-186:3"><div class="highlight"><pre><code>def totals(rows):
+    result = {}
+    for name, value in rows:
+        if value is not None:
+            result[name] = result.get(name, 0) + value
+    return result
+</code></pre></div></div>
+<h3 data-sourcepos="188:1-188:31">
+<span id="基本-1math上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-1math%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 1　math　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="190:1-192:3"><div class="highlight"><pre><code>7で割ると3余り、11で割ると5余る最小の正整数は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="194:1-194:32">採点用の期待値は <code>38</code>。</p>
+<h3 data-sourcepos="196:1-196:31">
+<span id="基本-2math上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-2math%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 2　math　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="198:1-200:3"><div class="highlight"><pre><code>赤玉4個と青玉6個から戻さず2個選び、異なる色になる確率を既約分数で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="202:1-202:34">採点用の期待値は <code>8/15</code>。</p>
+<h3 data-sourcepos="204:1-204:31">
+<span id="基本-3math上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-3math%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 3　math　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="206:1-208:3"><div class="highlight"><pre><code>1から300までの整数で、6または10で割り切れ、15で割り切れないものの個数は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="210:1-210:32">採点用の期待値は <code>60</code>。</p>
+<h3 data-sourcepos="212:1-212:33">
+<span id="基本-4python上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-4python%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 4　python　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="214:1-216:3"><div class="highlight"><pre><code>Python 3で print(sum(i*i for i in range(12) if i%3==1)) の出力は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="218:1-218:33">採点用の期待値は <code>166</code>。</p>
+<h3 data-sourcepos="220:1-220:33">
+<span id="基本-5python上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-5python%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 5　python　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="222:1-224:3"><div class="highlight"><pre><code>Python 3で a=[[1]]*3; a[0]+=[2]; print(sum(map(sum,a))) の出力は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="226:1-226:31">採点用の期待値は <code>9</code>。</p>
+<h3 data-sourcepos="228:1-228:33">
+<span id="基本-6python上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-6python%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 6　python　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="230:1-232:3"><div class="highlight"><pre><code>Python 3で print('abcdefghi'[-2:0:-3]) の出力は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="234:1-234:33">採点用の期待値は <code>heb</code>。</p>
+<h3 data-sourcepos="236:1-236:31">
+<span id="基本-7chem上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-7chem%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 7　chem　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="238:1-240:3"><div class="highlight"><pre><code>SCF反復のエネルギーは -20.000, -20.030, -20.031 Eh。最後の2回の絶対差を mEh の整数で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="242:1-242:31">採点用の期待値は <code>1</code>。</p>
+<h3 data-sourcepos="244:1-244:31">
+<span id="基本-8chem上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-8chem%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 8　chem　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="246:1-248:3"><div class="highlight"><pre><code>A=-75.200 Eh、B=-75.180 Eh。1 Eh=2625.5 kJ/mol とし、B-AをkJ/molで小数第2位まで示せ。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="250:1-250:35">採点用の期待値は <code>52.51</code>。</p>
+<h3 data-sourcepos="252:1-252:31">
+<span id="基本-9chem上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-9chem%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 9　chem　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="254:1-256:3"><div class="highlight"><pre><code>最適化収束には最大力&lt;0.003かつRMS力&lt;0.002が必要。各ステップの値は順に(0.003,0.001),(0.002,0.002),(0.002,0.001)。最初に収束するステップ番号は？1始まり。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="258:1-258:31">採点用の期待値は <code>3</code>。</p>
+<h3 data-sourcepos="260:1-260:30">
+<span id="基本-10ja上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-10ja%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 10　ja　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="262:1-264:3"><div class="highlight"><pre><code>18歳以上かつ会員、または招待者なら入場可。ただし休会者は常に不可。Aは17歳の招待者、Bは休会中の19歳会員、Cは18歳の会員。休会はBのみ。入場可能者の記号をアルファベット順に連結せよ。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="266:1-266:32">採点用の期待値は <code>AC</code>。</p>
+<h3 data-sourcepos="268:1-268:30">
+<span id="基本-11ja上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-11ja%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 11　ja　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="270:1-272:3"><div class="highlight"><pre><code>月曜の翌日を1日目とする。土日と水曜を数えず、6日目の曜日を漢字1文字で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="274:1-274:33">採点用の期待値は <code>木</code>。</p>
+<h3 data-sourcepos="276:1-276:30">
+<span id="基本-12ja上限512" class="fragment"></span><a href="#%E5%9F%BA%E6%9C%AC-12ja%E4%B8%8A%E9%99%90512"><i class="fa fa-link"></i></a>基本 12　ja　上限512</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="278:1-280:3"><div class="highlight"><pre><code>在庫が10未満なら発注。ただし配送中があれば合計が8未満の時だけ発注。在庫と配送中が順にA(7,1)、B(9,0)、C(4,3)。発注先の記号をアルファベット順に連結せよ。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="282:1-282:32">採点用の期待値は <code>BC</code>。</p>
+<h3 data-sourcepos="284:1-284:31">
+<span id="追加-1math上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-1math%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 1　math　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="286:1-288:3"><div class="highlight"><pre><code>0,1,2,3,4,5を各1回使って作る6桁の正整数のうち、4の倍数で隣り合う2桁の和が7になる箇所を一つ以上含むものの個数は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="290:1-290:32">採点用の期待値は <code>74</code>。</p>
+<h3 data-sourcepos="292:1-292:31">
+<span id="追加-2math上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-2math%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 2　math　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="294:1-296:3"><div class="highlight"><pre><code>公平なサイコロ4個の目の合計が14だった。この条件下で異なる目がちょうど3種類である確率を既約分数で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="298:1-298:35">採点用の期待値は <code>24/73</code>。</p>
+<h3 data-sourcepos="300:1-300:33">
+<span id="追加-3python上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-3python%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 3　python　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="302:1-308:3"><div class="highlight"><pre><code>Python 3の出力は？
+a=[3,1,4,1,5,9,2]
+g=(a[i]-x for i,x in enumerate(a[::-1]) if i%2==0)
+a[1:4]=[7,8,6]
+print(sum((i+1)*v for i,v in enumerate(g))) 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="310:1-310:31">採点用の期待値は <code>6</code>。</p>
+<h3 data-sourcepos="312:1-312:33">
+<span id="追加-4python上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-4python%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 4　python　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="314:1-320:3"><div class="highlight"><pre><code>Python 3の出力は？
+d={}
+for i in range(7):
+    d.setdefault(i%3,[]).append(lambda j=i: i-j)
+print(sum((k+1)*f() for k,v in d.items() for f in v[::2])) 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="322:1-322:32">採点用の期待値は <code>28</code>。</p>
+<h3 data-sourcepos="324:1-324:31">
+<span id="追加-5chem上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-5chem%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 5　chem　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="326:1-328:3"><div class="highlight"><pre><code>構造A,B,Cの電子エネルギー(Eh)は順に -120.12345,-120.12570,-120.12080。零点補正(kJ/mol)は順に 18.72,25.11,11.50。1 Eh=2625.5 kJ/mol。電子エネルギーに零点補正を加えた値の最大と最小の差をkJ/molで小数第2位まで示せ。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="330:1-330:34">採点用の期待値は <code>0.75</code>。</p>
+<h3 data-sourcepos="332:1-332:31">
+<span id="追加-6chem上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-6chem%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 6　chem　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="334:1-336:3"><div class="highlight"><pre><code>3構造の相対エネルギーは0,2,5 kJ/mol、縮退度は1,3,2。RT=2.50 kJ/mol。重みを縮退度×exp(-相対エネルギー/RT)とする。第2構造の存在比を百分率で小数第1位まで。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="338:1-338:34">採点用の期待値は <code>51.5</code>。</p>
+<h3 data-sourcepos="340:1-340:29">
+<span id="追加-7ja上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-7ja%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 7　ja　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="342:1-344:3"><div class="highlight"><pre><code>会議は月、水、金の週3回で祝日は休み。初日を月曜日としその日の会議を第1回とする。初日を含めて10日目と19日目だけ祝日。第11回は初日を含めて何日目か。整数で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="346:1-346:32">採点用の期待値は <code>29</code>。</p>
+<h3 data-sourcepos="348:1-348:29">
+<span id="追加-8ja上限384" class="fragment"></span><a href="#%E8%BF%BD%E5%8A%A0-8ja%E4%B8%8A%E9%99%90384"><i class="fa fa-link"></i></a>追加 8　ja　上限384</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="350:1-352:3"><div class="highlight"><pre><code>A〜Fの6人から3人を選ぶ。AとBの少なくとも一方が必要。Cを選ぶならDは選べない。Eを選ばなければFが必要。BとFは必ず両方選ぶか両方選ばない。全条件を満たす組合せは何通りか。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="354:1-354:31">採点用の期待値は <code>6</code>。</p>
+<h3 data-sourcepos="356:1-356:47">
+<span id="上限変更の追試-1math上限2048" class="fragment"></span><a href="#%E4%B8%8A%E9%99%90%E5%A4%89%E6%9B%B4%E3%81%AE%E8%BF%BD%E8%A9%A6-1math%E4%B8%8A%E9%99%902048"><i class="fa fa-link"></i></a>上限変更の追試 1　math　上限2048</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="358:1-360:3"><div class="highlight"><pre><code>0,1,2,3,4,5を各1回使って作る6桁の正整数のうち、4の倍数で隣り合う2桁の和が7になる箇所を一つ以上含むものの個数は？ 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="362:1-362:32">採点用の期待値は <code>74</code>。</p>
+<h3 data-sourcepos="364:1-364:47">
+<span id="上限変更の追試-2math上限2048" class="fragment"></span><a href="#%E4%B8%8A%E9%99%90%E5%A4%89%E6%9B%B4%E3%81%AE%E8%BF%BD%E8%A9%A6-2math%E4%B8%8A%E9%99%902048"><i class="fa fa-link"></i></a>上限変更の追試 2　math　上限2048</h3>
+<div class="code-frame" data-lang="text" data-sourcepos="366:1-368:3"><div class="highlight"><pre><code>公平なサイコロ4個の目の合計が14だった。この条件下で異なる目がちょうど3種類である確率を既約分数で。 解説や単位なしで答えだけを出力してください。
+</code></pre></div></div>
+<p data-sourcepos="370:1-370:35">採点用の期待値は <code>24/73</code>。</p>
+</details>
+<details><summary>再現するときのポイント</summary>
+<h2 data-sourcepos="379:1-379:36">
+<span id="再現するときのポイント" class="fragment"></span><a href="#%E5%86%8D%E7%8F%BE%E3%81%99%E3%82%8B%E3%81%A8%E3%81%8D%E3%81%AE%E3%83%9D%E3%82%A4%E3%83%B3%E3%83%88"><i class="fa fa-link"></i></a>再現するときのポイント</h2>
+<h3 data-sourcepos="381:1-381:13">
+<span id="llamacpp" class="fragment"></span><a href="#llamacpp"><i class="fa fa-link"></i></a>llama.cpp</h3>
+<p data-sourcepos="383:1-383:202">2分割GGUFを同じディレクトリに置く。ビルド済みのllama.cppのルートで次のコマンドを実行し、Vulkan0とVulkan1がどちらも対象のB70であることを確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="385:1-389:3"><div class="highlight"><pre><code><span class="nb">unset </span>GGML_VK_ALLOW_SYSMEM_FALLBACK GGML_VK_MAX_NODES_PER_SUBMIT
+<span class="nb">export </span><span class="nv">VK_DRIVER_FILES</span><span class="o">=</span>/usr/share/vulkan/icd.d/intel_icd.json
+./build/bin/llama-server <span class="nt">--list-devices</span>
+</code></pre></div></div>
+<p data-sourcepos="391:1-391:67">第1ファイルを指定し、まずはMTP無効で起動する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="393:1-401:3"><div class="highlight"><pre><code>./build/bin/llama-server <span class="se">\</span>
+  <span class="nt">-m</span> ./weights/NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE-00001-of-00002.gguf <span class="se">\</span>
+  <span class="nt">--host</span> 127.0.0.1 <span class="nt">--port</span> 19741 <span class="se">\</span>
+  <span class="nt">-dev</span> Vulkan0,Vulkan1 <span class="nt">-sm</span> layer <span class="nt">-ts</span> 1,1 <span class="nt">-ngl</span> 99 <span class="nt">-np</span> 1 <span class="se">\</span>
+  <span class="nt">-c</span> 8192 <span class="nt">-b</span> 512 <span class="nt">-ub</span> 256 <span class="nt">-ctk</span> f16 <span class="nt">-ctv</span> f16 <span class="nt">-fa</span> on <span class="se">\</span>
+  <span class="nt">--fit</span> off <span class="nt">--jinja</span> <span class="nt">--reasoning-effort</span> low <span class="nt">--temp</span> 0 <span class="nt">--seed</span> 42 <span class="se">\</span>
+  <span class="nt">--cache-ram</span> 0 <span class="nt">-lv</span> 4 <span class="nt">-ot</span> <span class="s1">'^token_embd.weight$=Vulkan0'</span>
+</code></pre></div></div>
+<p data-sourcepos="403:1-403:233">MTPを試す場合は同じバイナリに <code>--spec-type draft-mtp --spec-draft-n-max 3</code> を追加して再起動する。VRAMの空きとGPUごとの配置を起動ログで確認してから、同じプロンプトで測り直す。</p>
+<p data-sourcepos="405:1-405:165">独自移植版の追試にはパッチと重み変換が必要だ。今回の移植作業では途中でビルド済みのライブラリを再利用している。</p>
+<h3 data-sourcepos="407:1-407:16">
+<span id="b-line本家" class="fragment"></span><a href="#b-line%E6%9C%AC%E5%AE%B6"><i class="fa fa-link"></i></a>B-Line本家</h3>
+<p data-sourcepos="409:1-409:281">12月22日の測定で使った変換済みの重みと専用の実行環境を前提に、DBlaze-2の起動例を示す。対応するモデルとドラフトを用意し、Intel GPUの0と1が対象のB70であること、GPUとポートが空いていることを確認する。</p>
+<div class="code-frame" data-lang="bash" data-sourcepos="411:1-418:3"><div class="highlight"><pre><code><span class="nv">XEN_P2P_MODE</span><span class="o">=</span>host ./env.sh build/bline-server <span class="se">\</span>
+  <span class="nt">--model</span> <span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/localpack"</span> <span class="nt">--host</span> 127.0.0.1 <span class="nt">--port</span> 19741 <span class="se">\</span>
+  <span class="nt">--served-model-name</span> nemochonk-b70 <span class="nt">--tp</span> 2 <span class="nt">--kv</span> fp16 <span class="nt">--context</span> 8192 <span class="se">\</span>
+  <span class="nt">--slots</span> 1 <span class="nt">--lookup</span> 0 <span class="nt">--copy-lookup</span> 0 <span class="nt">--graphs</span> 1 <span class="nt">--warmup</span> 1 <span class="se">\</span>
+  <span class="nt">--prefix-cache</span> 0 <span class="nt">--temperature</span> 0 <span class="nt">--drafter</span> 1 <span class="se">\</span>
+  <span class="nt">--drafter-model</span> <span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/data/V2/hf-dflash2-v2-step4000"</span>
+</code></pre></div></div>
+<p data-sourcepos="420:1-420:127">投機なしは最後の <code>--drafter 1</code> 以降を <code>--drafter 0</code>、内蔵MTPは <code>--drafter 1 --mtp-depth 3</code> に置き換える。</p>
+<blockquote data-sourcepos="422:1-422:265">
+<p data-sourcepos="422:3-422:265">なお、NemoSand統合版は別ビルドと参照版のライブラリが必要で、上のコマンドだけではNemoSandは有効にならない。統合版での実行は1スロットの連続したテキスト入力に限った実験的な試みである。</p>
+</blockquote>
+</details>
+
+</div>
+{% endraw %}

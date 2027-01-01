@@ -1,0 +1,358 @@
+# はじめに
+
+UbuntuとWindowsをデュアルブートしたPCを外出先から操作するため、Ubuntu 26.04.1 LTSにChromeリモートデスクトップを導入した。
+
+> リモートデスクトップの手段は他にも存在するが、別の複数のPCもChromeリモートデスクトップを使っており、接続先を一元管理できることが採用した理由である。
+
+:::note info
+### 忙しい人のために
+**検証結果**：Ubuntu/Windowsのデュアルブート機にChrome Remote DesktopとXfceを導入し、遠隔操作可能な環境を構築した。実際、PCおよびスマートフォンからUbuntuとWindowsの両方に接続でき、Ubuntuのリモート画面でXfce Terminalとファイルマネージャー（Thunar）を起動できた。さらにUEFIの`BootNext`も設定し、Ubuntu側からWindows OSを指定して再起動時にWindowsを立ち上げること、Ubuntuへの復帰も含めて問題なく動作することも確認した。
+:::
+
+# 環境と接続方式
+
+Ubuntuのバージョンは次の通り。
+
+```console
+$ lsb_release -a
+No LSB modules are available.
+Distributor ID: Ubuntu
+Description: Ubuntu 26.04.1 LTS
+Release: 26.04
+Codename: resolute
+```
+
+通常はUbuntuが起動するように設定している。
+
+> PCの電源投入・起動にはSwitchBotとAC電源連動機能（AC Power Recovery）を使い、Wake-on-LANは利用していない。（筆者の環境ではRaspberry Piも運用しているので、スマートフォンのホーム画面に置いたショートカットからワンタップでPCを起動する構成も可能）
+
+> GNOME標準機能については[Remote Login](https://help.gnome.org/gnome-help/remote-login.html)と[Desktop Sharing](https://help.gnome.org/gnome-help/sharing-desktop.html)、Chromeについては[Google公式ヘルプ](https://support.google.com/chrome/answer/1649523?hl=ja)を参照のこと。
+
+Ubuntu 25.10以降は標準のGNOMEがWayland専用になっており、Linux版ChromeリモートデスクトップではX11の仮想セッションを利用するため今回はXfceを追加した。
+
+> 参考：[Ubuntu公式リリースノート](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/)
+
+```text:画面表示の構成
+Ubuntu 26.04.1 LTS
+├─ GNOME（Wayland）：物理モニター
+└─ Xfce（X11）：Chromeリモートデスクトップ
+```
+
+注意点として、両画面は独立しており、GNOMEで開いたウィンドウはXfceには表示されない（物理モニターに表示される画面と、リモートデスクトップ接続時に表示される画面が異なる、という意味）。
+
+同じUbuntuユーザーであればホームディレクトリや計算環境を共通して利用できるが、D-Busやsystemdのユーザーサービスなどがセッション間で共有されるため、同時利用時に不具合が生じる場合がある。例えば、ChromeやFirefoxのプロファイルの競合、GNOME Keyringによる認証、PipeWireによる音声入出力などに問題が生じる可能性がある。[同一ユーザーでのセッション競合の報告](https://qiita.com/1217ponz/items/a70846c1c513a2c83fe9)もあるため、同時利用時の安定性は実機で検証することが望ましい。
+
+> なお、**Chromeリモートデスクトップを利用する際に、物理モニター側でGNOMEにログインする必要はない**。実際にUbuntuの起動後、GDMのユーザー選択画面が表示された状態でCRD経由のXfceへの接続、および同一LAN内の別のPCからのSSH接続が可能であることを確認した（下図のイメージ）。
+> 
+> ![image.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/bd9061cd-cd1b-48f3-a149-abf050c9077f.png)
+> 
+> 遠隔操作のみを行う場合は、物理モニター側でGNOMEにログインしないことで、複数のグラフィカルセッション間の競合を避けられる。
+> 
+> （ @deeplink_jp 様よりコメントを頂戴しました；2026/11/24追記）
+
+:::note info
+### （参考）UbuntuでのPCの遠隔操作方法
+
+UbuntuにはChromeリモートデスクトップ以外の遠隔操作方法も存在する。
+
+| 方法 | 接続する画面 | 特徴 |
+| --- | --- | --- |
+| Chromeリモートデスクトップ（CRD） | 独立したXfce仮想デスクトップ（今回の構成） | 物理側へのログインは不要。Googleアカウントで接続先を一元管理できる |
+| GNOME Desktop Sharing（RDP） | 使用中のGNOME | ローカルで開いているウィンドウをそのまま操作できる |
+| GNOME Remote Login（RDP） | リモートログイン用のGNOME | Xfceの追加が不要。対象ユーザーはローカル側でログアウトしている必要がある。外部から接続するにはVPNなどを用意する |
+| SSH | GUIなし（コマンドライン） | 物理側へのログインは不要。計算ジョブやファイルを管理可能 |
+:::
+
+# Ubuntu機のCRD設定
+
+## XfceとChromeリモートデスクトップの導入
+
+セッションとOS情報を確認する。
+
+```bash
+cat /etc/os-release
+echo "XDG_SESSION_TYPE=$XDG_SESSION_TYPE"
+echo "XDG_CURRENT_DESKTOP=$XDG_CURRENT_DESKTOP"
+```
+
+まず、Xfceと専用ターミナルを導入する。
+
+```bash
+sudo apt update
+apt -s install xfce4 desktop-base dbus-x11 xscreensaver xfce4-terminal
+```
+
+> まず、`apt` の `-s` オプションを使って、インストールされるパッケージや依存関係の変更を確認する。
+
+```bash
+sudo apt install -y xfce4 desktop-base dbus-x11 xscreensaver xfce4-terminal
+```
+
+[Google Cloudの導入手順](https://docs.cloud.google.com/architecture/chrome-desktop-remote-on-compute-engine)を参考にした。ここで`xfce4-terminal`は明示的に追加している。
+
+> 物理モニター側でGNOMEを使うため、GDM（ログインマネージャー）は無効化しないこと。
+
+続いてChromeリモートデスクトップのホストをインストールする。
+
+```bash
+curl -fL -o /tmp/chrome-remote-desktop.deb \
+  https://dl.google.com/linux/direct/chrome-remote-desktop_current_amd64.deb
+sudo apt install -y /tmp/chrome-remote-desktop.deb
+```
+
+> Google Chromeが未導入で必要な場合は、次も実行する。
+> 
+> ```bash
+> curl -fL -o /tmp/google-chrome.deb \
+>   https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+> sudo apt install -y /tmp/google-chrome.deb
+> ```
+
+ChromeリモートデスクトップからXfceを起動するよう設定する。
+
+```bash
+printf '%s\n' \
+  'exec /etc/X11/Xsession /usr/bin/xfce4-session' \
+  > "$HOME/.chrome-remote-desktop-session"
+```
+
+[Chromeリモートデスクトップ](https://remotedesktop.google.com/access)からホストを登録し、PINを設定する。ブラウザで登録できない場合は[コマンドライン登録ページ](https://remotedesktop.google.com/headless)を利用する。
+
+以下は登録コマンドの形式例であり、**実際にはページに表示されたコマンドを`sudo`なしで実行する**（下記コマンドの認証コードは適宜差し替えること）。
+
+```bash
+DISPLAY= /opt/google/chrome-remote-desktop/start-host \
+  --code='＜登録ページで発行された一時コード＞' \
+  --redirect-url='https://remotedesktop.google.com/_/oauthredirect' \
+  --name="$(hostname)"
+```
+
+サービスの状態を確認する。
+
+```bash
+sudo systemctl status \
+  "chrome-remote-desktop@$(id -un).service" --no-pager
+```
+
+実機では、登録前の`inactive (dead)`から、登録後は`enabled`かつ`active (running)`に変わった。スマートフォンからUbuntuのXfceへ接続でき、Xfce TerminalとThunarを起動できた。また、Windows側への接続も確認した（Windows側のChromeリモートデスクトップの設定は別途必要）。
+
+> CRDではOSごとに異なる接続先名を設定しておくと区別しやすい。同じPCでもOS別に名前を登録しておけばChromeリモートデスクトップのデバイス一覧で迷わずに済む。
+
+## Xfceでの操作とトラブルへの対処
+
+ChromeリモートデスクトップからXfceに接続できた場合でもターミナルを正常に起動できないことがある。このような場合はまずXfce Terminalの導入状況を確認する。
+
+物理モニター側の端末、TTY（Ctrl+Alt+F3）、あるいはSSH接続を利用して以下のコマンドを実行する。
+
+```bash
+dpkg -l xfce4-terminal
+command -v xfce4-terminal
+```
+
+```bash
+sudo apt update
+sudo apt install -y xfce4-terminal
+```
+
+Xfceで`Alt+F2`が使える場合は、次を順に試す。
+
+```text
+xfce4-terminal
+xfce4-terminal --disable-server
+thunar
+```
+
+`--disable-server`は既存の端末プロセスを再利用せずに起動するオプションで、複数セッション間の干渉を切り分ける際に役立つ（[Xfce Terminalマニュアル](https://manpages.ubuntu.com/manpages/noble/man1/xfce4-terminal.1.html)）。`thunar`はファイルマネージャーの起動確認に使う。
+
+接続自体に問題がある場合はサービスのログとセッション設定を確認する。
+
+```bash
+sudo journalctl \
+  -u "chrome-remote-desktop@$(id -un).service" \
+  -b -n 100 --no-pager
+
+cat "$HOME/.chrome-remote-desktop-session"
+command -v xfce4-session
+ls /usr/share/xsessions/
+```
+
+
+:::note info
+### 色管理の認証ダイアログ
+
+Xfceでは「色管理されたデバイスを作成するには認証が必要です」というダイアログも表示された。Polkitの権限は次のコマンドで確認できる。
+
+```bash
+pkaction --verbose \
+  --action-id org.freedesktop.color-manager.create-device
+```
+
+今回の出力は`implicit any: auth_admin`、`implicit inactive: no`、`implicit active: yes`だった。仮想セッションでは認証を求められる場合があり、[Canonicalの手順](https://documentation.ubuntu.com/gcp/google-how-to/gce/launch-ubuntu-desktop/)ではキャンセルする方法も案内している。
+
+> 色管理を必要としない場合は、単純に認証ダイアログをキャンセルすればよい。以下のPolkitルールを設定すると、指定したユーザーによる色管理デバイスの作成がセッションの種類によらず（CRDのセッションに限定されず）認証なしで許可される。必要な場合に限って設定すること。
+
+頻繁に表示される場合は、特定ユーザーによる色管理デバイスの作成だけを許可するPolkitルールが候補になる。以下の`myuser`は`id -un`で確認したユーザー名に置き換える。
+
+```bash
+sudo tee /etc/polkit-1/rules.d/20-crd-colord.rules > /dev/null <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.color-manager.create-device" &&
+        subject.user === "myuser") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+```
+
+許可設定が不要なら以下のようにして削除する。
+
+```bash
+sudo rm /etc/polkit-1/rules.d/20-crd-colord.rules
+```
+
+:::
+
+# Windowsとの起動OS切り替え
+
+ここまでの手順でUbuntu OSへのCRD接続は可能となった。他方、このPCには別のSSDにWindowsもインストールしており、Ubuntuではなくこちらを起動したい場合も考えられる。ChromeリモートデスクトップはOS起動後の画面を操作する機能なので、UEFI設定画面やGRUBメニューは操作できない。そこで、UEFIの`BootNext`で次回起動するOSを予め指定する。
+
+> ここではUbuntuをデフォルトの起動OSとし、通常の起動順序を表す`BootOrder`は変更しない。（このPCはUbuntu機としての利用がメインのため）
+
+
+## UEFI BootNextで次回だけWindowsを起動する
+
+UEFIの`BootOrder`は通常の起動順序、`BootNext`は次回だけ優先する起動エントリを示す。ChromeリモートデスクトップではUEFI画面を操作できないため、Ubuntuから`efibootmgr`を使う（[UEFI仕様](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html)）。
+
+まずUEFIで起動していることを確かめる。
+
+```bash
+if [ -d /sys/firmware/efi ]; then
+  echo 'UEFIで起動しています'
+else
+  echo 'UEFIでは起動していません'
+fi
+```
+
+```bash
+sudo apt install -y efibootmgr
+sudo efibootmgr -v
+```
+
+このPCでは次のエントリが登録されていた。**起動番号はPCごとに異なる。**
+
+```text
+BootCurrent: 0000
+BootOrder: 0000,0003
+Boot0000* Ubuntu
+Boot0003* Windows Boot Manager
+```
+
+Windowsが`Boot0003`であることを確認し、次回の起動先に指定する。
+
+```bash
+sudo efibootmgr -n 0003
+sudo efibootmgr
+```
+
+実行結果に`BootNext: 0003`が表示され、UEFIに次回の起動先が設定されたことを確認した。その後、以下のコマンドで再起動し、Windowsが起動することを確認した。
+
+```text
+BootNext: 0003
+BootCurrent: 0000
+BootOrder: 0000,0003
+```
+
+> 再起動は以下のコマンドで実行できる。
+>
+> ```bash
+> sudo systemctl reboot
+> ```
+
+`BootNext` は次回の起動時に限り指定されたエントリを優先するためのUEFI変数である。指定されたエントリに制御を渡す前に削除されるため、OSの起動が成功したかどうかにかかわらず、以後の起動では通常の `BootOrder` が利用される。再起動前に指定を取り消したい場合は次を実行する。
+
+```bash
+sudo efibootmgr -N
+```
+
+> GRUBの`grub-reboot`はGRUBのメニュー項目を次回の起動先として指定する。一方、UEFIの`BootNext`はGRUBより前の段階で起動エントリを指定する。今回の構成ではWindows Boot ManagerをUEFIから直接選択できるため、GRUBの設定を変更する必要はない。（下図のイメージで上から順に動作していく）
+>
+> ![image.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/a0366301-9b7f-4d54-8236-8fd93b6dcbb2.png)
+
+
+## Windows側からUbuntuを指定する方法
+
+Ubuntuがデフォルトの起動先として設定されているなら、Windows側では通常通り再起動するだけでよい。
+
+```powershell
+shutdown /r /t 0
+```
+
+Ubuntuを明示的に指定する場合は、管理者権限のPowerShellでUEFIエントリを確認し、`ubuntu`のGUIDを指定する。（UbuntuがデフォルトのOSになっている場合は不要）
+
+```powershell
+bcdedit /enum firmware
+```
+
+```powershell
+bcdedit /set "{fwbootmgr}" bootsequence "{GUID}"
+bcdedit /enum firmware
+shutdown /r /t 0
+```
+
+`{GUID}`は実際のUbuntuエントリの識別子に置き換える。`{fwbootmgr}`と`{bootmgr}`は異なるため混同しないように注意する。
+
+（参考）[Microsoftの公式ドキュメント（BCDBootコマンドラインオプション）](https://learn.microsoft.com/ja-jp/windows-hardware/manufacture/desktop/bcdboot-command-line-options-techref-di?view=windows-11)
+
+> なお、筆者の環境ではUbuntuがデフォルトの起動先となっているため、`bcdedit`による起動先の指定については実機で検証していない。
+
+## 運用上の注意
+
+Xfceは物理モニターのGNOMEとは独立したデスクトップであり、GNOMEで開いたウィンドウの続きを操作することはできない。同一ユーザーによる別のグラフィカルセッションであり、使用感は別のPCへログインする場合に近い。
+
+長時間のコマンド実行には`tmux`を使うと、リモート接続を切断しても処理を継続しやすい。
+
+```bash
+sudo apt install -y tmux
+tmux new -s remote-work
+```
+
+`Ctrl+B`、`D`の順に押すとセッションを切り離せる。再接続後は次で戻る。
+
+```bash
+tmux attach -t remote-work
+```
+
+ただし、`tmux`でもOSの再起動やシャットダウンをまたいで処理は維持できない。中断されたダウンロードを再開したい場合は`wget -c`などを利用する。（ログアウト時にセッションに属するプロセスが終了する場合もあるので同様に注意すること）
+
+SwitchBotでAC給電を停止する際は、先にOSを正常終了する。稼働中の給電遮断はファイルや計算結果を破損するおそれがある。また、UEFI・GRUB・ディスク暗号化の解除画面はChromeリモートデスクトップから操作できない。BitLockerが有効な場合、起動経路の変更によって回復キーを求められる可能性があるため、初回の起動切り替えは物理モニターで直接確認する（[MicrosoftのFAQ](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/faq)）。
+
+> Windows Updateに伴ってPCが複数回再起動する場合、`BootNext`の指定分が消費された後はUbuntuが起動する可能性がある。また、Windowsのアップグレードによって`BootOrder`の先頭がWindows Boot Managerに変更される場合もあるため、Ubuntuへの復帰後に`efibootmgr`で起動順序を確認するとよい。
+
+:::note info 
+### SSHによる遠隔操作
+
+GUIを必要としない場合はSSH接続を利用することもできる。UbuntuにOpenSSHサーバーを導入し、接続先のIPアドレスを確認する。
+
+```bash
+sudo apt install -y openssh-server
+hostname -I
+```
+
+同じLAN内の別のPCから以下のように接続する。
+
+```bash
+ssh username@192.168.11.8
+```
+
+> ユーザー名とIPアドレスは実際の環境に合わせて変更すること。DHCPによるIPアドレスの自動割り当てを利用している場合は、再起動などに伴ってIPアドレスが変わることがある。
+
+筆者の環境では、物理モニター側でGNOMEにログインしていない状態でもSSH接続が可能であることを確認した。CRDに接続できなくなった場合にも、SSHを利用してサービスの状態確認や再起動、起動OSの切り替えなどを行うことができる。
+
+なお、上記は同一LAN内からの接続方法である。外出先からSSH接続する場合は、VPNなどによる安全な接続経路を別途確保する必要がある。
+:::
+
+# まとめ
+
+Ubuntu 26.04.1 LTSにXfceとChromeリモートデスクトップを導入し、スマートフォンからUbuntuのターミナルとファイルマネージャーを操作できた。Windowsへの接続と、`BootNext`によるUbuntu・Windows間の起動切り替えも確認した。通常の起動順序を変えずに、一時的にWindowsを起動できるのは便利である。
+
+また、物理モニター側でGNOMEにログインしていない状態でも、CRDによるXfceへの接続と、同一LAN内からのSSH接続が可能であることを確認した。特に、Linux版Chromeリモートデスクトップはローカルの画面（GNOME）を共有するものではない、という点は押さえておきたい。物理モニターで行っている作業をそのまま続けたい場合は今回検討していないGNOME Desktop Sharing、GUIが不要ならSSH接続が適している。今回導入したXfce環境は、**外出先からPC上で別の作業を開始し、長時間の計算処理を管理するための補助的なデスクトップ**として使うのに適している。

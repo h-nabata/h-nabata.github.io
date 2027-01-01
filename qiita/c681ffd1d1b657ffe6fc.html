@@ -1,0 +1,1276 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】NemoChonkにDeepSeekの記憶を移植する―「NemoSand」の推論性能検証（NemoChonk-Nano-95B-A7B-Preview、Arc Pro B70×2）"
+qiita_id: "c681ffd1d1b657ffe6fc"
+qiita_url: "https://qiita.com/h-nabata/items/c681ffd1d1b657ffe6fc"
+qiita_created: "2026-12-28T22:08:25+09:00"
+qiita_updated: "2026-12-28T22:08:25+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["NemoChonk", "ローカルLLM", "Mistral", "IntelArc", "ベンチマーク"]
+permalink: "/qiita/c681ffd1d1b657ffe6fc.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:493"><a href="/qiita/030e61934c1c89c5b83f.html" id="reference-d2853d1dfa9f22e9ba1c">前回の記事</a>ではIntel Arc Pro B70（32 GB）を2枚使って<a href="https://mistral.ai/news/mistral-5/" rel="nofollow noopener" target="_blank"><strong>Mistral 5 Nano Preview</strong></a>（NemoChonk-Nano-95B-A7B-Preview）を動かした。ここでは推論エンジンの<a href="https://github.com/nxtlvlyt/b-line" rel="nofollow noopener" target="_blank"><strong>B-Line</strong></a>で生成を高速化し、コーディングエージェントの<a href="https://pi.dev/" rel="nofollow noopener" target="_blank"><strong>Pi</strong></a>に計算化学のログの集計やPythonコードの修正をさせてみた。</p>
+<p data-sourcepos="5:1-5:605">手元のPCで高速に動くようになったので、肝心の推論能力を測ってみることにした。筆者は以前から<a href="/qiita/8ba25944017b64207792.html" id="reference-1367031db7ace4a7c307">ベンチマーク用の上級問題</a>を用意し、<a href="/qiita/70d7d6ed64e91fce8675.html" id="reference-2480bbfd21ffc90e7ee3">Qwen3.8とLLM-jp-4</a>、<a href="/qiita/2499d24fc29fa7f45844.html" id="reference-0b75b52ac21cd9e4169a">LLM-jp-4.1</a>、<a href="/qiita/93c50948d729733a7942.html" id="reference-11a3aba16a683a4c347f">Qwen4</a>などに同じ問題を解かせてきた。数学や化学には筆者自身が解くとしても相応に時間がかかる問題を含めている。</p>
+<p data-sourcepos="7:1-7:241">これまで検証してきたのは主に300億パラメータ前後のモデルであるが、手元にはB70が2枚あり合計64 GBのVRAMを活用して、より大きなパラメータサイズのモデルでも検証可能である。</p>
+<p data-sourcepos="9:1-9:318">そんな折、RNA4219氏が<a href="https://github.com/RNA4219/NemoSand" rel="nofollow noopener" target="_blank">NemoSand</a>という面白いプロジェクトを公開した。これによれば、MistralのモデルにDeepSeekが学習した「記憶」（engramテーブル）の一部を移植すると、問題の正答率が上がったとのことである。</p>
+<p data-sourcepos="11:1-11:411">そこで今回はB-LineにNemoSandを組み込み、従来の上級問題64問と別途用意した予備問題96問の計160問で比較してみた。実際に採点してみると、engramテーブルの有無よりも生成できるトークン数の上限の方が得点に大きく影響することが分かってきた。その辺りの検証も行っているので参考にしていただきたい。</p>
+<hr data-sourcepos="13:1-14:0">
+<p data-sourcepos="15:1-15:172">先に結論から述べると、<strong>NemoChonkはEngramを挟まずとも、それ単体でかなり優秀な推論性能を誇るモデルであることが判明した。</strong></p>
+<h1 data-sourcepos="18:1-18:16">
+<span id="nemosandとは" class="fragment"></span><a href="#nemosand%E3%81%A8%E3%81%AF"><i class="fa fa-link"></i></a>NemoSandとは</h1>
+<p data-sourcepos="20:1-20:253"><a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview" rel="nofollow noopener" target="_blank">Mistral 5 Nano Preview</a>はMistral AIとNVIDIAが共同で事前学習し、2026年12月に公開されたモデルである。以下では配布名に合わせて<strong>NemoChonk</strong>と呼ぶ。</p>
+<p data-sourcepos="22:1-22:283">Nanoとはいうものの総パラメータ数は約952億もある。入力に応じて計算を担当する部分を選ぶMoE（Mixture of Experts）を採用しているため、文章の処理単位である1トークンあたりに使うのは約67億パラメータである。</p>
+<p data-sourcepos="24:1-24:132"><strong>NemoSand</strong>は、このNemoChonkにDeepSeek-V4.1-Flash-1214の記憶機構「Engram」を組み込むためのツールである。</p>
+<p data-sourcepos="26:1-26:276">Engramは直前の数トークンを手掛かりに数値の並びを取り出す巨大な参照表である。例えば「反応の速度を」と「反応の選択性を」では最後の「を」が同じでも、その前の語句によって参照先が変わり得る。</p>
+<p data-sourcepos="28:1-28:62">NemoSandでは次のようにしてこの表を利用する。</p>
+<ol data-sourcepos="30:1-33:0">
+<li data-sourcepos="30:1-30:130">NemoChonkとDeepSeekでは文章の区切り方が異なるので、直前の文字列をDeepSeekの規則で区切り直す。</li>
+<li data-sourcepos="31:1-31:66">その並びに対応する数値をEngramから読み出す。</li>
+<li data-sourcepos="32:1-33:0">学習済みの変換器（M4-Sparseアダプター）を通してNemoChonkの内部計算に加える。</li>
+</ol>
+<p data-sourcepos="34:1-34:173">解答を書くのは最後までNemoChonkである。DeepSeekに同じ問題を解かせる必要はなく、今回もNemoChonk本体の追加学習は行っていない。</p>
+<table data-sourcepos="37:1-42:74">
+<thead>
+<tr data-sourcepos="37:1-37:15">
+<th style="text-align: left" data-sourcepos="37:2-37:7">名称</th>
+<th style="text-align: left" data-sourcepos="37:9-37:14">中身</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="39:1-39:52">
+<td style="text-align: left" data-sourcepos="39:2-39:10">NemoChonk</td>
+<td style="text-align: left" data-sourcepos="39:12-39:51">Mistral 5 Nano Previewのモデル本体</td>
+</tr>
+<tr data-sourcepos="40:1-40:77">
+<td style="text-align: left" data-sourcepos="40:2-40:7">Engram</td>
+<td style="text-align: left" data-sourcepos="40:9-40:76">条件付き記憶機構。今回使用したものはDeepSeek由来</td>
+</tr>
+<tr data-sourcepos="41:1-41:95">
+<td style="text-align: left" data-sourcepos="41:2-41:9">NemoSand</td>
+<td style="text-align: left" data-sourcepos="41:11-41:94">Engramを別のモデルに組み込むための技術・実装・プロジェクト</td>
+</tr>
+<tr data-sourcepos="42:1-42:74">
+<td style="text-align: left" data-sourcepos="42:2-42:18">NemoSand-291B-A7B</td>
+<td style="text-align: left" data-sourcepos="42:20-42:73">NemoChonkとEngramを組み合わせた構成の呼称</td>
+</tr>
+</tbody>
+</table>
+<div data-sourcepos="44:1-60:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="46:1-46:34">
+<span id="nemochonkの名称について" class="fragment"></span><a href="#nemochonk%E3%81%AE%E5%90%8D%E7%A7%B0%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>NemoChonkの名称について</h3>
+<p data-sourcepos="47:1-47:147">ところで、NemoChonk（ネモチョンク、英語読みだとニモチョンクが近い）というモデルの愛称は少し目を引く。</p>
+<p data-sourcepos="49:1-49:384">英語圏のインターネットでは、丸々と太った愛嬌のある猫を「Chonk」と呼ぶそうである。2018年には猫の肥満度を示す図を改変したChonk Chartというミームが流行している。猫が太るにつれて呼び方が大げさになり、最終的には「OH LAWD HE COMIN＝おお神よ、此方へまします（意訳）」となる。</p>
+<p data-sourcepos="51:1-51:121"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fb125b38b-a65d-48bd-bfef-eb09da621704.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=0e89b1c15e45eb71398699d9eefeb0a1" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/fa099ac736b12abf509f8859.png" alt="image.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/b125b38b-a65d-48bd-bfef-eb09da621704.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="54:1-54:149">今回使用したNemoChonk NanoはNanoを名乗りながらも950億ものパラメータからなり、確かになかなかのChonkと言える。</p>
+<p data-sourcepos="56:1-56:326">余談だが、NemoSandの公式リポジトリには青いクジラの着ぐるみを着た胴の長い猫が描かれている。作者の説明によれば、ぽっちゃりした猫はNemoChonk、青いクジラはDeepSeek、長い胴体はEngramの規模を決める際に参考にしたLongCatに由来するそうだ。</p>
+<blockquote data-sourcepos="58:1-58:98">
+<p data-sourcepos="58:3-58:98">NemoSandの「Sand」の由来までは不明だった。「猫砂」に因むのだろうか？</p>
+</blockquote>
+</div>
+</div>
+<h2 data-sourcepos="62:1-62:42">
+<span id="209-gbの参照表をどこに置くか" class="fragment"></span><a href="#209-gb%E3%81%AE%E5%8F%82%E7%85%A7%E8%A1%A8%E3%82%92%E3%81%A9%E3%81%93%E3%81%AB%E7%BD%AE%E3%81%8F%E3%81%8B"><i class="fa fa-link"></i></a>209 GBの参照表をどこに置くか</h2>
+<p data-sourcepos="64:1-64:476">今回使ったEngramだけでも約1,966億パラメータ、8ビットに量子化しても約209 GBと巨大である。しかしそのすべてをVRAMやメインメモリに常駐させる必要はない。Engram利用時に参照されるのは表のごく一部である。そこでNemoChonk本体を2枚のGPUに載せ、EngramはSSD上のファイルをメモリにマップして必要な箇所を読み出すようにすればデコード速度は維持できる。</p>
+<div data-sourcepos="66:1-85:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="67:1-67:61">
+<span id="開発者による予備実験と今回の検証の違い" class="fragment"></span><a href="#%E9%96%8B%E7%99%BA%E8%80%85%E3%81%AB%E3%82%88%E3%82%8B%E4%BA%88%E5%82%99%E5%AE%9F%E9%A8%93%E3%81%A8%E4%BB%8A%E5%9B%9E%E3%81%AE%E6%A4%9C%E8%A8%BC%E3%81%AE%E9%81%95%E3%81%84"><i class="fa fa-link"></i></a>開発者による予備実験と今回の検証の違い</h3>
+<p data-sourcepos="69:1-69:380"><a href="https://github.com/RNA4219/NemoSand" rel="nofollow noopener" target="_blank">開発者の予備実験</a>では128問中60問だった正答数が、問題文を読むときだけEngramを使うと67問、生成中も使うと71問に増えたと報告されている。開発者はDGX Sparkで4分野各32問を出題し、思考の上限を2,048トークンに設定した。以下は開発者の測定結果である。</p>
+<table data-sourcepos="71:1-77:46">
+<thead>
+<tr data-sourcepos="71:1-71:57">
+<th data-sourcepos="71:2-71:7">分野</th>
+<th style="text-align: right" data-sourcepos="71:9-71:23">NemoChonk単体</th>
+<th style="text-align: right" data-sourcepos="71:25-71:56">NemoSand（生成中も使用）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="73:1-73:21">
+<td data-sourcepos="73:2-73:9">HLE-Gold</td>
+<td style="text-align: right" data-sourcepos="73:11-73:14">8/32</td>
+<td style="text-align: right" data-sourcepos="73:16-73:20">14/32</td>
+</tr>
+<tr data-sourcepos="74:1-74:26">
+<td data-sourcepos="74:2-74:13">GPQA-Diamond</td>
+<td style="text-align: right" data-sourcepos="74:15-74:19">24/32</td>
+<td style="text-align: right" data-sourcepos="74:21-74:25">26/32</td>
+</tr>
+<tr data-sourcepos="75:1-75:26">
+<td data-sourcepos="75:2-75:13">MMLU-ProX-JA</td>
+<td style="text-align: right" data-sourcepos="75:15-75:19">22/32</td>
+<td style="text-align: right" data-sourcepos="75:21-75:25">26/32</td>
+</tr>
+<tr data-sourcepos="76:1-76:26">
+<td data-sourcepos="76:2-76:15">AA-Omniscience</td>
+<td style="text-align: right" data-sourcepos="76:17-76:20">6/32</td>
+<td style="text-align: right" data-sourcepos="76:22-76:25">5/32</td>
+</tr>
+<tr data-sourcepos="77:1-77:46">
+<td data-sourcepos="77:2-77:7">合計</td>
+<td style="text-align: right" data-sourcepos="77:9-77:26">60/128（46.88%）</td>
+<td style="text-align: right" data-sourcepos="77:28-77:45">71/128（55.47%）</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="79:1-79:163">知識を補うつもりで記憶機構を追加したところ、知識を問うAA-Omniscienceではかえって1問減り、残る3分野で増えたという。</p>
+<p data-sourcepos="81:1-81:392">Engramの参照先をシャッフルした対照群は64/128問だった。全トークン版と単体との差は有意だったが（正確McNemar検定、p = 0.0074）、シャッフルした対照群との差は5%水準で有意ではなかった（p = 0.0923）。基本的には全トークンの生成時にEngramを参照させた方が推論性能は伸びるとのことである。</p>
+<blockquote data-sourcepos="83:1-83:128">
+<p data-sourcepos="83:3-83:128">本稿では問題集も思考に使えるトークン数も異なる。シャッフルした対照群も設けていない。</p>
+</blockquote>
+</div>
+</div>
+<h1 data-sourcepos="87:1-87:29">
+<span id="実行環境測定条件" class="fragment"></span><a href="#%E5%AE%9F%E8%A1%8C%E7%92%B0%E5%A2%83%E6%B8%AC%E5%AE%9A%E6%9D%A1%E4%BB%B6"><i class="fa fa-link"></i></a>実行環境・測定条件</h1>
+<h2 data-sourcepos="89:1-89:22">
+<span id="比較した3構成" class="fragment"></span><a href="#%E6%AF%94%E8%BC%83%E3%81%97%E3%81%9F3%E6%A7%8B%E6%88%90"><i class="fa fa-link"></i></a>比較した3構成</h2>
+<p data-sourcepos="91:1-91:91">今回、Engramを参照するタイミングを変えて以下の3通りで測定した。</p>
+<table data-sourcepos="93:1-97:42">
+<thead>
+<tr data-sourcepos="93:1-93:95">
+<th data-sourcepos="93:2-93:7">構成</th>
+<th style="text-align: center" data-sourcepos="93:9-93:45">問題文を読むとき（Prefill）</th>
+<th style="text-align: center" data-sourcepos="93:47-93:94">思考・解答を生成するとき（Decode）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="95:1-95:58">
+<td data-sourcepos="95:2-95:16">NemoChonk単体</td>
+<td style="text-align: center" data-sourcepos="95:18-95:44">（Engramを）使わない</td>
+<td style="text-align: center" data-sourcepos="95:46-95:57">使わない</td>
+</tr>
+<tr data-sourcepos="96:1-96:45">
+<td data-sourcepos="96:2-96:24">NemoSand入力限定版</td>
+<td style="text-align: center" data-sourcepos="96:26-96:31">使う</td>
+<td style="text-align: center" data-sourcepos="96:33-96:44">使わない</td>
+</tr>
+<tr data-sourcepos="97:1-97:42">
+<td data-sourcepos="97:2-97:27">NemoSand全トークン版</td>
+<td style="text-align: center" data-sourcepos="97:29-97:34">使う</td>
+<td style="text-align: center" data-sourcepos="97:36-97:41">使う</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="99:1-99:113">
+<p data-sourcepos="99:3-99:113">入力限定版でもEngramを使って問題文を読んだ結果はその後の生成に引き継がれる。</p>
+</blockquote>
+<p data-sourcepos="101:1-101:281">小型モデルの<a href="https://huggingface.co/nxtlvltech/NemoChonk-Nano-95B-A7B-B-Line-DBlaze-V2" rel="nofollow noopener" target="_blank">DBlaze-2 V2</a>に続きを先読みさせ、NemoChonkが候補をまとめて検証する「投機生成」を有効にした。この点は単体も含めて3構成とも共通である。</p>
+<table data-sourcepos="103:1-111:69">
+<thead>
+<tr data-sourcepos="103:1-103:15">
+<th data-sourcepos="103:2-103:7">項目</th>
+<th data-sourcepos="103:9-103:14">内容</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="105:1-105:23">
+<td data-sourcepos="105:2-105:3">OS</td>
+<td data-sourcepos="105:5-105:22">Ubuntu 26.04.1 LTS</td>
+</tr>
+<tr data-sourcepos="106:1-106:42">
+<td data-sourcepos="106:2-106:16">CPU・メモリ</td>
+<td data-sourcepos="106:18-106:41">Core i7-14700KF、128 GB</td>
+</tr>
+<tr data-sourcepos="107:1-107:43">
+<td data-sourcepos="107:2-107:13">推論用GPU</td>
+<td data-sourcepos="107:15-107:42">Intel Arc Pro B70 32 GB × 2</td>
+</tr>
+<tr data-sourcepos="108:1-108:134">
+<td data-sourcepos="108:2-108:19">推論エンジン</td>
+<td data-sourcepos="108:21-108:133">
+<a href="https://github.com/nxtlvlyt/b-line/blob/main/docs/nemo-gpu-preview.md" rel="nofollow noopener" target="_blank">B-Line v1.4.4ベース</a>の独自改修版</td>
+</tr>
+<tr data-sourcepos="109:1-109:80">
+<td data-sourcepos="109:2-109:10">モデル</td>
+<td data-sourcepos="109:12-109:79">NemoChonk-Nano-95B-A7B-Preview（MoEのエキスパートはMXFP4）</td>
+</tr>
+<tr data-sourcepos="110:1-110:73">
+<td data-sourcepos="110:2-110:7">Engram</td>
+<td data-sourcepos="110:9-110:72">DeepSeek-V4.1-Flash-1214由来、Q8_0、208,902,215,392バイト</td>
+</tr>
+<tr data-sourcepos="111:1-111:69">
+<td data-sourcepos="111:2-111:16">初回の上限</td>
+<td data-sourcepos="111:18-111:68">入力32,768トークン、生成32,768トークン</td>
+</tr>
+</tbody>
+</table>
+<div data-sourcepos="113:1-131:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="114:1-114:37">
+<span id="b-lineの独自改修について" class="fragment"></span><a href="#b-line%E3%81%AE%E7%8B%AC%E8%87%AA%E6%94%B9%E4%BF%AE%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>B-Lineの独自改修について</h3>
+<p data-sourcepos="116:1-116:188">NemoSandはllama.cpp向けに実装されている。今回はその仕組みをB-Lineに移植し、投機生成による高速化と併用できるように独自の改修を加えた。</p>
+<p data-sourcepos="118:1-118:278">投機的デコードではDBlaze-2が複数のトークン列を先読みしてNemoChonkがそれらをまとめて検証する。Engramは直前のトークン列に応じて参照先が変わるため、先読みした候補ごとに異なる参照処理が必要になる。</p>
+<p data-sourcepos="120:1-120:48">そこで以下の処理を実装している：</p>
+<ol data-sourcepos="122:1-126:0">
+<li data-sourcepos="122:1-122:136">生成候補ごとに確定済みの文章と先読みしたトークン列をつなぎ、直近最大8トークンを取得する。</li>
+<li data-sourcepos="123:1-123:112">重複する参照処理をまとめ、CPUでEngramのキーと値を変換して2枚のGPUに転送する。</li>
+<li data-sourcepos="124:1-124:114">変換した情報をNemoChonkの内部計算（ブロック0と1の間のストリーム2）に反映する。</li>
+<li data-sourcepos="125:1-126:0">候補の検証後は、採用されたトークン列だけを以降のEngramの参照に使用する。</li>
+</ol>
+<blockquote data-sourcepos="127:1-127:109">
+<p data-sourcepos="127:3-127:109">Engramを組み込んだのはNemoChonk本体のみであり、DBlaze-2には変更を加えていない。</p>
+</blockquote>
+<blockquote data-sourcepos="129:1-129:287">
+<p data-sourcepos="129:3-129:287">予備検証では376個の生成候補について、一括処理した場合と個別に処理した場合のCPU側の変換結果が許容誤差内で一致した。ただし、llama.cpp向けの参照実装と出力確率が完全に一致するかどうかは未検証である。</p>
+</blockquote>
+</div>
+</div>
+<div data-sourcepos="133:1-149:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="134:1-134:46">
+<span id="ビルドの違いと推論時の設定値" class="fragment"></span><a href="#%E3%83%93%E3%83%AB%E3%83%89%E3%81%AE%E9%81%95%E3%81%84%E3%81%A8%E6%8E%A8%E8%AB%96%E6%99%82%E3%81%AE%E8%A8%AD%E5%AE%9A%E5%80%A4"><i class="fa fa-link"></i></a>ビルドの違いと推論時の設定値</h3>
+<p data-sourcepos="136:1-136:267">初回の単体と入力限定版は同じ実行ファイルで設定を切り替えた。全トークン版は候補ごとの履歴処理を追加した別ビルドである。後述の追試では単体と全トークン版に同じ実行ファイルを用いた。</p>
+<table data-sourcepos="138:1-146:111">
+<thead>
+<tr data-sourcepos="138:1-138:15">
+<th data-sourcepos="138:2-138:7">項目</th>
+<th data-sourcepos="138:9-138:14">設定</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="140:1-140:57">
+<td data-sourcepos="140:2-140:31">Intel Compute Runtime / oneAPI</td>
+<td data-sourcepos="140:33-140:56">26.44.40734.8 / 2026.2.0</td>
+</tr>
+<tr data-sourcepos="141:1-141:60">
+<td data-sourcepos="141:2-141:16">B-Lineの基点</td>
+<td data-sourcepos="141:18-141:59"><code>ad40c36c11b493d2ff45b22087a65555df425b2e</code></td>
+</tr>
+<tr data-sourcepos="142:1-142:71">
+<td data-sourcepos="142:2-142:27">NemoSandのリビジョン</td>
+<td data-sourcepos="142:29-142:70"><code>8daeed473b134b5d449faa974084494052331878</code></td>
+</tr>
+<tr data-sourcepos="143:1-143:81">
+<td data-sourcepos="143:2-143:22">投機的デコード</td>
+<td data-sourcepos="143:24-143:80">DBlaze-2 V2 step4000、depth 5、tree 7、内蔵MTP無効</td>
+</tr>
+<tr data-sourcepos="144:1-144:60">
+<td data-sourcepos="144:2-144:7">Engram</td>
+<td data-sourcepos="144:9-144:59">M4、α = 0.80、τ = 0.05、参照窓8トークン</td>
+</tr>
+<tr data-sourcepos="145:1-145:105">
+<td data-sourcepos="145:2-145:28">並列化・キャッシュ</td>
+<td data-sourcepos="145:30-145:104">TP2/EP2、FP16 KV、同時実行1、入力キャッシュの再利用なし</td>
+</tr>
+<tr data-sourcepos="146:1-146:111">
+<td data-sourcepos="146:2-146:13">生成設定</td>
+<td data-sourcepos="146:15-146:110">
+<code>temperature=1.0</code>、<code>top_p=1.0</code>、<code>min_p=0.005</code>、<code>top_k=0</code>、<code>seed=42</code>、<code>reasoning_effort=max</code>
+</td>
+</tr>
+</tbody>
+</table>
+<blockquote data-sourcepos="148:1-148:161">
+<p data-sourcepos="148:3-148:161">推論エンジンに用いたB-Lineのバージョンは最新ではないが、開発速度があまりにも速いので容赦していただきたい...。</p>
+</blockquote>
+</div>
+</div>
+<h2 data-sourcepos="151:1-151:24">
+<span id="問題と採点方法" class="fragment"></span><a href="#%E5%95%8F%E9%A1%8C%E3%81%A8%E6%8E%A1%E7%82%B9%E6%96%B9%E6%B3%95"><i class="fa fa-link"></i></a>問題と採点方法</h2>
+<p data-sourcepos="153:1-153:148">各構成に同じ問題を同じ順序で1問ずつ与えた。設問ごとに会話を新しくし、外部ツールは使用させていない。</p>
+<table data-sourcepos="155:1-158:185">
+<thead>
+<tr data-sourcepos="155:1-155:37">
+<th data-sourcepos="155:2-155:10">問題集</th>
+<th data-sourcepos="155:12-155:23">出題内容</th>
+<th data-sourcepos="155:25-155:36">採点方法</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="157:1-157:324">
+<td data-sourcepos="157:2-157:18">上級問題64問</td>
+<td data-sourcepos="157:20-157:223">数学、化学、翻訳など8科目各8問。設問は<a href="https://github.com/h-nabata/LLM/tree/5a8df4ae27290e737a55a2ffddc998865117f479/Qiita/LLM-jp/local_llm_hard_benchmark_v1_0/shell" rel="nofollow noopener" target="_blank">英語版</a>を使用</td>
+<td data-sourcepos="157:225-157:323">AIエージェント10体が論証や計算過程を含めて採点。各10点換算で640点満点</td>
+</tr>
+<tr data-sourcepos="158:1-158:185">
+<td data-sourcepos="158:2-158:18">予備問題96問</td>
+<td data-sourcepos="158:20-158:67">組合せ、制約、Python、計算化学など</td>
+<td data-sourcepos="158:69-158:184">正常終了し、最終行の <code>ANSWER=</code> に続く全項目が指定順に正答と文字列で一致すれば合格</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="160:1-160:223">上級問題（"HARD"とラベル付けしている）は結論が正しくても証明に不備があれば減点する。予備問題は途中の計算が正しくても最後の1行を間違えると不合格である。</p>
+<div data-sourcepos="162:1-185:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="163:1-163:37">
+<span id="採点基準の詳細について" class="fragment"></span><a href="#%E6%8E%A1%E7%82%B9%E5%9F%BA%E6%BA%96%E3%81%AE%E8%A9%B3%E7%B4%B0%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>採点基準の詳細について</h3>
+<p data-sourcepos="165:1-165:225">同系統のAIエージェント10体に設問と最終回答を渡し、各自に0～4点で採点させた。モデルが解答を書く前の思考は見せていない。コードも実行せずに読んで評価した。</p>
+<table data-sourcepos="167:1-173:40">
+<thead>
+<tr data-sourcepos="167:1-167:15">
+<th style="text-align: right" data-sourcepos="167:2-167:7">点数</th>
+<th data-sourcepos="167:9-167:14">基準</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="169:1-169:40">
+<td style="text-align: right" data-sourcepos="169:2-169:2">0</td>
+<td data-sourcepos="169:4-169:39">空欄または根拠のない誤答</td>
+</tr>
+<tr data-sourcepos="170:1-170:28">
+<td style="text-align: right" data-sourcepos="170:2-170:2">1</td>
+<td data-sourcepos="170:4-170:27">正しい断片がある</td>
+</tr>
+<tr data-sourcepos="171:1-171:55">
+<td style="text-align: right" data-sourcepos="171:2-171:2">2</td>
+<td data-sourcepos="171:4-171:54">主要部分は正しいが重要な欠落がある</td>
+</tr>
+<tr data-sourcepos="172:1-172:28">
+<td style="text-align: right" data-sourcepos="172:2-172:2">3</td>
+<td data-sourcepos="172:4-172:27">小さな不備がある</td>
+</tr>
+<tr data-sourcepos="173:1-173:40">
+<td style="text-align: right" data-sourcepos="173:2-173:2">4</td>
+<td data-sourcepos="173:4-173:39">設問の要求を満たしている</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="175:1-175:167">最高点と最低点を1票ずつ除いた8票の平均を2.5倍する。例えば3点が6票、4点が2票残ると平均3.25点、10点換算で8.125点となる。</p>
+<p data-sourcepos="177:1-177:261">初回は構成名を伏せて提示順を設問・採点者ごとに変えた。追試では全トークン版は新旧の答案を匿名で並べ、単体は新答案のみを採点した。両構成の追試答案を並べて採点したわけではない。</p>
+<p data-sourcepos="179:1-179:255">初回1,920票と追試360票（旧答案の再採点を含む）の計2,280票である。採点者の基盤モデル名、版、推論強度は記録から特定できなかった。同系統のAIがそろって誤りを見落とす可能性は残る。</p>
+<p data-sourcepos="181:1-181:151">予備問題は元の100問のうち、同じIDに内容の異なる最新版が複数あった第87・90・91・95問を全構成から除外した。</p>
+<blockquote data-sourcepos="183:1-183:99">
+<p data-sourcepos="183:3-183:99">今回、採点エージェントには ChatGPT 6.3 Astra (medium) のモデルを利用した。</p>
+</blockquote>
+</div>
+</div>
+<h1 data-sourcepos="187:1-187:8">
+<span id="結果" class="fragment"></span><a href="#%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>結果</h1>
+<h2 data-sourcepos="189:1-189:45">
+<span id="生成上限32kでの成績と生成速度" class="fragment"></span><a href="#%E7%94%9F%E6%88%90%E4%B8%8A%E9%99%9032k%E3%81%A7%E3%81%AE%E6%88%90%E7%B8%BE%E3%81%A8%E7%94%9F%E6%88%90%E9%80%9F%E5%BA%A6"><i class="fa fa-link"></i></a>生成上限32kでの成績と生成速度</h2>
+<p data-sourcepos="191:1-191:225">各問の生成上限を32,768（32k）トークンにそろえた。途中で生成が打ち切られた問題も含めて集計した。生成速度は1秒あたりの生成トークン数（tok/s）の中央値である。</p>
+<table data-sourcepos="193:1-200:63">
+<thead>
+<tr data-sourcepos="193:1-193:44">
+<th data-sourcepos="193:2-193:7">項目</th>
+<th style="text-align: right" data-sourcepos="193:9-193:14">単体</th>
+<th style="text-align: right" data-sourcepos="193:16-193:27">入力限定</th>
+<th style="text-align: right" data-sourcepos="193:29-193:43">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="195:1-195:63">
+<td data-sourcepos="195:2-195:40">上級問題の得点（640点満点）</td>
+<td style="text-align: right" data-sourcepos="195:42-195:48">513.125</td>
+<td style="text-align: right" data-sourcepos="195:50-195:54">507.5</td>
+<td style="text-align: right" data-sourcepos="195:56-195:62"><strong>520</strong></td>
+</tr>
+<tr data-sourcepos="196:1-196:48">
+<td data-sourcepos="196:2-196:25">予備問題の合格数</td>
+<td style="text-align: right" data-sourcepos="196:27-196:31">79/96</td>
+<td style="text-align: right" data-sourcepos="196:33-196:37">83/96</td>
+<td style="text-align: right" data-sourcepos="196:39-196:47"><strong>84/96</strong></td>
+</tr>
+<tr data-sourcepos="197:1-197:60">
+<td data-sourcepos="197:2-197:39">上級問題の生成速度（tok/s）</td>
+<td style="text-align: right" data-sourcepos="197:41-197:46">136.13</td>
+<td style="text-align: right" data-sourcepos="197:48-197:53">136.41</td>
+<td style="text-align: right" data-sourcepos="197:55-197:59">72.67</td>
+</tr>
+<tr data-sourcepos="198:1-198:60">
+<td data-sourcepos="198:2-198:39">予備問題の生成速度（tok/s）</td>
+<td style="text-align: right" data-sourcepos="198:41-198:46">145.62</td>
+<td style="text-align: right" data-sourcepos="198:48-198:53">144.50</td>
+<td style="text-align: right" data-sourcepos="198:55-198:59">75.50</td>
+</tr>
+<tr data-sourcepos="199:1-199:53">
+<td data-sourcepos="199:2-199:31">160問の合計時間（分）</td>
+<td style="text-align: right" data-sourcepos="199:33-199:38">282.87</td>
+<td style="text-align: right" data-sourcepos="199:40-199:45">286.74</td>
+<td style="text-align: right" data-sourcepos="199:47-199:52">534.64</td>
+</tr>
+<tr data-sourcepos="200:1-200:63">
+<td data-sourcepos="200:2-200:35">GPU 2枚の消費電力量（Wh）</td>
+<td style="text-align: right" data-sourcepos="200:37-200:44">1,632.65</td>
+<td style="text-align: right" data-sourcepos="200:46-200:53">1,646.37</td>
+<td style="text-align: right" data-sourcepos="200:55-200:62">2,323.89</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="202:1-202:144">上級問題、予備問題ともに全トークン版の成績が最もよかった。ただし生成速度は単体の半分程度である。</p>
+<p data-sourcepos="204:1-204:200">一方、入力限定版は160問を解かせても単体と4分ほどしか違わない。予備問題では全トークン版に1問差まで迫ったが、上級問題では単体を下回った。</p>
+<hr data-sourcepos="206:1-207:0">
+<details>
+<summary>生成速度、所要時間、電力量の測定方法</summary>
+<p data-sourcepos="211:1-211:239">生成速度（tok/s）は「生成トークン数 − 1」を最初の出力から最後の出力までの秒数で割った。思考部分も含め、空の出力は無視した。表には各問の生成速度の中央値を示した。</p>
+<p data-sourcepos="213:1-213:355">所要時間はリクエストの送信から完了までの合計で、入力の処理時間を含む。電力量は各リクエストの前後でGPUの電力量カウンターの差を取り、2枚分を足した。CPUやSSDの電力量は含まない。モデルの読み込み、ウォームアップ、復旧作業、採点は集計から除いた。</p>
+</details>
+<h2 data-sourcepos="217:1-217:42">
+<span id="科目別の得点生成上限32k" class="fragment"></span><a href="#%E7%A7%91%E7%9B%AE%E5%88%A5%E3%81%AE%E5%BE%97%E7%82%B9%E7%94%9F%E6%88%90%E4%B8%8A%E9%99%9032k"><i class="fa fa-link"></i></a>科目別の得点（生成上限32k）</h2>
+<p data-sourcepos="219:1-219:90">上級問題の成績を科目別に比較する。各科目8問、80点満点である。</p>
+<p data-sourcepos="221:1-221:399">NemoChonk単体では論理、物理学、生物学が満点だった。一方で代数・数論は40点、解析・幾何は50点。化学に至っては37.5点と半分にも届いていない。原因を探ると、<strong>NemoChonk単体が上級問題で0点を取った12問では生成トークン数が上限に達しており、解答欄が空白になったことが原因だと判明した。</strong></p>
+<p data-sourcepos="223:1-223:214"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fb79a8623-0515-4318-9fee-f1e6f276a5ed.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=89d8e3bb2eb7666611a5bc695ad7c238" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/ac972ce7480f5d12c460ce43.png" alt="上級問題初回の科目別得点。単体513.125点、入力限定507.5点、全トークン520点" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/b79a8623-0515-4318-9fee-f1e6f276a5ed.png" loading="lazy" decoding="async"></a></p>
+<blockquote data-sourcepos="225:1-225:424">
+<p data-sourcepos="225:3-225:424">採点方式が若干異なるので単純な比較には注意が必要だが、例えば<a href="/qiita/70d7d6ed64e91fce8675.html">Qwen3.8-27B（Q4_K_M）</a>は化学で77.1/80点、合計で564.6/640点を取っている。今回のNemoChonk単体とは化学だけで約40点の差がある。この結果だけをみるとパラメータ数の割に成績が取れていないように見えてしまう。</p>
+</blockquote>
+<div data-sourcepos="227:1-247:3" class="note warn">
+<span class="fa fa-fw fa-exclamation-circle"></span><div>
+<h3 data-sourcepos="228:1-228:43">
+<span id="回答が打ち切られた問題の例" class="fragment"></span><a href="#%E5%9B%9E%E7%AD%94%E3%81%8C%E6%89%93%E3%81%A1%E5%88%87%E3%82%89%E3%82%8C%E3%81%9F%E5%95%8F%E9%A1%8C%E3%81%AE%E4%BE%8B"><i class="fa fa-link"></i></a>回答が打ち切られた問題の例</h3>
+<p data-sourcepos="230:1-230:104">例えば化学の第2問（SP-CHE-P02）には次のような設問がある（日本語で要約）。</p>
+<blockquote data-sourcepos="232:1-232:255">
+<p data-sourcepos="232:3-232:255">反応物Aと中間体Iは速やかに平衡に達する。Iからは生成物Pが、Aからは直接生成物Qが生じる。500 KでPとQはどのような割合で生成するか。また、同位体置換によってこの比はどう変わるか。</p>
+</blockquote>
+<p data-sourcepos="234:1-234:244">単体の解答は空欄。全トークン版は500 KでPとQが半分ずつ生成することを正しく求めた。続いて見かけの活性化エネルギーを計算しようとしたところで、以下のように終わっている。</p>
+<div class="code-frame" data-lang="text" data-sourcepos="236:1-238:3"><div class="highlight"><pre><code>Let \(x=1/T\), \(a=Kk_P\), and \(b=k_Q\), where \(K=K_{\mathrm
+</code></pre></div></div>
+<p data-sourcepos="240:1-240:103">数式の途中である。終了理由を調べると <code>finish_reason = "length"</code> となっていた。</p>
+<p data-sourcepos="242:1-242:273">今回の設定では、モデルが解答を書く前に生成する「思考」と、ユーザーが読む「解答本文」の合計が32,768トークンに制限される。思考に32,000トークンを使えば、本文に残るのは約768トークンしかない。</p>
+<p data-sourcepos="244:1-244:344">この問題で全トークン版の最初の出力が返ってきたのは送信から0.84秒後だった。ところがこれは思考部分である。<strong>解答本文を書き始めたのは426.70秒後、生成が打ち切られたのは441.70秒後</strong>だった。7分以上考えた末に解答を書けたのはわずか15秒間である。</p>
+<p data-sourcepos="246:1-246:99">生成トークン予算が32kというのは、流石に量が不足していたようである。</p>
+</div>
+</div>
+<h2 data-sourcepos="250:1-250:30">
+<span id="生成上限による影響" class="fragment"></span><a href="#%E7%94%9F%E6%88%90%E4%B8%8A%E9%99%90%E3%81%AB%E3%82%88%E3%82%8B%E5%BD%B1%E9%9F%BF"><i class="fa fa-link"></i></a>生成上限による影響</h2>
+<p data-sourcepos="252:1-252:123">各構成で生成上限に達した問題数を調べた。括弧内は解答本文が空欄だった問題数である。</p>
+<table data-sourcepos="254:1-257:46">
+<thead>
+<tr data-sourcepos="254:1-254:47">
+<th data-sourcepos="254:2-254:10">問題集</th>
+<th style="text-align: right" data-sourcepos="254:12-254:17">単体</th>
+<th style="text-align: right" data-sourcepos="254:19-254:30">入力限定</th>
+<th style="text-align: right" data-sourcepos="254:32-254:46">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="256:1-256:52">
+<td data-sourcepos="256:2-256:18">上級問題64問</td>
+<td style="text-align: right" data-sourcepos="256:20-256:29">12（12）</td>
+<td style="text-align: right" data-sourcepos="256:31-256:40">14（12）</td>
+<td style="text-align: right" data-sourcepos="256:42-256:51">12（11）</td>
+</tr>
+<tr data-sourcepos="257:1-257:46">
+<td data-sourcepos="257:2-257:12">自作96問</td>
+<td style="text-align: right" data-sourcepos="257:14-257:23">15（15）</td>
+<td style="text-align: right" data-sourcepos="257:25-257:34">11（11）</td>
+<td style="text-align: right" data-sourcepos="257:36-257:45">11（11）</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="259:1-259:76">上級問題では実に約2割の問題で生成上限に達していた。</p>
+<p data-sourcepos="261:1-261:170">そこで、NemoChonk単体とNemoSand全トークン版の双方が生成上限に達することなく解答を終えた問題に限って成績を比較してみた。</p>
+<table data-sourcepos="263:1-266:25">
+<thead>
+<tr data-sourcepos="263:1-263:34">
+<th data-sourcepos="263:2-263:10">問題集</th>
+<th style="text-align: right" data-sourcepos="263:12-263:17">単体</th>
+<th style="text-align: right" data-sourcepos="263:19-263:33">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="265:1-265:49">
+<td data-sourcepos="265:2-265:36">上級問題51問（510点満点）</td>
+<td style="text-align: right" data-sourcepos="265:38-265:44">503.125</td>
+<td style="text-align: right" data-sourcepos="265:46-265:48">505</td>
+</tr>
+<tr data-sourcepos="266:1-266:25">
+<td data-sourcepos="266:2-266:12">自作80問</td>
+<td style="text-align: right" data-sourcepos="266:14-266:18">78/80</td>
+<td style="text-align: right" data-sourcepos="266:20-266:24">79/80</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="268:1-268:266"><strong>ほとんど差がない。しかも両者ともほぼ満点である。</strong> これだけ正答できているのであれば、生成上限に達してしまった問題についても、十分なトークン数を与えれば解けるのではないだろうか。</p>
+<h1 data-sourcepos="271:1-271:38">
+<span id="生成上限を拡大した再試験" class="fragment"></span><a href="#%E7%94%9F%E6%88%90%E4%B8%8A%E9%99%90%E3%82%92%E6%8B%A1%E5%A4%A7%E3%81%97%E3%81%9F%E5%86%8D%E8%A9%A6%E9%A8%93"><i class="fa fa-link"></i></a>生成上限を拡大した再試験</h1>
+<h2 data-sourcepos="273:1-273:48">
+<span id="打ち切られた問題だけを解き直す" class="fragment"></span><a href="#%E6%89%93%E3%81%A1%E5%88%87%E3%82%89%E3%82%8C%E3%81%9F%E5%95%8F%E9%A1%8C%E3%81%A0%E3%81%91%E3%82%92%E8%A7%A3%E3%81%8D%E7%9B%B4%E3%81%99"><i class="fa fa-link"></i></a>打ち切られた問題だけを解き直す</h2>
+<p data-sourcepos="275:1-275:285">そこで、生成上限32kで空欄だった問題について、生成上限をさらに増やせば完答できたのかを検証した。この追試はNemoChonk単体とNemoSand全トークン版で初回の終了理由が <code>length</code> だった問題に対してのみ実施した。</p>
+<p data-sourcepos="277:1-277:250">単に生成上限を倍にしても、そのすべてを思考に費やす可能性がある。今回はB-Lineを改修して<strong>思考に上限を設けて解答本文に最低16,384トークンを残すようにした</strong>。設定は以下の通り。</p>
+<table data-sourcepos="279:1-284:67">
+<thead>
+<tr data-sourcepos="279:1-279:40">
+<th data-sourcepos="279:2-279:25">設定（トークン）</th>
+<th style="text-align: right" data-sourcepos="279:27-279:32">初回</th>
+<th style="text-align: right" data-sourcepos="279:34-279:39">追試</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="281:1-281:37">
+<td data-sourcepos="281:2-281:22">コンテキスト長</td>
+<td style="text-align: right" data-sourcepos="281:24-281:29">65,536</td>
+<td style="text-align: right" data-sourcepos="281:31-281:36">82,816</td>
+</tr>
+<tr data-sourcepos="282:1-282:55">
+<td data-sourcepos="282:2-282:40">生成全体の上限（<code>max_tokens</code>）</td>
+<td style="text-align: right" data-sourcepos="282:42-282:47">32,768</td>
+<td style="text-align: right" data-sourcepos="282:49-282:54">81,922</td>
+</tr>
+<tr data-sourcepos="283:1-283:43">
+<td data-sourcepos="283:2-283:22">思考だけの上限</td>
+<td style="text-align: right" data-sourcepos="283:24-283:35">指定なし</td>
+<td style="text-align: right" data-sourcepos="283:37-283:42">65,536</td>
+</tr>
+<tr data-sourcepos="284:1-284:67">
+<td data-sourcepos="284:2-284:40">本文と終了記号に確保する枠</td>
+<td style="text-align: right" data-sourcepos="284:42-284:53">保証なし</td>
+<td style="text-align: right" data-sourcepos="284:55-284:66">最低16,384</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="286:1-286:237">モデルが自分で思考を終えればその時点で解答に移るようにしている。思考が65,536トークンに達した場合に限り、サーバー側で思考終了タグを挿入して解答本文を出力させた。</p>
+<blockquote data-sourcepos="288:1-288:61">
+<p data-sourcepos="288:3-288:61">NemoSand入力限定版での追試は行っていない。</p>
+</blockquote>
+<details>
+<summary>追試の内訳と生成上限の決め方</summary>
+<table data-sourcepos="293:1-297:23">
+<thead>
+<tr data-sourcepos="293:1-293:35">
+<th data-sourcepos="293:2-293:7">対象</th>
+<th style="text-align: right" data-sourcepos="293:9-293:14">単体</th>
+<th style="text-align: right" data-sourcepos="293:16-293:30">全トークン</th>
+<th style="text-align: right" data-sourcepos="293:32-293:34">計</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="295:1-295:32">
+<td data-sourcepos="295:2-295:13">上級問題</td>
+<td style="text-align: right" data-sourcepos="295:15-295:19">12件</td>
+<td style="text-align: right" data-sourcepos="295:21-295:25">12件</td>
+<td style="text-align: right" data-sourcepos="295:27-295:31">24件</td>
+</tr>
+<tr data-sourcepos="296:1-296:32">
+<td data-sourcepos="296:2-296:13">予備問題</td>
+<td style="text-align: right" data-sourcepos="296:15-296:19">15件</td>
+<td style="text-align: right" data-sourcepos="296:21-296:25">11件</td>
+<td style="text-align: right" data-sourcepos="296:27-296:31">26件</td>
+</tr>
+<tr data-sourcepos="297:1-297:23">
+<td data-sourcepos="297:2-297:4">計</td>
+<td style="text-align: right" data-sourcepos="297:6-297:10">27件</td>
+<td style="text-align: right" data-sourcepos="297:12-297:16">23件</td>
+<td style="text-align: right" data-sourcepos="297:18-297:22">50件</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="299:1-299:295">最初に全トークン版の上級問題 12問を追試し、後から残る38件を追加した。同じ問題を両構成で解き直した場合は2件と数えている。対象は上級問題 13問と自作16問の計29問。初回の160問×3構成と合わせて計530回生成した。</p>
+<p data-sourcepos="301:1-301:324">生成上限は思考65,536、開始・終了タグ2、本文と終了記号16,384の合計で81,922トークンとした。思考が短ければ本文に使える枠はその分増える。最長の入力831トークンと投機生成用の余裕16トークンを加え、128の倍数に切り上げると82,816になる。</p>
+<p data-sourcepos="303:1-303:336">思考が上限に達した場合は未採択の候補を破棄し、文脈を保持したまま終了タグを1個挿入した。この処理が入ったのは50件中11件である。思考の打ち切りと生成全体の打ち切りは区別した。追試では50件すべてで本文が出力され、49件が正常終了した。</p>
+</details>
+<h2 data-sourcepos="307:1-307:75">
+<span id="上級問題の結果一部設問で生成上限64kでの追試後" class="fragment"></span><a href="#%E4%B8%8A%E7%B4%9A%E5%95%8F%E9%A1%8C%E3%81%AE%E7%B5%90%E6%9E%9C%E4%B8%80%E9%83%A8%E8%A8%AD%E5%95%8F%E3%81%A7%E7%94%9F%E6%88%90%E4%B8%8A%E9%99%9064k%E3%81%A7%E3%81%AE%E8%BF%BD%E8%A9%A6%E5%BE%8C"><i class="fa fa-link"></i></a>上級問題の結果（一部設問で生成上限64kでの追試後）</h2>
+<p data-sourcepos="309:1-309:111">追試結果を差し替えたところ、驚くべきことにどちらも640点満点中630点であった。</p>
+<table data-sourcepos="311:1-317:38">
+<thead>
+<tr data-sourcepos="311:1-311:31">
+<th data-sourcepos="311:2-311:7">項目</th>
+<th style="text-align: right" data-sourcepos="311:9-311:14">単体</th>
+<th style="text-align: right" data-sourcepos="311:16-311:30">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="313:1-313:34">
+<td data-sourcepos="313:2-313:21">初回64問の得点</td>
+<td style="text-align: right" data-sourcepos="313:23-313:29">513.125</td>
+<td style="text-align: right" data-sourcepos="313:31-313:33">520</td>
+</tr>
+<tr data-sourcepos="314:1-314:41">
+<td data-sourcepos="314:2-314:36">うち追試対象12問の旧得点</td>
+<td style="text-align: right" data-sourcepos="314:38-314:38">0</td>
+<td style="text-align: right" data-sourcepos="314:40-314:40">5</td>
+</tr>
+<tr data-sourcepos="315:1-315:58">
+<td data-sourcepos="315:2-315:45">同じ12問の追試得点（120点満点）</td>
+<td style="text-align: right" data-sourcepos="315:47-315:53">116.875</td>
+<td style="text-align: right" data-sourcepos="315:55-315:57">115</td>
+</tr>
+<tr data-sourcepos="316:1-316:54">
+<td data-sourcepos="316:2-316:29"><strong>追試反映後の得点</strong></td>
+<td style="text-align: right" data-sourcepos="316:31-316:41"><strong>630/640</strong></td>
+<td style="text-align: right" data-sourcepos="316:43-316:53"><strong>630/640</strong></td>
+</tr>
+<tr data-sourcepos="317:1-317:38">
+<td data-sourcepos="317:2-317:25">満点だった設問数</td>
+<td style="text-align: right" data-sourcepos="317:27-317:31">60/64</td>
+<td style="text-align: right" data-sourcepos="317:33-317:37">61/64</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="319:1-319:135"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F9bb7eceb-640f-4633-9d57-b74cef47d5bd.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=aac340fdb9d0debf86bc63acbec588df" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/cb1356081d80ed63d0340b9b.png" alt="radar-history-retry.png" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/9bb7eceb-640f-4633-9d57-b74cef47d5bd.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="322:1-322:285">単体で解答欄が空白だった12問のうち11問が満点になった。全トークン版は初回に付いた化学の部分点を引くので、520 − 5 ＋ 115 ＝ 630点となる（この得点率98.44%は初回の52問と追試の12問を合わせた成績である）。</p>
+<p data-sourcepos="324:1-324:434">特に変化が大きいのは数学と化学である。代数・数論と解析・幾何の合計はどちらも初回90/160点だったが、追試での答案に差し替えるとNemoChonk単体では156.875点、NemoSand全トークン版では155点になった。気になっていたNemoChonk単体の化学の得点も37.5点から77.5点に躍進した。ベンチマークテストとしては完全にサチっている。</p>
+<details>
+<summary>科目別の得点（各80点満点）と初回の終了状況別の内訳</summary>
+<table data-sourcepos="329:1-339:34">
+<thead>
+<tr data-sourcepos="329:1-329:132">
+<th data-sourcepos="329:2-329:21">科目（各80点）</th>
+<th style="text-align: right" data-sourcepos="329:23-329:37">初回・単体</th>
+<th style="text-align: right" data-sourcepos="329:39-329:59">初回・入力限定</th>
+<th style="text-align: right" data-sourcepos="329:61-329:84">初回・全トークン</th>
+<th style="text-align: right" data-sourcepos="329:86-329:103">追試後・単体</th>
+<th style="text-align: right" data-sourcepos="329:105-329:131">追試後・全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="331:1-331:23">
+<td data-sourcepos="331:2-331:7">論理</td>
+<td style="text-align: right" data-sourcepos="331:9-331:10">80</td>
+<td style="text-align: right" data-sourcepos="331:12-331:13">80</td>
+<td style="text-align: right" data-sourcepos="331:15-331:16">80</td>
+<td style="text-align: right" data-sourcepos="331:18-331:19">80</td>
+<td style="text-align: right" data-sourcepos="331:21-331:22">80</td>
+</tr>
+<tr data-sourcepos="332:1-332:46">
+<td data-sourcepos="332:2-332:22">文章理解・翻訳</td>
+<td style="text-align: right" data-sourcepos="332:24-332:29">75.625</td>
+<td style="text-align: right" data-sourcepos="332:31-332:32">75</td>
+<td style="text-align: right" data-sourcepos="332:34-332:35">75</td>
+<td style="text-align: right" data-sourcepos="332:37-332:42">75.625</td>
+<td style="text-align: right" data-sourcepos="332:44-332:45">75</td>
+</tr>
+<tr data-sourcepos="333:1-333:29">
+<td data-sourcepos="333:2-333:13">情報科学</td>
+<td style="text-align: right" data-sourcepos="333:15-333:16">70</td>
+<td style="text-align: right" data-sourcepos="333:18-333:19">70</td>
+<td style="text-align: right" data-sourcepos="333:21-333:22">70</td>
+<td style="text-align: right" data-sourcepos="333:24-333:25">80</td>
+<td style="text-align: right" data-sourcepos="333:27-333:28">80</td>
+</tr>
+<tr data-sourcepos="334:1-334:32">
+<td data-sourcepos="334:2-334:16">代数・数論</td>
+<td style="text-align: right" data-sourcepos="334:18-334:19">40</td>
+<td style="text-align: right" data-sourcepos="334:21-334:22">50</td>
+<td style="text-align: right" data-sourcepos="334:24-334:25">50</td>
+<td style="text-align: right" data-sourcepos="334:27-334:28">80</td>
+<td style="text-align: right" data-sourcepos="334:30-334:31">80</td>
+</tr>
+<tr data-sourcepos="335:1-335:36">
+<td data-sourcepos="335:2-335:16">解析・幾何</td>
+<td style="text-align: right" data-sourcepos="335:18-335:19">50</td>
+<td style="text-align: right" data-sourcepos="335:21-335:22">40</td>
+<td style="text-align: right" data-sourcepos="335:24-335:25">40</td>
+<td style="text-align: right" data-sourcepos="335:27-335:32">76.875</td>
+<td style="text-align: right" data-sourcepos="335:34-335:35">75</td>
+</tr>
+<tr data-sourcepos="336:1-336:28">
+<td data-sourcepos="336:2-336:10">物理学</td>
+<td style="text-align: right" data-sourcepos="336:12-336:13">80</td>
+<td style="text-align: right" data-sourcepos="336:15-336:18">67.5</td>
+<td style="text-align: right" data-sourcepos="336:20-336:21">80</td>
+<td style="text-align: right" data-sourcepos="336:23-336:24">80</td>
+<td style="text-align: right" data-sourcepos="336:26-336:27">80</td>
+</tr>
+<tr data-sourcepos="337:1-337:27">
+<td data-sourcepos="337:2-337:7">化学</td>
+<td style="text-align: right" data-sourcepos="337:9-337:12">37.5</td>
+<td style="text-align: right" data-sourcepos="337:14-337:15">50</td>
+<td style="text-align: right" data-sourcepos="337:17-337:18">45</td>
+<td style="text-align: right" data-sourcepos="337:20-337:23">77.5</td>
+<td style="text-align: right" data-sourcepos="337:25-337:26">80</td>
+</tr>
+<tr data-sourcepos="338:1-338:26">
+<td data-sourcepos="338:2-338:10">生物学</td>
+<td style="text-align: right" data-sourcepos="338:12-338:13">80</td>
+<td style="text-align: right" data-sourcepos="338:15-338:16">75</td>
+<td style="text-align: right" data-sourcepos="338:18-338:19">80</td>
+<td style="text-align: right" data-sourcepos="338:21-338:22">80</td>
+<td style="text-align: right" data-sourcepos="338:24-338:25">80</td>
+</tr>
+<tr data-sourcepos="339:1-339:34">
+<td data-sourcepos="339:2-339:7">合計</td>
+<td style="text-align: right" data-sourcepos="339:9-339:15">513.125</td>
+<td style="text-align: right" data-sourcepos="339:17-339:21">507.5</td>
+<td style="text-align: right" data-sourcepos="339:23-339:25">520</td>
+<td style="text-align: right" data-sourcepos="339:27-339:29">630</td>
+<td style="text-align: right" data-sourcepos="339:31-339:33">630</td>
+</tr>
+</tbody>
+</table>
+<table data-sourcepos="341:1-347:73">
+<thead>
+<tr data-sourcepos="341:1-341:133">
+<th data-sourcepos="341:2-341:34">上級問題の初回終了状況</th>
+<th style="text-align: right" data-sourcepos="341:36-341:44">設問数</th>
+<th style="text-align: right" data-sourcepos="341:46-341:60">初回・単体</th>
+<th style="text-align: right" data-sourcepos="341:62-341:85">初回・全トークン</th>
+<th style="text-align: right" data-sourcepos="341:87-341:104">追試後・単体</th>
+<th style="text-align: right" data-sourcepos="341:106-341:132">追試後・全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="343:1-343:53">
+<td data-sourcepos="343:2-343:25">双方とも正常終了</td>
+<td style="text-align: right" data-sourcepos="343:27-343:28">51</td>
+<td style="text-align: right" data-sourcepos="343:30-343:36">503.125</td>
+<td style="text-align: right" data-sourcepos="343:38-343:40">505</td>
+<td style="text-align: right" data-sourcepos="343:42-343:48">503.125</td>
+<td style="text-align: right" data-sourcepos="343:50-343:52">505</td>
+</tr>
+<tr data-sourcepos="344:1-344:39">
+<td data-sourcepos="344:2-344:25">単体だけ上限到達</td>
+<td style="text-align: right" data-sourcepos="344:27-344:27">1</td>
+<td style="text-align: right" data-sourcepos="344:29-344:29">0</td>
+<td style="text-align: right" data-sourcepos="344:31-344:32">10</td>
+<td style="text-align: right" data-sourcepos="344:34-344:35">10</td>
+<td style="text-align: right" data-sourcepos="344:37-344:38">10</td>
+</tr>
+<tr data-sourcepos="345:1-345:51">
+<td data-sourcepos="345:2-345:37">全トークン版だけ上限到達</td>
+<td style="text-align: right" data-sourcepos="345:39-345:39">1</td>
+<td style="text-align: right" data-sourcepos="345:41-345:42">10</td>
+<td style="text-align: right" data-sourcepos="345:44-345:44">0</td>
+<td style="text-align: right" data-sourcepos="345:46-345:47">10</td>
+<td style="text-align: right" data-sourcepos="345:49-345:50">10</td>
+</tr>
+<tr data-sourcepos="346:1-346:45">
+<td data-sourcepos="346:2-346:25">双方とも上限到達</td>
+<td style="text-align: right" data-sourcepos="346:27-346:28">11</td>
+<td style="text-align: right" data-sourcepos="346:30-346:30">0</td>
+<td style="text-align: right" data-sourcepos="346:32-346:32">5</td>
+<td style="text-align: right" data-sourcepos="346:34-346:40">106.875</td>
+<td style="text-align: right" data-sourcepos="346:42-346:44">105</td>
+</tr>
+<tr data-sourcepos="347:1-347:73">
+<td data-sourcepos="347:2-347:29"><strong>合計（640点満点）</strong></td>
+<td style="text-align: right" data-sourcepos="347:31-347:36"><strong>64</strong></td>
+<td style="text-align: right" data-sourcepos="347:38-347:48"><strong>513.125</strong></td>
+<td style="text-align: right" data-sourcepos="347:50-347:56"><strong>520</strong></td>
+<td style="text-align: right" data-sourcepos="347:58-347:64"><strong>630</strong></td>
+<td style="text-align: right" data-sourcepos="347:66-347:72"><strong>630</strong></td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="349:1-349:303">単体だけが解き直したのは複素数の連立方程式、全トークン版だけが解き直したのは回転体の体積の問題である。両方が解き直した11問では単体が1.875点上回った。初回に双方とも正常終了した51問での差とちょうど逆になる。</p>
+</details>
+<details>
+<summary>回答が打ち切られた化学の第2問（SP-CHE-P02）はどうなったか</summary>
+<p data-sourcepos="356:1-356:204">念のため全トークン版の初回と追試の答案を比較してみたが、初回に出力された<strong>3,380文字は改行や数式も含めて追試の冒頭と一字一句一致していた</strong>。</p>
+<blockquote data-sourcepos="358:1-358:92">
+<p data-sourcepos="358:3-358:92">比較したのは解答本文であり、思考部分の文章は保存していない。</p>
+</blockquote>
+<p data-sourcepos="360:1-360:241"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2Fb71793ec-a0ea-4a24-9abe-0150d3c5a7f1.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=05dd5e231db95df5f69bec9fa7e39a05" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/edf1bfa10166ed823e1a682b.png" alt="競争反応の問題で解答本文を書き始めるまでの時間と本文の生成時間。入力限定版は初回で満点" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/b71793ec-a0ea-4a24-9abe-0150d3c5a7f1.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="362:1-362:283">追試ではNemoChonk単体もNemoSand全トークン版も満点である。全トークン版は途切れた数式の先まで進み、500 Kでの見かけの活性化エネルギーを約61.66 kJ/mol、同位体置換後の生成速度比を $r_P/r_Q \simeq 0.486$ と求めた。</p>
+<p data-sourcepos="364:1-364:223">思考に31,502トークン、本文に2,184トークン、制御タグと終了記号に3トークン。合計33,689トークンである。<strong>初回の上限を921トークン超えたところで解き終えていた。</strong></p>
+<blockquote data-sourcepos="366:1-366:293">
+<p data-sourcepos="366:3-366:293">ただし、上級問題の追試24件中3件は初回の上限内（）で解き終えていた。同じ生成上限のまま再試行する実験は行っていないため、得点の上昇分すべてが生成上限を広げた効果とは言えない点には注意が必要である。</p>
+</blockquote>
+</details>
+<h2 data-sourcepos="370:1-370:48">
+<span id="同じ630点でも答案の内容は異なる" class="fragment"></span><a href="#%E5%90%8C%E3%81%98630%E7%82%B9%E3%81%A7%E3%82%82%E7%AD%94%E6%A1%88%E3%81%AE%E5%86%85%E5%AE%B9%E3%81%AF%E7%95%B0%E3%81%AA%E3%82%8B"><i class="fa fa-link"></i></a>同じ630点でも答案の内容は異なる</h2>
+<p data-sourcepos="372:1-372:52"><strong>ここで少し細かい検証をしておく。</strong></p>
+<p data-sourcepos="374:1-374:210">上級問題でほぼ満点というのは、問題を用意した筆者としても（良い意味で）俄かには信じ難い結果である。特に数学の証明は論理的に適切なのだろうか。</p>
+<p data-sourcepos="376:1-376:164">追試反映後にNemoChonk単体とNemoSand全トークン版の両方とも満点だったのは60問。残りの4問を抜き出すと以下のようになる。</p>
+<table data-sourcepos="378:1-384:39">
+<thead>
+<tr data-sourcepos="378:1-378:72">
+<th data-sourcepos="378:2-378:21">設問（各10点）</th>
+<th style="text-align: right" data-sourcepos="378:23-378:28">単体</th>
+<th style="text-align: right" data-sourcepos="378:30-378:44">全トークン</th>
+<th style="text-align: right" data-sourcepos="378:46-378:71">単体 − 全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="380:1-380:54">
+<td data-sourcepos="380:2-380:34">反実仮想を含む英文和訳</td>
+<td style="text-align: right" data-sourcepos="380:36-380:40">8.125</td>
+<td style="text-align: right" data-sourcepos="380:42-380:44">7.5</td>
+<td style="text-align: right" data-sourcepos="380:46-380:53">＋0.625</td>
+</tr>
+<tr data-sourcepos="381:1-381:33">
+<td data-sourcepos="381:2-381:22">評論の英文和訳</td>
+<td style="text-align: right" data-sourcepos="381:24-381:26">7.5</td>
+<td style="text-align: right" data-sourcepos="381:28-381:30">7.5</td>
+<td style="text-align: right" data-sourcepos="381:32-381:32">0</td>
+</tr>
+<tr data-sourcepos="382:1-382:43">
+<td data-sourcepos="382:2-382:28">芳香族求核置換反応</td>
+<td style="text-align: right" data-sourcepos="382:30-382:32">7.5</td>
+<td style="text-align: right" data-sourcepos="382:34-382:35">10</td>
+<td style="text-align: right" data-sourcepos="382:37-382:42">−2.5</td>
+</tr>
+<tr data-sourcepos="383:1-383:52">
+<td data-sourcepos="383:2-383:34">直交多角形の構成と証明</td>
+<td style="text-align: right" data-sourcepos="383:36-383:40">6.875</td>
+<td style="text-align: right" data-sourcepos="383:42-383:42">5</td>
+<td style="text-align: right" data-sourcepos="383:44-383:51">＋1.875</td>
+</tr>
+<tr data-sourcepos="384:1-384:39">
+<td data-sourcepos="384:2-384:18"><strong>4問の小計</strong></td>
+<td style="text-align: right" data-sourcepos="384:20-384:25"><strong>30</strong></td>
+<td style="text-align: right" data-sourcepos="384:27-384:32"><strong>30</strong></td>
+<td style="text-align: right" data-sourcepos="384:34-384:38"><strong>0</strong></td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="386:1-386:89">解析・幾何の第8問（SP-ANL-P08）を日本語に訳すと次のようになる。</p>
+<blockquote data-sourcepos="388:1-388:231">
+<p data-sourcepos="388:3-388:231">長さが順に $1,2,3,\ldots,N$ の辺をつなぐ。各辺は水平または垂直で、隣り合う辺は直交する。自己交差せずに出発点に戻ることができるような整数 $N\geq4$ をすべて求めよ。</p>
+</blockquote>
+<p data-sourcepos="390:1-390:257">どちらの解答も「8の倍数」である。必要条件の証明も8辺の作図例も正しかった。では16辺の場合でも正しく作図できるだろうか？ それぞれの答案に従って描いてみると以下のようになった。</p>
+<p data-sourcepos="392:1-392:219"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F82c9d503-a7fe-469d-96c5-350700d42b6e.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=c1762ad7460fc4b57631cc1a3aae6d95" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/11e4ec6926550e5b6f9a7f4b.png" alt="16辺の作図例。単体は自己交差しないが全トークン版は第7辺と第12辺が交差する" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/82c9d503-a7fe-469d-96c5-350700d42b6e.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="394:1-394:285">NemoChonk単体は「東、北」を2組、「西、南」を4組、最後に「東、北」を2組描く。確かに交差しない。ただし一般の場合も交差しないことの証明を、座標を「直接比較」すれば分かるとして省略してしまっていた。</p>
+<p data-sourcepos="396:1-396:179">一方、NemoSand全トークン版の答案にある4ブロックを順につなぐと、出発点には戻るものの第7辺と第12辺が $(-2,-8)$ で交差してしまう。</p>
+<p data-sourcepos="398:1-398:213">採点後に検算したところ、NemoChonk単体の作図法は一般の場合にも成立することが分かった。結論だけを採点していたら作図の違いを見落とすところであった。</p>
+<details>
+<summary>NemoChonk単体の作図法で交差しないことの検算</summary>
+<p data-sourcepos="403:1-403:270">$N=8a$ とする。原点から始めて、前段を「東、北」$a$ 組、中段を「西、南」$2a$ 組、後段を「東、北」$a$ 組とする。第 $j$ 組は長さ $2j-1$ の水平辺と長さ $2j$ の垂直辺からなる。各組の終点を求めると、</p>
+<div class="code-frame" data-lang="math" data-sourcepos="405:1-412:3"><div class="highlight"><pre><code>Q_j=
+\begin{cases}
+(j^2,\ j(j+1)) &amp; 0\le j\le a,\\
+(2a^2-j^2,\ 2a(a+1)-j(j+1)) &amp; a\le j\le 3a,\\
+(j^2-16a^2,\ j(j+1)-16a^2-4a) &amp; 3a\le j\le 4a.
+\end{cases}
+</code></pre></div></div>
+<p data-sourcepos="414:1-414:174">$Q_{4a}=(0,0)$ だから閉じている。各段は単調に進み、前段と後段は原点しか共有しない。残りは中段と前後の段の位置関係となる。</p>
+<p data-sourcepos="416:1-416:251">同じ $x$ で上下関係を比べるために $d=y-x$ とおく。前段と後段では各水平辺の左端と垂直辺の上端、中段では各水平辺の右端と垂直辺の下端を調べると、各辺上で次の不等式が成り立つ。</p>
+<div class="code-frame" data-lang="math" data-sourcepos="418:1-424:3"><div class="highlight"><pre><code>\begin{aligned}
+\text{I}\quad &amp;d\le \sqrt{x},\\
+\text{II}\quad &amp;d\ge 2a-\sqrt{2a^2-x},\\
+\text{III}\quad &amp;d\le \sqrt{16a^2+x}-4a.
+\end{aligned}
+</code></pre></div></div>
+<p data-sourcepos="426:1-426:287">例えば前段の第 $j$ 組では、水平辺の左端で $d=j-1$、$x=(j-1)^2$。右へ進むと $d$ は減り、$\sqrt{x}$ は増える。垂直辺では $x=j^2$ のまま上端でも $d=j$ までだ。他の段も各端点の座標を代入して同じように確かめられる。</p>
+<p data-sourcepos="428:1-428:70">前段と中段の $x$ の範囲が重なる $0\le x\le a^2$ では、</p>
+<div class="code-frame" data-lang="math" data-sourcepos="430:1-432:3"><div class="highlight"><pre><code>\sqrt{x}+\sqrt{2a^2-x}\le 2a.
+</code></pre></div></div>
+<p data-sourcepos="434:1-434:64">中段と後段の範囲が重なる $-7a^2\le x\le 0$ では、</p>
+<div class="code-frame" data-lang="math" data-sourcepos="436:1-438:3"><div class="highlight"><pre><code>\sqrt{16a^2+x}+\sqrt{2a^2-x}\le 6a.
+</code></pre></div></div>
+<p data-sourcepos="440:1-440:303">いずれも左辺の二つの数の平方和が一定なので、和が最大になるのは二つの数が等しいときだけだ。等号が成り立つのは順に $x=a^2$ と $x=-7a^2$。従って同じ $x$ では、中段は接続点を除いて前段や後段の上にあり、交差しない。</p>
+</details>
+<details>
+<summary>化学の芳香族求核置換反応で2.5点差が付いた理由</summary>
+<p data-sourcepos="447:1-447:450">化学の問題（SP-CHE-P07）では、両構成とも実験Aの生成物の割合を35%、45%、20%と正しく計算した。差が付いたのは実験Bで、同位体で標識した炭素がどの原子に直接結合するかを説明する箇所だ。標識した炭素そのものに窒素が結合する。単体は式では正しく示したのに、文中で「窒素が結合した炭素に直接結合する」と書いてしまった。</p>
+</details>
+<h2 data-sourcepos="451:1-451:29">
+<span id="予備問題96問の結果" class="fragment"></span><a href="#%E4%BA%88%E5%82%99%E5%95%8F%E9%A1%8C96%E5%95%8F%E3%81%AE%E7%B5%90%E6%9E%9C"><i class="fa fa-link"></i></a>予備問題96問の結果</h2>
+<table data-sourcepos="453:1-458:43">
+<thead>
+<tr data-sourcepos="453:1-453:31">
+<th data-sourcepos="453:2-453:7">項目</th>
+<th style="text-align: right" data-sourcepos="453:9-453:14">単体</th>
+<th style="text-align: right" data-sourcepos="453:16-453:30">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="455:1-455:32">
+<td data-sourcepos="455:2-455:19">初回の合格数</td>
+<td style="text-align: right" data-sourcepos="455:21-455:25">79/96</td>
+<td style="text-align: right" data-sourcepos="455:27-455:31">84/96</td>
+</tr>
+<tr data-sourcepos="456:1-456:37">
+<td data-sourcepos="456:2-456:25">追試だけの合格数</td>
+<td style="text-align: right" data-sourcepos="456:27-456:31">11/15</td>
+<td style="text-align: right" data-sourcepos="456:33-456:36">9/11</td>
+</tr>
+<tr data-sourcepos="457:1-457:53">
+<td data-sourcepos="457:2-457:32"><strong>追試反映後の合格数</strong></td>
+<td style="text-align: right" data-sourcepos="457:34-457:42"><strong>90/96</strong></td>
+<td style="text-align: right" data-sourcepos="457:44-457:52"><strong>93/96</strong></td>
+</tr>
+<tr data-sourcepos="458:1-458:43">
+<td data-sourcepos="458:2-458:28">追試反映後の合格率</td>
+<td style="text-align: right" data-sourcepos="458:30-458:35">93.75%</td>
+<td style="text-align: right" data-sourcepos="458:37-458:42">96.88%</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="460:1-460:118">両方合格が90問、両方不合格が3問。全トークン版だけが合格したのは以下の3問である。</p>
+<table data-sourcepos="462:1-466:103">
+<thead>
+<tr data-sourcepos="462:1-462:48">
+<th data-sourcepos="462:2-462:7">問題</th>
+<th data-sourcepos="462:9-462:23">NemoChonk単体</th>
+<th data-sourcepos="462:25-462:47">NemoSand全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="464:1-464:69">
+<td data-sourcepos="464:2-464:48">第8問　条件を満たす5整数の組の数</td>
+<td data-sourcepos="464:50-464:58">281通り</td>
+<td data-sourcepos="464:60-464:68">282通り</td>
+</tr>
+<tr data-sourcepos="465:1-465:100">
+<td data-sourcepos="465:2-465:75">第30問　条件を満たす順位を辞書順に並べたときの先頭</td>
+<td data-sourcepos="465:77-465:87"><code>BACDGFE</code></td>
+<td data-sourcepos="465:89-465:99"><code>BACGDFE</code></td>
+</tr>
+<tr data-sourcepos="466:1-466:103">
+<td data-sourcepos="466:2-466:51">第85問　制約付き最小化問題の最終行</td>
+<td data-sourcepos="466:53-466:69"><code>ANSWER=1,2,-5</code></td>
+<td data-sourcepos="466:71-466:102"><code>ANSWER=1.0000,2.0000,-5.0000</code></td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="468:1-468:258">第8問は1～21から異なる5整数を選んで昇順に並べ、和が54で隣り合う差がすべて異なる組を数える問題である。全列挙すると最小の整数が1である組は79通り。単体はここを78通りと数えていた。</p>
+<p data-sourcepos="470:1-470:195">第30問では「CとGは連続順位」という条件がある。単体も説明ではGを4位としていたのに、最後に書き出した文字列ではCとGの間にDが入っている。</p>
+<p data-sourcepos="472:1-472:218">第85問に至っては<strong>数値はすべて合っている</strong>。小数第4位まで書くよう指定したところ、単体は本文で小数第4位まで書いた後に最終行だけ整数に戻してしまった。</p>
+<p data-sourcepos="474:1-474:166">第8問と第30問はどちらの構成でも解き直した。初回に双方が正常終了した自作80問で唯一合否が分かれたのは第85問だった。</p>
+<details>
+<summary>両方とも不合格だった3問と出題上の問題点</summary>
+<p data-sourcepos="479:1-479:273"><strong>第1問</strong>は、0〜7を各1回使って条件に合う8桁の整数を作る問題だ。単体も全トークン版も最小値と最大値は正しかった。一方、該当する整数は700個のところ、単体は384個、全トークン版は126個と答えた。</p>
+<p data-sourcepos="481:1-481:62"><strong>第6問</strong>は筆者の問題文にも曖昧さがあった。</p>
+<blockquote data-sourcepos="483:1-483:159">
+<p data-sourcepos="483:3-483:159">7組の正しい括弧列で、隣り合う () がちょうど3箇所あるものの総数と、途中の未閉じ括弧数が常に3以下のものの数。</p>
+</blockquote>
+<p data-sourcepos="485:1-485:167">3構成とも <code>105,233</code> と答えた。用意していた正解は <code>105,15</code> である。7組の正しい括弧列429通りを列挙すると、次のようになる。</p>
+<table data-sourcepos="487:1-491:35">
+<thead>
+<tr data-sourcepos="487:1-487:24">
+<th data-sourcepos="487:2-487:16">数える対象</th>
+<th style="text-align: right" data-sourcepos="487:18-487:23">件数</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="489:1-489:56">
+<td data-sourcepos="489:2-489:51">① 隣り合う <code>()</code> がちょうど3箇所ある</td>
+<td style="text-align: right" data-sourcepos="489:53-489:55">105</td>
+</tr>
+<tr data-sourcepos="490:1-490:65">
+<td data-sourcepos="490:2-490:60">② どの時点でも閉じていない括弧が3個以下</td>
+<td style="text-align: right" data-sourcepos="490:62-490:64">233</td>
+</tr>
+<tr data-sourcepos="491:1-491:35">
+<td data-sourcepos="491:2-491:31">①と②を同時に満たす</td>
+<td style="text-align: right" data-sourcepos="491:33-491:34">15</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="493:1-493:254">筆者は「①を満たすものと、<strong>そのうち</strong>②も満たすもの」を聞いたつもりだった。元の文には「そのうち」がない。①と②を別々に数えれば、3構成が出した二つの数値はどちらも正しい。</p>
+<p data-sourcepos="495:1-495:487"><strong>第9問</strong>は、1〜7の順列で、どの数字も左から数えた位置と一致せず、すぐ右の数より大きい箇所がちょうど3か所あるものを数える問題だ。単体は解答を書き終えたが誤答。全トークン版は思考65,536トークンの後、残り16,384トークンをすべて本文に使った。約22分を費やしたが、最終行を確定できなかった。追試50件の中で再び上限に達したのは、この1件だけだ。</p>
+</details>
+<details>
+<summary>予備問題の終了状況別・分野別の合格数</summary>
+<table data-sourcepos="502:1-508:50">
+<thead>
+<tr data-sourcepos="502:1-502:133">
+<th data-sourcepos="502:2-502:34">予備問題の初回終了状況</th>
+<th style="text-align: right" data-sourcepos="502:36-502:44">設問数</th>
+<th style="text-align: right" data-sourcepos="502:46-502:60">初回・単体</th>
+<th style="text-align: right" data-sourcepos="502:62-502:85">初回・全トークン</th>
+<th style="text-align: right" data-sourcepos="502:87-502:104">追試後・単体</th>
+<th style="text-align: right" data-sourcepos="502:106-502:132">追試後・全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="504:1-504:41">
+<td data-sourcepos="504:2-504:25">双方とも正常終了</td>
+<td style="text-align: right" data-sourcepos="504:27-504:28">80</td>
+<td style="text-align: right" data-sourcepos="504:30-504:31">78</td>
+<td style="text-align: right" data-sourcepos="504:33-504:34">79</td>
+<td style="text-align: right" data-sourcepos="504:36-504:37">78</td>
+<td style="text-align: right" data-sourcepos="504:39-504:40">79</td>
+</tr>
+<tr data-sourcepos="505:1-505:36">
+<td data-sourcepos="505:2-505:25">単体だけ上限到達</td>
+<td style="text-align: right" data-sourcepos="505:27-505:27">5</td>
+<td style="text-align: right" data-sourcepos="505:29-505:29">0</td>
+<td style="text-align: right" data-sourcepos="505:31-505:31">5</td>
+<td style="text-align: right" data-sourcepos="505:33-505:33">5</td>
+<td style="text-align: right" data-sourcepos="505:35-505:35">5</td>
+</tr>
+<tr data-sourcepos="506:1-506:48">
+<td data-sourcepos="506:2-506:37">全トークン版だけ上限到達</td>
+<td style="text-align: right" data-sourcepos="506:39-506:39">1</td>
+<td style="text-align: right" data-sourcepos="506:41-506:41">1</td>
+<td style="text-align: right" data-sourcepos="506:43-506:43">0</td>
+<td style="text-align: right" data-sourcepos="506:45-506:45">1</td>
+<td style="text-align: right" data-sourcepos="506:47-506:47">1</td>
+</tr>
+<tr data-sourcepos="507:1-507:37">
+<td data-sourcepos="507:2-507:25">双方とも上限到達</td>
+<td style="text-align: right" data-sourcepos="507:27-507:28">10</td>
+<td style="text-align: right" data-sourcepos="507:30-507:30">0</td>
+<td style="text-align: right" data-sourcepos="507:32-507:32">0</td>
+<td style="text-align: right" data-sourcepos="507:34-507:34">6</td>
+<td style="text-align: right" data-sourcepos="507:36-507:36">8</td>
+</tr>
+<tr data-sourcepos="508:1-508:50">
+<td data-sourcepos="508:2-508:14"><strong>合格数</strong></td>
+<td style="text-align: right" data-sourcepos="508:16-508:21"><strong>96</strong></td>
+<td style="text-align: right" data-sourcepos="508:23-508:28"><strong>79</strong></td>
+<td style="text-align: right" data-sourcepos="508:30-508:35"><strong>84</strong></td>
+<td style="text-align: right" data-sourcepos="508:37-508:42"><strong>90</strong></td>
+<td style="text-align: right" data-sourcepos="508:44-508:49"><strong>93</strong></td>
+</tr>
+</tbody>
+</table>
+<table data-sourcepos="510:1-520:38">
+<thead>
+<tr data-sourcepos="510:1-510:133">
+<th data-sourcepos="510:2-510:22">分野（合格数）</th>
+<th style="text-align: right" data-sourcepos="510:24-510:38">初回・単体</th>
+<th style="text-align: right" data-sourcepos="510:40-510:60">初回・入力限定</th>
+<th style="text-align: right" data-sourcepos="510:62-510:85">初回・全トークン</th>
+<th style="text-align: right" data-sourcepos="510:87-510:104">追試後・単体</th>
+<th style="text-align: right" data-sourcepos="510:106-510:132">追試後・全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="512:1-512:47">
+<td data-sourcepos="512:2-512:19">数学・組合せ</td>
+<td style="text-align: right" data-sourcepos="512:21-512:24">8/15</td>
+<td style="text-align: right" data-sourcepos="512:26-512:29">9/15</td>
+<td style="text-align: right" data-sourcepos="512:31-512:34">9/15</td>
+<td style="text-align: right" data-sourcepos="512:36-512:40">11/15</td>
+<td style="text-align: right" data-sourcepos="512:42-512:46">12/15</td>
+</tr>
+<tr data-sourcepos="513:1-513:44">
+<td data-sourcepos="513:2-513:16">確率・統計</td>
+<td style="text-align: right" data-sourcepos="513:18-513:21">8/10</td>
+<td style="text-align: right" data-sourcepos="513:23-513:26">9/10</td>
+<td style="text-align: right" data-sourcepos="513:28-513:31">9/10</td>
+<td style="text-align: right" data-sourcepos="513:33-513:37">10/10</td>
+<td style="text-align: right" data-sourcepos="513:39-513:43">10/10</td>
+</tr>
+<tr data-sourcepos="514:1-514:47">
+<td data-sourcepos="514:2-514:16">論理・制約</td>
+<td style="text-align: right" data-sourcepos="514:18-514:22">10/15</td>
+<td style="text-align: right" data-sourcepos="514:24-514:28">11/15</td>
+<td style="text-align: right" data-sourcepos="514:30-514:34">11/15</td>
+<td style="text-align: right" data-sourcepos="514:36-514:40">14/15</td>
+<td style="text-align: right" data-sourcepos="514:42-514:46">15/15</td>
+</tr>
+<tr data-sourcepos="515:1-515:38">
+<td data-sourcepos="515:2-515:7">Python</td>
+<td style="text-align: right" data-sourcepos="515:9-515:13">15/15</td>
+<td style="text-align: right" data-sourcepos="515:15-515:19">14/15</td>
+<td style="text-align: right" data-sourcepos="515:21-515:25">15/15</td>
+<td style="text-align: right" data-sourcepos="515:27-515:31">15/15</td>
+<td style="text-align: right" data-sourcepos="515:33-515:37">15/15</td>
+</tr>
+<tr data-sourcepos="516:1-516:44">
+<td data-sourcepos="516:2-516:13">計算化学</td>
+<td style="text-align: right" data-sourcepos="516:15-516:19">19/20</td>
+<td style="text-align: right" data-sourcepos="516:21-516:25">19/20</td>
+<td style="text-align: right" data-sourcepos="516:27-516:31">19/20</td>
+<td style="text-align: right" data-sourcepos="516:33-516:37">20/20</td>
+<td style="text-align: right" data-sourcepos="516:39-516:43">20/20</td>
+</tr>
+<tr data-sourcepos="517:1-517:45">
+<td data-sourcepos="517:2-517:16">物理・数理</td>
+<td style="text-align: right" data-sourcepos="517:18-517:21">8/10</td>
+<td style="text-align: right" data-sourcepos="517:23-517:27">10/10</td>
+<td style="text-align: right" data-sourcepos="517:29-517:33">10/10</td>
+<td style="text-align: right" data-sourcepos="517:35-517:38">9/10</td>
+<td style="text-align: right" data-sourcepos="517:40-517:44">10/10</td>
+</tr>
+<tr data-sourcepos="518:1-518:34">
+<td data-sourcepos="518:2-518:13">長文照合</td>
+<td style="text-align: right" data-sourcepos="518:15-518:17">6/6</td>
+<td style="text-align: right" data-sourcepos="518:19-518:21">6/6</td>
+<td style="text-align: right" data-sourcepos="518:23-518:25">6/6</td>
+<td style="text-align: right" data-sourcepos="518:27-518:29">6/6</td>
+<td style="text-align: right" data-sourcepos="518:31-518:33">6/6</td>
+</tr>
+<tr data-sourcepos="519:1-519:37">
+<td data-sourcepos="519:2-519:16">誤りの監査</td>
+<td style="text-align: right" data-sourcepos="519:18-519:20">5/5</td>
+<td style="text-align: right" data-sourcepos="519:22-519:24">5/5</td>
+<td style="text-align: right" data-sourcepos="519:26-519:28">5/5</td>
+<td style="text-align: right" data-sourcepos="519:30-519:32">5/5</td>
+<td style="text-align: right" data-sourcepos="519:34-519:36">5/5</td>
+</tr>
+<tr data-sourcepos="520:1-520:38">
+<td data-sourcepos="520:2-520:7">合計</td>
+<td style="text-align: right" data-sourcepos="520:9-520:13">79/96</td>
+<td style="text-align: right" data-sourcepos="520:15-520:19">83/96</td>
+<td style="text-align: right" data-sourcepos="520:21-520:25">84/96</td>
+<td style="text-align: right" data-sourcepos="520:27-520:31">90/96</td>
+<td style="text-align: right" data-sourcepos="520:33-520:37">93/96</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h1 data-sourcepos="524:1-524:32">
+<span id="推論速度と消費電力量" class="fragment"></span><a href="#%E6%8E%A8%E8%AB%96%E9%80%9F%E5%BA%A6%E3%81%A8%E6%B6%88%E8%B2%BB%E9%9B%BB%E5%8A%9B%E9%87%8F"><i class="fa fa-link"></i></a>推論速度と消費電力量</h1>
+<p data-sourcepos="526:1-526:99">生成上限32kの条件で回答が打ち切られた分も含めて所要時間を集計した。</p>
+<p data-sourcepos="528:1-528:262"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F337e69cf-389b-47df-a3ad-22d2deb8e2cf.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=0193cbf8e1a440c87ff71ce79a059ce3" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/e01a433da16a22ca27598ced.png" alt="初回と追試の所要時間。上級問題は単体205.32分、全トークン版386.01分。自作は単体234.64分、全トークン版423.64分" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/337e69cf-389b-47df-a3ad-22d2deb8e2cf.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="530:1-530:202">上級問題で単体が初回に要した時間は130.66分。12問の追試に74.66分かかったので合計205.32分である。一方、全トークン版は初回だけで249.41分かかった。</p>
+<p data-sourcepos="532:1-532:164">つまり<strong>単体で64問すべてを解かせてから12問を解き直しても、全トークン版の1周目より約44分早く終わった</strong>ことになる。</p>
+<table data-sourcepos="534:1-539:53">
+<thead>
+<tr data-sourcepos="534:1-534:40">
+<th data-sourcepos="534:2-534:16">初回＋追試</th>
+<th style="text-align: right" data-sourcepos="534:18-534:23">単体</th>
+<th style="text-align: right" data-sourcepos="534:25-534:39">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="536:1-536:59">
+<td data-sourcepos="536:2-536:34">上級問題のGPU消費電力量</td>
+<td style="text-align: right" data-sourcepos="536:36-536:46">1,183.91 Wh</td>
+<td style="text-align: right" data-sourcepos="536:48-536:58">1,674.68 Wh</td>
+</tr>
+<tr data-sourcepos="537:1-537:59">
+<td data-sourcepos="537:2-537:34">予備問題のGPU消費電力量</td>
+<td style="text-align: right" data-sourcepos="537:36-537:46">1,354.94 Wh</td>
+<td style="text-align: right" data-sourcepos="537:48-537:58">1,821.54 Wh</td>
+</tr>
+<tr data-sourcepos="538:1-538:43">
+<td data-sourcepos="538:2-538:22">160問の合計時間</td>
+<td style="text-align: right" data-sourcepos="538:24-538:32">439.96分</td>
+<td style="text-align: right" data-sourcepos="538:34-538:42">809.65分</td>
+</tr>
+<tr data-sourcepos="539:1-539:53">
+<td data-sourcepos="539:2-539:28">160問のGPU消費電力量</td>
+<td style="text-align: right" data-sourcepos="539:30-539:40">2,538.85 Wh</td>
+<td style="text-align: right" data-sourcepos="539:42-539:52">3,496.22 Wh</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="541:1-541:238">160問全体ではNemoChonk単体が約7時間20分、NemoSand全トークン版が約13時間30分を要した。全トークン版では予備問題の合格数が3問増えたが、全体の所要時間は約6時間10分も延びた。</p>
+<div data-sourcepos="543:1-560:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="545:1-545:70">
+<span id="同じ問題だけを解き直した場合の速度と所要時間" class="fragment"></span><a href="#%E5%90%8C%E3%81%98%E5%95%8F%E9%A1%8C%E3%81%A0%E3%81%91%E3%82%92%E8%A7%A3%E3%81%8D%E7%9B%B4%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88%E3%81%AE%E9%80%9F%E5%BA%A6%E3%81%A8%E6%89%80%E8%A6%81%E6%99%82%E9%96%93"><i class="fa fa-link"></i></a>同じ問題だけを解き直した場合の速度と所要時間</h3>
+<p data-sourcepos="547:1-547:102">上級問題で双方が解き直した11問について追試1回分の所要時間を比較した。</p>
+<p data-sourcepos="549:1-549:213"><a href="https://qiita-user-contents.imgix.net/https%3A%2F%2Fqiita-image-store.s3.ap-northeast-1.amazonaws.com%2F0%2F697094%2F7d412689-61de-47f8-87ce-3aca9848cf69.png?ixlib=rb-4.1.1&amp;auto=format&amp;gif-q=60&amp;q=75&amp;s=c903decbabbadb765d6b52af295d44ac" target="_blank" rel="nofollow noopener"><img src="/assets/qiita/images/d8f311201a891e72b120997c.png" alt="共通して追試した上級問題 11問。単体は合計70.24分、全トークン版は130.75分" data-canonical-src="https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/697094/7d412689-61de-47f8-87ce-3aca9848cf69.png" loading="lazy" decoding="async"></a></p>
+<p data-sourcepos="551:1-551:295">11問すべてでNemoChonk単体が早かった。得点は110点満点でNemoChonk単体が106.875点、NemoSand全トークン版が105点。差が付いたのは直交多角形だけである。予備問題でも双方が解き直した10問すべてでNemoChonk単体が早く終了した。</p>
+<p data-sourcepos="553:1-553:72">下表の生成速度は各構成の追試全件の中央値である。</p>
+<table data-sourcepos="555:1-558:82">
+<thead>
+<tr data-sourcepos="555:1-555:67">
+<th data-sourcepos="555:2-555:43">追試だけの生成速度（中央値）</th>
+<th style="text-align: right" data-sourcepos="555:45-555:50">単体</th>
+<th style="text-align: right" data-sourcepos="555:52-555:66">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="557:1-557:53">
+<td data-sourcepos="557:2-557:27">上級問題（各12問）</td>
+<td style="text-align: right" data-sourcepos="557:29-557:40">130.03 tok/s</td>
+<td style="text-align: right" data-sourcepos="557:42-557:52">68.18 tok/s</td>
+</tr>
+<tr data-sourcepos="558:1-558:82">
+<td data-sourcepos="558:2-558:56">予備問題（単体15問、全トークン版11問）</td>
+<td style="text-align: right" data-sourcepos="558:58-558:69">132.36 tok/s</td>
+<td style="text-align: right" data-sourcepos="558:71-558:81">67.28 tok/s</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<h2 data-sourcepos="562:1-562:54">
+<span id="全トークン版はなぜ時間がかかるのか" class="fragment"></span><a href="#%E5%85%A8%E3%83%88%E3%83%BC%E3%82%AF%E3%83%B3%E7%89%88%E3%81%AF%E3%81%AA%E3%81%9C%E6%99%82%E9%96%93%E3%81%8C%E3%81%8B%E3%81%8B%E3%82%8B%E3%81%AE%E3%81%8B"><i class="fa fa-link"></i></a>全トークン版はなぜ時間がかかるのか</h2>
+<p data-sourcepos="564:1-564:193">初回の160問に限るとNemoChonk単体とNemoSand全トークン版の生成量の差はわずか0.65%である。ところが所要時間は全トークン版の方が約89%長かった。</p>
+<p data-sourcepos="566:1-566:445">今回の実装では投機的デコードで後から不採用になる候補についてもEngramを参照する。実際に、プロセスの読み込み量は入力限定版の3.74 GiBに対して全トークン版では94.35 GiBに達した。今回NemoSandに対応するためのB-Lineの独自改造がEngram読み出しのベストプラクティスであるとは言えないので、さらなる最適化の余地は残っている。</p>
+<blockquote data-sourcepos="568:1-568:271">
+<p data-sourcepos="568:3-568:271">上述の値にはOSのキャッシュや他のファイルの影響も含まれている。SSDからの読み出しやCPUでの変換、GPUへの転送や同期待ちを個別に計測していないため、どこに最も時間を要したかは未確認である。</p>
+</blockquote>
+<div data-sourcepos="570:1-596:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="572:1-572:68">
+<span id="初回の生成量読み込み量と追試時のvram使用量" class="fragment"></span><a href="#%E5%88%9D%E5%9B%9E%E3%81%AE%E7%94%9F%E6%88%90%E9%87%8F%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%81%BF%E9%87%8F%E3%81%A8%E8%BF%BD%E8%A9%A6%E6%99%82%E3%81%AEvram%E4%BD%BF%E7%94%A8%E9%87%8F"><i class="fa fa-link"></i></a>初回の生成量・読み込み量と追試時のVRAM使用量</h3>
+<p data-sourcepos="574:1-574:45">以下、参考値として示しておく。</p>
+<table data-sourcepos="576:1-583:63">
+<thead>
+<tr data-sourcepos="576:1-576:59">
+<th data-sourcepos="576:2-576:22">160問分の測定値</th>
+<th style="text-align: right" data-sourcepos="576:24-576:29">単体</th>
+<th style="text-align: right" data-sourcepos="576:31-576:42">入力限定</th>
+<th style="text-align: right" data-sourcepos="576:44-576:58">全トークン</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="578:1-578:56">
+<td data-sourcepos="578:2-578:25">総生成トークン数</td>
+<td style="text-align: right" data-sourcepos="578:27-578:35">2,349,912</td>
+<td style="text-align: right" data-sourcepos="578:37-578:45">2,353,755</td>
+<td style="text-align: right" data-sourcepos="578:47-578:55">2,365,111</td>
+</tr>
+<tr data-sourcepos="579:1-579:44">
+<td data-sourcepos="579:2-579:22">所要時間（分）</td>
+<td style="text-align: right" data-sourcepos="579:24-579:29">282.87</td>
+<td style="text-align: right" data-sourcepos="579:31-579:36">286.74</td>
+<td style="text-align: right" data-sourcepos="579:38-579:43">534.64</td>
+</tr>
+<tr data-sourcepos="580:1-580:73">
+<td data-sourcepos="580:2-580:52">うち空欄で終わった試行の合計（分）</td>
+<td style="text-align: right" data-sourcepos="580:54-580:59">106.59</td>
+<td style="text-align: right" data-sourcepos="580:61-580:65">92.51</td>
+<td style="text-align: right" data-sourcepos="580:67-580:72">158.90</td>
+</tr>
+<tr data-sourcepos="581:1-581:47">
+<td data-sourcepos="581:2-581:25">投機候補の採択率</td>
+<td style="text-align: right" data-sourcepos="581:27-581:32">42.00%</td>
+<td style="text-align: right" data-sourcepos="581:34-581:39">41.51%</td>
+<td style="text-align: right" data-sourcepos="581:41-581:46">40.92%</td>
+</tr>
+<tr data-sourcepos="582:1-582:51">
+<td data-sourcepos="582:2-582:34">プロセスの読込量（GiB）</td>
+<td style="text-align: right" data-sourcepos="582:36-582:39">0.00</td>
+<td style="text-align: right" data-sourcepos="582:41-582:44">3.74</td>
+<td style="text-align: right" data-sourcepos="582:46-582:50">94.35</td>
+</tr>
+<tr data-sourcepos="583:1-583:63">
+<td data-sourcepos="583:2-583:46">プロセスの最大常駐メモリ（GiB）</td>
+<td style="text-align: right" data-sourcepos="583:48-583:51">2.02</td>
+<td style="text-align: right" data-sourcepos="583:53-583:56">4.45</td>
+<td style="text-align: right" data-sourcepos="583:58-583:62">48.88</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="585:1-585:169">採択率は投機生成で採択したトークン総数を提案したトークン総数で割った値。読み込み量はLinuxの <code>read_bytes</code> の差分である。</p>
+<table data-sourcepos="587:1-592:59">
+<thead>
+<tr data-sourcepos="587:1-587:68">
+<th data-sourcepos="587:2-587:43">追試中のサーバーの最大常駐量</th>
+<th style="text-align: right" data-sourcepos="587:45-587:55">B70 1枚目</th>
+<th style="text-align: right" data-sourcepos="587:57-587:67">B70 2枚目</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="589:1-589:57">
+<td data-sourcepos="589:2-589:28">単体・上級問題 12問</td>
+<td style="text-align: right" data-sourcepos="589:30-589:42">28,455.21 MiB</td>
+<td style="text-align: right" data-sourcepos="589:44-589:56">28,199.22 MiB</td>
+</tr>
+<tr data-sourcepos="590:1-590:66">
+<td data-sourcepos="590:2-590:37">全トークン・上級問題 12問</td>
+<td style="text-align: right" data-sourcepos="590:39-590:51">28,631.52 MiB</td>
+<td style="text-align: right" data-sourcepos="590:53-590:65">28,200.23 MiB</td>
+</tr>
+<tr data-sourcepos="591:1-591:50">
+<td data-sourcepos="591:2-591:21">単体・自作15問</td>
+<td style="text-align: right" data-sourcepos="591:23-591:35">28,453.22 MiB</td>
+<td style="text-align: right" data-sourcepos="591:37-591:49">28,197.22 MiB</td>
+</tr>
+<tr data-sourcepos="592:1-592:59">
+<td data-sourcepos="592:2-592:30">全トークン・自作11問</td>
+<td style="text-align: right" data-sourcepos="592:32-592:44">28,639.16 MiB</td>
+<td style="text-align: right" data-sourcepos="592:46-592:58">28,207.87 MiB</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="594:1-594:354">VRAMはLinuxの <code>fdinfo</code> をサンプリングした。GPUの空き容量はXe DRMで測定し、最小値は1枚目が3,976.70 MiB、2枚目が4,408.04 MiBだった。APIの <code>memory_gb</code> には24と表示されたが、<code>memory_bytes</code> とドライバーの総量はともに32,656 MiBである。KVキャッシュは起動時に全長分を確保した。</p>
+</div>
+</div>
+<div data-sourcepos="598:1-606:3" class="note warn">
+<span class="fa fa-fw fa-exclamation-circle"></span><div>
+<h3 data-sourcepos="599:1-599:76">
+<span id="nemochonkのツールコール後の思考履歴消失バグについて" class="fragment"></span><a href="#nemochonk%E3%81%AE%E3%83%84%E3%83%BC%E3%83%AB%E3%82%B3%E3%83%BC%E3%83%AB%E5%BE%8C%E3%81%AE%E6%80%9D%E8%80%83%E5%B1%A5%E6%AD%B4%E6%B6%88%E5%A4%B1%E3%83%90%E3%82%B0%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>NemoChonkのツールコール後の思考履歴消失バグについて</h3>
+<p data-sourcepos="601:1-601:410"><a href="https://unsloth.ai/docs/models/mistral-5-nemochonk" rel="nofollow noopener" target="_blank">Unslothの報告</a>によると、DeepSWEの評価でツール実行後に思考履歴が消えていたそうである（thinkingセクションの生成トークンが丸ごと消える）。履歴を保持するチャットテンプレートに変更するとスコアは54.5%から72.2%に上がり、生成トークン数は約73%減少したという。</p>
+<p data-sourcepos="603:1-603:287">今回の性能テストでは外部ツールを使わずに1問を1リクエストで処理している。一部の設問で観察された長考はツール実行後の履歴消失では説明できないため、上述の結果には本件は影響していないと考えられる。</p>
+<blockquote data-sourcepos="605:1-605:283">
+<p data-sourcepos="605:3-605:283">前回の動作検証で試したPiのようにツールを使うタスクを実行させる場合は、コンテキストが保持されているかについて別途確認が必要である。とはいえ、これも恐らく近いうちに解決されるものと思われる。</p>
+</blockquote>
+</div>
+</div>
+<h1 data-sourcepos="608:1-608:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="610:1-610:140">Intel Arc Pro B70を2枚使ってNemoChonkに160問を解かせ、DeepSeekのEngramを組み込んだ場合と推論性能を比較した。</p>
+<p data-sourcepos="612:1-612:338"><strong>NemoSandの全トークン版は生成上限32kの条件下で最も成績がよく、追試後も予備問題では単体より3問多く合格した。一方で生成速度はほぼ半減した。</strong> 入力限定版では生成速度をほとんど落とさずに済んだが、上級問題の得点はNemoChonk単体を下回った。</p>
+<p data-sourcepos="614:1-614:213"><strong>したがって、今回のような高度な推論を要求されるタスクで処理速度を重視する場合、NemoSandを積極的に利用する理由は今のところあまりなさそうである。</strong></p>
+<p data-sourcepos="616:1-616:352">今回の検証により、<strong>そもそもNemoChonk自体が既にかなり賢いことが明らかになった</strong>。上級問題で640点満点中630点を獲得するほどのモデルであるから、今回用意した問題集ではEngramの追加による性能向上を評価する余地がほとんど残されていなかったとも言える。</p>
+<blockquote data-sourcepos="618:1-618:426">
+<p data-sourcepos="618:3-618:426">正直なところ上級問題にはそれなりに高難度の問題を揃えたつもりである。ここまで推論性能が高くなると、一般的な個人利用を想定する限りこれ以上の論理的・科学的な推論能力はもはや過剰と思われる。95B-A7Bクラスのモデルでも、これほどの問題が解けてしまうようになったのだと改めて感心する次第である。</p>
+</blockquote>
+<p data-sourcepos="620:1-620:373">実運用を考えると、まずは<strong>NemoChonk単体（DBlaze-2適用）に解かせ、生成上限に達した問題だけ解答用のトークン数を確保して解き直すという方法が効率的だろう</strong>。上級問題ではこの方法で全トークン版と同じ630点という高得点をマークし、所要時間は約3時間短くて済んでいる。</p>
+<p data-sourcepos="622:1-622:634">それにしても、Intel Arc Pro B70を2枚使って130 tok/s級の生成速度を維持しながら、これほど高度な推論ができるというのはなかなか驚きである。また、米国や中国の企業が高性能なLLMを次々と発表する中、フランスのMistral AIからもこれほど高性能なオープンウェイトモデルが登場したことは、開発主体の多様性や市場の健全性という観点からも好ましい。合計64 GB程度のVRAMを確保できるユーザーにとっては、有力なローカルLLMの選択肢がまた一つ増えたのではないだろうか。</p>
+<blockquote data-sourcepos="624:1-624:201">
+<p data-sourcepos="624:3-624:201">MoEなのでもっと小さいVRAMでも十分動かせるだろう。Strataなどの推論エンジンはしっかりチューニングしてくる（既にしている？）ように思われる。</p>
+</blockquote>
+<blockquote data-sourcepos="626:1-626:469">
+<p data-sourcepos="626:3-626:469">今回の検証で改めて思い知ったのは、生成トークン数の上限によってはモデルの推論能力を大幅に過小評価しかねないということである。実際、NemoChonk単体で初回に0点だった上級問題12問のうち、11問が追試では満点になった。今後ローカルLLMのベンチマークテストを行う際には、生成トークン数の上限と生成の終了理由にも十分注意を払いたい。</p>
+</blockquote>
+
+</div>
+{% endraw %}

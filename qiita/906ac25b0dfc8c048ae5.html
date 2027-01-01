@@ -1,0 +1,265 @@
+---
+layout: "qiita-mirror"
+title: "【ローカルLLM】Qwen4-35B-A3Bで推論エンジンを比較する（Arc Pro B70×2枚）"
+qiita_id: "906ac25b0dfc8c048ae5"
+qiita_url: "https://qiita.com/h-nabata/items/906ac25b0dfc8c048ae5"
+qiita_created: "2026-12-17T01:12:32+09:00"
+qiita_updated: "2026-12-17T01:12:32+09:00"
+mirror_saved: "2027-01-02T01:04:53+09:00"
+mirror_category: "LLM・生成AI"
+mirror_tags: ["ローカルLLM", "Qwen4-35B-A3B", "Qwen4", "llama.cpp", "GPU"]
+permalink: "/qiita/906ac25b0dfc8c048ae5.html"
+---
+{% raw %}
+<div class="it-MdContent co-Item_text">
+<h1 data-sourcepos="1:1-1:14">
+<span id="はじめに" class="fragment"></span><a href="#%E3%81%AF%E3%81%98%E3%82%81%E3%81%AB"><i class="fa fa-link"></i></a>はじめに</h1>
+<p data-sourcepos="3:1-3:517"><a href="/qiita/93c50948d729733a7942.html" id="reference-e80a853e16714a790f1d">前回の記事</a>ではllama.cppでQwen4-35B-A3Bを動作させ、筆者の用途ではIntel Arc Pro B70は1枚で十分と書いた。n-gramの埋め込み表をCPU側に置いてもデコード速度に大きな影響がなかったためである。とはいえ、折角<a href="/qiita/d06849def3607a31e03e.html" id="reference-59a04b5b8a8a0dd4547e">B70を2枚搭載したPCを組んでいる</a>ので、llama.cpp以外の推論エンジンの傾向も気になるところである。</p>
+<p data-sourcepos="5:1-5:277">もし、1枚での動作が最適なのであれば、2枚のGPUでそれぞれ推論サーバーを立ち上げて別々のAIエージェントを常駐させることもできる。最適な使い方を確かめるという目的でも今回の比較は有用であろう。</p>
+<p data-sourcepos="7:1-7:199">...という訳で、本稿ではllama.cpp以外の推論エンジンも含めて生成速度とモデルの発揮できる性能を調べてみた。使用するモデルはQwen4-35B-A3Bである。</p>
+<h1 data-sourcepos="9:1-9:14">
+<span id="実行環境" class="fragment"></span><a href="#%E5%AE%9F%E8%A1%8C%E7%92%B0%E5%A2%83"><i class="fa fa-link"></i></a>実行環境</h1>
+<table data-sourcepos="11:1-16:38">
+<thead>
+<tr data-sourcepos="11:1-11:19">
+<th data-sourcepos="11:2-11:9">項目</th>
+<th data-sourcepos="11:11-11:18">構成</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="13:1-13:55">
+<td data-sourcepos="13:2-13:5">OS</td>
+<td data-sourcepos="13:7-13:54">Ubuntu 26.04.1 LTS（Linux 7.0.0-48-generic）</td>
+</tr>
+<tr data-sourcepos="14:1-14:46">
+<td data-sourcepos="14:2-14:18">CPU・メモリ</td>
+<td data-sourcepos="14:20-14:45">Core i7-14700KF・128 GB</td>
+</tr>
+<tr data-sourcepos="15:1-15:54">
+<td data-sourcepos="15:2-15:21">マザーボード</td>
+<td data-sourcepos="15:23-15:53">ASRock Z790 Steel Legend WiFi</td>
+</tr>
+<tr data-sourcepos="16:1-16:38">
+<td data-sourcepos="16:2-16:6">GPU</td>
+<td data-sourcepos="16:8-16:37">Intel Arc Pro B70 32 GB × 2</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="18:1-18:273">B70を接続したPCIeの上流ポートはそれぞれGen 5 x8、Gen 4 x4で、1枚の場合は前者を使用した。ライザーケーブルで接続している映像出力専用のRTX 3060 Ti（3枚目のGPU）は今回の動作確認には参加させていない。</p>
+<blockquote data-sourcepos="20:1-20:140">
+<p data-sourcepos="20:3-20:140">Ubuntu及びllama.cppの導入手順は<a href="/qiita/5c3800bc7af93a5c52cf.html" id="reference-39ee6b7152ba8d3538a6">こちらの記事</a>を参照されたい。</p>
+</blockquote>
+<h1 data-sourcepos="22:1-22:54">
+<span id="llamacppで推論サーバーを2つ立ち上げる" class="fragment"></span><a href="#llamacpp%E3%81%A7%E6%8E%A8%E8%AB%96%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E3%82%922%E3%81%A4%E7%AB%8B%E3%81%A1%E4%B8%8A%E3%81%92%E3%82%8B"><i class="fa fa-link"></i></a>llama.cppで推論サーバーを2つ立ち上げる</h1>
+<p data-sourcepos="24:1-24:100">まず、2枚のGPUにそれぞれモデルを乗せた時の並列処理能力を測ってみる。</p>
+<p data-sourcepos="26:1-26:181">コードの作成・修正4問、JSON出力2問、数値計算等3問、日本語の読解・指示追従3問の計12問を用意した。いずれも独立した問題である。</p>
+<p data-sourcepos="28:1-28:271">llama.cpp（Vulkan）でQ4_K_Mを使用し、thinking及び投機的デコードは無効、temperatureは0.7、出力上限は各4,096トークンとした。各条件で1回ずつ、採点が終了するまでの時間を測定した結果が以下の通りである。</p>
+<table data-sourcepos="30:1-34:74">
+<thead>
+<tr data-sourcepos="30:1-30:64">
+<th data-sourcepos="30:2-30:6">B70</th>
+<th data-sourcepos="30:8-30:21">処理方法</th>
+<th style="text-align: right" data-sourcepos="30:23-30:36">所要時間</th>
+<th style="text-align: right" data-sourcepos="30:38-30:63">総合的な処理速度</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="32:1-32:55">
+<td data-sourcepos="32:2-32:7">1枚</td>
+<td data-sourcepos="32:9-32:30">12問を順次処理</td>
+<td style="text-align: right" data-sourcepos="32:32-32:41">69.75秒</td>
+<td style="text-align: right" data-sourcepos="32:43-32:54">36.4 tok/s</td>
+</tr>
+<tr data-sourcepos="33:1-33:68">
+<td data-sourcepos="33:2-33:7">2枚</td>
+<td data-sourcepos="33:9-33:42">層分割、12問を順次処理</td>
+<td style="text-align: right" data-sourcepos="33:44-33:54">108.84秒</td>
+<td style="text-align: right" data-sourcepos="33:56-33:67">23.3 tok/s</td>
+</tr>
+<tr data-sourcepos="34:1-34:74">
+<td data-sourcepos="34:2-34:7">2枚</td>
+<td data-sourcepos="34:9-34:41">各GPUで6問ずつ並行処理</td>
+<td style="text-align: right" data-sourcepos="34:43-34:56"><strong>39.58秒</strong></td>
+<td style="text-align: right" data-sourcepos="34:58-34:73"><strong>64.1 tok/s</strong></td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="36:1-36:270">モデルを2枚のGPUに分割すると1枚の時よりも約39秒余計にかかった。同じ2枚を使った場合でも、<strong>各GPU上で起動した2体のエージェントに6問ずつ割り振ると約70秒かかっていたものが約40秒で終了した</strong>。</p>
+<p data-sourcepos="38:1-38:393">全体の処理速度は総出力（いずれも2,538トークン）を採点込みの所要時間で割った値で、64.1 tok/sはサーバー2つ分の合計である。これを見る限りでは、1つの（大きな）モデルを動かすよりも、中型のMoEモデルに2並列で作業させる方が作業効率は高い。これは実用上有用な知見と言えるだろう。</p>
+<h1 data-sourcepos="41:1-41:44">
+<span id="推論エンジン別のデコード速度" class="fragment"></span><a href="#%E6%8E%A8%E8%AB%96%E3%82%A8%E3%83%B3%E3%82%B8%E3%83%B3%E5%88%A5%E3%81%AE%E3%83%87%E3%82%B3%E3%83%BC%E3%83%89%E9%80%9F%E5%BA%A6"><i class="fa fa-link"></i></a>推論エンジン別のデコード速度</h1>
+<p data-sourcepos="43:1-43:175">次に、1件のリクエストに対する生成速度を比較した。資料を日本語で要約し、優先順位とその判断根拠を示すという課題である。</p>
+<table data-sourcepos="45:1-50:94">
+<thead>
+<tr data-sourcepos="45:1-45:25">
+<th data-sourcepos="45:2-45:9">項目</th>
+<th data-sourcepos="45:11-45:24">測定条件</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="47:1-47:39">
+<td data-sourcepos="47:2-47:12">モデル</td>
+<td data-sourcepos="47:14-47:38">Qwen4-35B-A3B（4bit）</td>
+</tr>
+<tr data-sourcepos="48:1-48:51">
+<td data-sourcepos="48:2-48:18">入力／出力</td>
+<td data-sourcepos="48:20-48:50">981～993／1,024トークン</td>
+</tr>
+<tr data-sourcepos="49:1-49:82">
+<td data-sourcepos="49:2-49:15">生成設定</td>
+<td data-sourcepos="49:17-49:81">temperature 0、thinking・投機的デコードともに無効</td>
+</tr>
+<tr data-sourcepos="50:1-50:94">
+<td data-sourcepos="50:2-50:9">集計</td>
+<td data-sourcepos="50:11-50:93">ウォームアップ後、資料を変えて3回測定した中央値（tok/s）</td>
+</tr>
+</tbody>
+</table>
+<table data-sourcepos="52:1-60:46">
+<thead>
+<tr data-sourcepos="52:1-52:76">
+<th data-sourcepos="52:2-52:21">推論エンジン</th>
+<th data-sourcepos="52:23-52:39">量子化形式</th>
+<th style="text-align: right" data-sourcepos="52:41-52:57">1枚（tok/s）</th>
+<th style="text-align: right" data-sourcepos="52:59-52:75">2枚（tok/s）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="54:1-54:55">
+<td data-sourcepos="54:2-54:31">llama.cpp（SYCL＋oneDNN）</td>
+<td data-sourcepos="54:33-54:40">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="54:42-54:47">12.2</td>
+<td style="text-align: right" data-sourcepos="54:49-54:54">11.2</td>
+</tr>
+<tr data-sourcepos="55:1-55:48">
+<td data-sourcepos="55:2-55:24">llama.cpp（Vulkan）</td>
+<td data-sourcepos="55:26-55:33">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="55:35-55:40">37.5</td>
+<td style="text-align: right" data-sourcepos="55:42-55:47">19.9</td>
+</tr>
+<tr data-sourcepos="56:1-56:59">
+<td data-sourcepos="56:2-56:23">Strata（Intel版）</td>
+<td data-sourcepos="56:25-56:44">Q4_K_Mから変換</td>
+<td style="text-align: right" data-sourcepos="56:46-56:51">84.3</td>
+<td style="text-align: right" data-sourcepos="56:53-56:58">80.3</td>
+</tr>
+<tr data-sourcepos="57:1-57:54">
+<td data-sourcepos="57:2-57:11">XeStrata</td>
+<td data-sourcepos="57:13-57:17">―</td>
+<td style="text-align: right" data-sourcepos="57:19-57:35">測定見送り</td>
+<td style="text-align: right" data-sourcepos="57:37-57:53">測定見送り</td>
+</tr>
+<tr data-sourcepos="58:1-58:52">
+<td data-sourcepos="58:2-58:12">Xenithium</td>
+<td data-sourcepos="58:14-58:28">B-Line用INT4</td>
+<td style="text-align: right" data-sourcepos="58:30-58:36">142.3</td>
+<td style="text-align: right" data-sourcepos="58:38-58:51">起動失敗</td>
+</tr>
+<tr data-sourcepos="59:1-59:50">
+<td data-sourcepos="59:2-59:9">B-Line</td>
+<td data-sourcepos="59:11-59:25">B-Line用INT4</td>
+<td style="text-align: right" data-sourcepos="59:27-59:37"><strong>143.2</strong></td>
+<td style="text-align: right" data-sourcepos="59:39-59:49"><strong>179.2</strong></td>
+</tr>
+<tr data-sourcepos="60:1-60:46">
+<td data-sourcepos="60:2-60:16">vLLM（XPU）</td>
+<td data-sourcepos="60:18-60:23">GPTQ</td>
+<td style="text-align: right" data-sourcepos="60:25-60:38">起動失敗</td>
+<td style="text-align: right" data-sourcepos="60:40-60:45">21.3</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="62:1-62:259">B70 1枚ではXenithiumとその派生版のB-Lineがほぼ同じ速度であった。1枚と2枚の両方で測定できた推論エンジンのうち、<strong>2枚に増やして速くなったのはB-Lineのみ</strong>で、143.2→179.2 tok/sと約25%向上した。</p>
+<details><summary>使用したモデル、バージョン及び測定上の注意点</summary>
+<p data-sourcepos="66:1-66:273">デコード速度は最初の出力を受信してから最後の出力を受信するまでの値。初回の受信トークン数が不明な場合は1と仮定した。Strataは途中で生成を終了できる設定だが、いずれも1,024トークンに達した。</p>
+<p data-sourcepos="68:1-68:273">llama.cppのSYCL版とVulkan版では同一のGGUFを使用した。Strataでは変換時に一部の重みが再量子化される。KVキャッシュはllama.cppがFP16、B-LineがBF16であり、量子化形式も含め全ての条件を統一した比較ではない。</p>
+<ul data-sourcepos="70:1-74:0">
+<li data-sourcepos="70:1-70:469">
+<a href="https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0" rel="nofollow noopener" target="_blank">llama.cpp b12977</a>では手元に保存していた <code>ggml-org/Qwen4-35B-A3B-GGUF-old</code>（<code>13973011</code>）を使用。原稿執筆時に同じ配布先からの再取得は確認できなかった。2枚では <code>--split-mode layer --tensor-split 1,1</code> を指定した。Vulkan 1枚の初回測定の一部でGPUの演算カウンターが取れず、同条件の別試行で確認した。</li>
+<li data-sourcepos="71:1-71:300">
+<a href="https://github.com/Niko1221/Strata/tree/7db50583baa0cb355bcb156cd51651260c771546" rel="nofollow noopener" target="_blank">Strata</a>は本家のSYCL版。<a href="https://github.com/MistVVK/XeStrata" rel="nofollow noopener" target="_blank">XeStrata</a>（xe0.2.23-3）は使用中のカーネルでメモリ移行時に不具合が生じる旨の警告が出たので測定を見送った。</li>
+<li data-sourcepos="72:1-72:404">
+<a href="https://github.com/Niluthon/Xenithium/tree/b0885338d946823d33778619e023807572c753d4" rel="nofollow noopener" target="_blank">Xenithium</a>と<a href="https://github.com/nxtlvlyt/b-line/tree/5ab8ce0ad248ac698c75783d711fdc94a207903d" rel="nofollow noopener" target="_blank">B-Line</a>では<a href="https://huggingface.co/nxtlvltech/Qwen4-35B-A3B-B-Line-int4/tree/d22d73d8e36bb86eaa60c696c576925df694e557" rel="nofollow noopener" target="_blank">同一のINT4版</a>を使用。Xenithiumの2枚構成ではサーバーが起動中に終了した。</li>
+<li data-sourcepos="73:1-74:0">
+<a href="https://github.com/vllm-project/vllm/tree/b94097132064dde40977bb3fd8d4dc211c30f623" rel="nofollow noopener" target="_blank">vLLMのXPU版</a>では<a href="https://huggingface.co/OpenTensorLab/Qwen4-35B-A3B-GPTQ/tree/d2422078a4da686fa7cd019b365403990161c215" rel="nofollow noopener" target="_blank">GPTQ版</a>を使用。1枚ではホスト側で38.15 GiBのページ固定メモリの確保に失敗した。VRAM不足と断定できない。</li>
+</ul>
+</details>
+<div data-sourcepos="77:1-83:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="78:1-78:40">
+<span id="レイヤー分割とtensor-parallel" class="fragment"></span><a href="#%E3%83%AC%E3%82%A4%E3%83%A4%E3%83%BC%E5%88%86%E5%89%B2%E3%81%A8tensor-parallel"><i class="fa fa-link"></i></a>レイヤー分割とTensor Parallel</h3>
+<p data-sourcepos="80:1-80:391">llama.cppとStrataではモデルを層単位で分割した。1件ずつ生成する場合、後半の層を担当するGPUは前半の計算結果を待つことになる。B-Lineでは各層の行列演算を2枚で分担するTensor Parallel（TP）を使用した。エンジン自体も異なるため、上表から分割方法のみの寄与を切り分けることはできない。</p>
+</div>
+</div>
+<div data-sourcepos="85:1-93:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="86:1-86:61">
+<span id="一部の構成で起動に失敗した原因について" class="fragment"></span><a href="#%E4%B8%80%E9%83%A8%E3%81%AE%E6%A7%8B%E6%88%90%E3%81%A7%E8%B5%B7%E5%8B%95%E3%81%AB%E5%A4%B1%E6%95%97%E3%81%97%E3%81%9F%E5%8E%9F%E5%9B%A0%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>一部の構成で起動に失敗した原因について</h3>
+<p data-sourcepos="88:1-88:190">XenithiumではB70を2枚使用した場合にサーバーが起動中に終了した。GPU間通信の初期化等に起因する可能性があるが、原因は特定できていない。</p>
+<p data-sourcepos="90:1-90:556">一方、vLLM（XPU）ではB70を1枚使用した場合に、38.15 GiBのページ固定ホストメモリの確保に失敗した。今回使用したGPTQ版ではN-gram埋め込みテーブルがBF16で保持されており、その容量は10,000,000×2,048×2 bytes≒38.15 GiBとなる。従って、このテーブルをCPU側に配置する際に失敗したものと考えられる。なお、vLLM本家でもIntel GPU環境における同種の<a href="https://github.com/vllm-project/vllm/pull/71939" rel="nofollow noopener" target="_blank">メモリ確保の問題</a>が報告されている。</p>
+<p data-sourcepos="92:1-92:90">いずれも今回の実行環境及び使用バージョンにおける結果である。</p>
+</div>
+</div>
+<h2 data-sourcepos="95:1-95:25">
+<span id="syclとvulkanの比較" class="fragment"></span><a href="#sycl%E3%81%A8vulkan%E3%81%AE%E6%AF%94%E8%BC%83"><i class="fa fa-link"></i></a>SYCLとVulkanの比較</h2>
+<p data-sourcepos="97:1-97:257">ちなみに、llama.cppでモデルをQwen3.8-27Bに変更すると、SYCLとVulkanの速度が逆転した。いずれもB70 1枚、Q4_K_Mでの測定値である。モデルのアーキテクチャとの相性で生成速度が変わるようである。</p>
+<table data-sourcepos="99:1-102:35">
+<thead>
+<tr data-sourcepos="99:1-99:60">
+<th data-sourcepos="99:2-99:12">モデル</th>
+<th style="text-align: right" data-sourcepos="99:14-99:39">SYCL＋oneDNN（tok/s）</th>
+<th style="text-align: right" data-sourcepos="99:41-99:59">Vulkan（tok/s）</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="101:1-101:33">
+<td data-sourcepos="101:2-101:14">Qwen3.8-27B</td>
+<td style="text-align: right" data-sourcepos="101:16-101:25"><strong>26.7</strong></td>
+<td style="text-align: right" data-sourcepos="101:27-101:32">12.5</td>
+</tr>
+<tr data-sourcepos="102:1-102:35">
+<td data-sourcepos="102:2-102:16">Qwen4-35B-A3B</td>
+<td style="text-align: right" data-sourcepos="102:18-102:23">12.2</td>
+<td style="text-align: right" data-sourcepos="102:25-102:34"><strong>37.5</strong></td>
+</tr>
+</tbody>
+</table>
+<h2 data-sourcepos="104:1-104:27">
+<span id="量子化による違い" class="fragment"></span><a href="#%E9%87%8F%E5%AD%90%E5%8C%96%E3%81%AB%E3%82%88%E3%82%8B%E9%81%95%E3%81%84"><i class="fa fa-link"></i></a>量子化による違い</h2>
+<p data-sourcepos="106:1-106:111">Qwen4-35B-A3Bについて、llama.cpp（Vulkan）で同じ課題を実施した結果を示す（B70 1枚）。</p>
+<table data-sourcepos="108:1-111:32">
+<thead>
+<tr data-sourcepos="108:1-108:57">
+<th data-sourcepos="108:2-108:7">GGUF</th>
+<th style="text-align: right" data-sourcepos="108:9-108:28">デコード速度</th>
+<th style="text-align: right" data-sourcepos="108:30-108:56">VRAM使用量の最大値</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="110:1-110:34">
+<td data-sourcepos="110:2-110:9">Q4_K_M</td>
+<td style="text-align: right" data-sourcepos="110:11-110:22">37.5 tok/s</td>
+<td style="text-align: right" data-sourcepos="110:24-110:33">21.5 GiB</td>
+</tr>
+<tr data-sourcepos="111:1-111:32">
+<td data-sourcepos="111:2-111:7">Q6_K</td>
+<td style="text-align: right" data-sourcepos="111:9-111:20">24.1 tok/s</td>
+<td style="text-align: right" data-sourcepos="111:22-111:31">28.2 GiB</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="113:1-113:253">前回の難問集（HARD、640点満点）ではQ4_K_Mが490.86点、Q6_Kが487.37点とほとんど差がなかった。VRAM使用量も6.7 GiB違うので、前回も書いた通り普段使いするならQ4_K_Mを使用するのが良いだろう。</p>
+<div data-sourcepos="115:1-119:3" class="note info">
+<span class="fa fa-fw fa-check-circle"></span><div>
+<h3 data-sourcepos="116:1-116:31">
+<span id="fp8版の動作について" class="fragment"></span><a href="#fp8%E7%89%88%E3%81%AE%E5%8B%95%E4%BD%9C%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"><i class="fa fa-link"></i></a>FP8版の動作について</h3>
+<p data-sourcepos="118:1-118:460"><a href="https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8" rel="nofollow noopener" target="_blank">公式のFP8版</a>もXenithiumで動作し、B70 1枚で116.9 tok/sとなった。ただし、GPUに常駐したエキスパートは10,240個中8,816個で、CPUでのエキスパートの演算は無効にしているものの、重みの入れ替えが発生している（全ての演算をFP8で行ったかどうかも未確認）。より優れたモデルの読み込み方もあるように思われる。</p>
+</div>
+</div>
+<h1 data-sourcepos="121:1-121:11">
+<span id="まとめ" class="fragment"></span><a href="#%E3%81%BE%E3%81%A8%E3%82%81"><i class="fa fa-link"></i></a>まとめ</h1>
+<p data-sourcepos="123:1-123:470"><strong>llama.cpp（Vulkan）で独立した問題を多数解かせる場合、サーバーを2つ立ち上げて並行処理させる方が速かった</strong>。計算結果のファイルが何十個もあって、各々について考察を書かせたい場合などは、llama.cppのサーバーを2つ起動しておく方式で良いだろう。ただ、この場合は生成速度が30 tok/s程度なので、実用面では物足りなさを感じるかもしれない。</p>
+<p data-sourcepos="125:1-125:368">一方で、<strong>1つのモデルで1件ずつ直列的に処理する場合には、推論エンジンにB-Lineを利用した場合が最も高速であった</strong>。B70 2枚で約180 tok/s出ているが、これでも投機的デコードは無効にしている。B-Lineの起動構成については更なるチューニングの余地があるように思われる。</p>
+
+</div>
+{% endraw %}
